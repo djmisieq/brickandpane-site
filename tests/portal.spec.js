@@ -1957,3 +1957,86 @@ test('mail reads like a mail client: the sender’s initials, the subject and a 
   await expect(m.locator('.mail-text')).toBeVisible();
 });
 // ==================== END tests C
+// ==================== CRM UI 3 — tests E ====================
+test('UI3 E: the next stage on a phone comes up as a sheet with the decision to tell the client; on a computer the form is on the side', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-next-stage]').click();
+  const sf = page.locator('[data-stage]');
+  await expect(page.locator('#ctl-stage')).toHaveValue('accepted');
+  await expect(sf.locator('input[name="visible"]')).not.toBeChecked();
+  if ((page.viewportSize()?.width || 0) < 768) {
+    await expect(sf).toHaveAttribute('role', 'dialog');
+    await expect(sf).toHaveAttribute('aria-modal', 'true');
+    await expect(sf.locator('button[type="submit"]')).toBeInViewport();
+    await expect(page.locator('.quick-bar')).toHaveJSProperty('inert', true);
+    await page.keyboard.press('Escape');
+    await expect(sf).not.toHaveAttribute('role', 'dialog');
+    await expect(page.locator('.e-sheet-bg')).toHaveCount(0);
+  } else {
+    await expect(sf).not.toHaveAttribute('role', 'dialog');
+    await expect(page.locator('#ctl-stage')).toBeFocused();
+  }
+});
+
+test('UI3 E: an empty form says what is missing under the field, and typing clears it', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  const title = page.locator('#tk-p-title');
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#tk-p-title-err')).toHaveText('Write what needs doing.');
+  await expect(title).toHaveAttribute('aria-describedby', /tk-p-title-err/);
+  await expect(title).toBeFocused();
+  await title.fill('Measure the opening (TEST)');
+  await expect(title).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#tk-p-title-err')).toHaveCount(0);
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  await expect(page.locator('.toast').last()).toContainText('Task added.');
+  await expect(page.locator('.e-sheet')).toHaveCount(0); // a saved form closes its sheet
+  await expect(page.locator('[data-fold="tasks"] .task', { hasText: 'Measure the opening (TEST)' })).toBeVisible();
+  // The payment schedule: the amount is asked for at the field, on a number keypad.
+  await page.locator('[data-ph-more] summary').click();
+  await page.locator('[data-more-act="payment"]').click();
+  await expect(page.locator('#pay-amt')).toHaveAttribute('inputmode', 'decimal');
+  await page.locator('#pay-label').fill('Deposit (TEST)');
+  await page.locator('[data-payment] button[type="submit"]').click();
+  await expect(page.locator('#pay-amt-err')).toHaveText('Enter the amount.');
+});
+
+test('UI3 E: a task ticked off by mistake comes back with Undo; the log of a call plans the next contact only when ticked', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('#tk-p-title').fill('Order the threshold (TEST)');
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  const row = () => page.locator('[data-fold="tasks"] .task-list > .task', { hasText: 'Order the threshold (TEST)' });
+  await row().locator('[data-task-done]').check();
+  const t = page.locator('.toast');
+  await expect(t).toContainText('Task done.');
+  await t.getByRole('button', { name: 'Undo' }).click();
+  await expect(row().locator('[data-task-done]')).not.toBeChecked();
+  await expect(row()).not.toHaveClass(/is-done/);
+  // Unticking "plan the next contact" switches its fields off.
+  const log = page.locator('[data-fold="tasks"] [data-task-log]');
+  await log.locator('input[name="plan"]').uncheck();
+  await expect(log.locator('input[name="next_due"]')).toBeDisabled();
+  await log.locator('input[name="plan"]').check();
+  await expect(log.locator('input[name="next_due"]')).toBeEnabled();
+});
+
+test('UI3 E: on a phone the tasks come before the feed, and the payment action is a button big enough to tap', async ({ page }, info) => {
+  await staffOn(page);
+  await card(page, 'Kitchen extension doors');
+  if (info.project.name === 'mobile') {
+    const tasksY = await page.locator('[data-fold="tasks"]').evaluate((e) => e.getBoundingClientRect().top);
+    const tabsY = await page.locator('.tabs').evaluate((e) => e.getBoundingClientRect().top);
+    expect(tasksY).toBeLessThan(tabsY);
+  }
+  await page.locator('[data-tab="overview"]').click();
+  const b = page.locator('[data-paid]').first();
+  await expect(b).toHaveAttribute('aria-label', /Mark paid|Undo payment/);
+  if (info.project.name === 'mobile') expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(40);
+});
+// ==================== END tests E

@@ -2773,7 +2773,7 @@ body.crm .board-tools [data-list-csv]{border-radius:999px;min-height:40px}
 /* ==================== CRM UI 3 — E (flows) ====================
    Forms on the project card and on site, for a thumb (js/portal/flows.js): an error is written under its field, a form
    opened from a quick action comes up as a sheet with its save button on the bottom edge, the next contact's fields
-   follow their tick, the handover record keeps its save in reach. Phone first; a computer keeps the side forms. */
+   follow their tick. Phone first; a computer keeps the side forms. */
 body.crm .field-err{display:block;margin-top:6px;font-size:.8125rem;line-height:1.35;font-weight:500;color:var(--c-danger-fg)}
 body.crm .field-err::before{content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;border-radius:50%;background:currentColor;vertical-align:middle}
 body.crm label.consent+.field-err{margin:-4px 0 4px}
@@ -2799,8 +2799,9 @@ body.crm .e-sheet-head{display:none}
   /* the save stays on the bottom edge while the form scrolls under it */
   body.crm .e-sheet>button[type=submit]{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;justify-content:center;border-radius:999px;box-shadow:0 0 0 12px var(--card),0 -12px 0 12px var(--card)}
   body.crm .e-sheet.is-flash{animation:none}
-  /* the handover record: the save in reach above the bottom menu, the signature box full width */
-  body.crm .ho-acts{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:5;margin-inline:-4px;padding:10px 12px;background:var(--card);border:1px solid var(--card-line);border-radius:999px;box-shadow:var(--shadow-2)}
+  /* the handover record: the save right under the signature (not pinned: a bar over the signature box gets in the
+     way of the finger), the signature box full width */
+  body.crm .ho-acts{display:flex;gap:8px}
   body.crm .ho-acts .btn{flex:1;justify-content:center;border-radius:999px}
   body.crm .ho-sig{width:100%;height:auto;touch-action:none}
   /* long notes and messages get room for a thumb */

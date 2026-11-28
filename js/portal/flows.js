@@ -38,7 +38,8 @@ export function invalid(el, msg, { quiet = false } = {}) {
     el.addEventListener('input', off); el.addEventListener('change', off);
   }
   el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // Brought into view only when it is off screen, and at once: a moving page under a finger or a stylus is worse.
+  const r = el.getBoundingClientRect(); if (r.top < 64 || r.bottom > innerHeight - 96) el.scrollIntoView({ block: 'center' });
   if (!quiet) toast(msg);
   return false;
 }
