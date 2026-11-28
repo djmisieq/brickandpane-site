@@ -2801,7 +2801,7 @@ body.crm :where(#app) :is(p.hint,p.note,span.hint):not(.offer *){font-size:var(-
   body.crm .today-head .eyebrow{font-size:var(--fs-2)}
 }
 /* References (BP-2026-0003): the text font with even figures, not a typewriter face. Keys (Ctrl K) keep the mono. */
-body.crm :is(.kcard-ref,.enq-ref,.pcard-ref,.crm-table th[scope=row],.crm-table th[scope=row] a,.g-table tbody th,.g-table tbody th a,.g-table tfoot td:first-child,.grid.is-cards tbody th,.ps-date,.tl-date,.num,.mono):not(.offer *){font-family:var(--font);font-variant-numeric:tabular-nums;letter-spacing:0}
+body.crm :is(.kcard-ref,.enq-ref,.pcard-ref,.g-table thead th:first-child,.crm-table th[scope=row],.crm-table th[scope=row] a,.g-table tbody th,.g-table tbody th a,.g-table tfoot td:first-child,.grid.is-cards tbody th,.ps-date,.tl-date,.num,.mono):not(.offer *){font-family:var(--font);font-variant-numeric:tabular-nums;letter-spacing:0}
 body.crm :is(.kcard-ref,.enq-ref){font-weight:600;color:var(--muted)}
 body.crm :is(.g-table tbody th,.crm-table th[scope=row]) a{font-weight:600}
 body.crm .g-table tfoot td:first-child{font-weight:700}
