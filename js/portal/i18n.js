@@ -1457,6 +1457,12 @@ const PL_A = {
   "Add a task for today, press Enter": "Dodaj zadanie na dziś i naciśnij Enter",
 };
 Object.assign(PL, PL_A);
+// CRM UI 2 — agent B (project card header): new words only, merged into PL.
+const PL_B = {
+  'Contact and site': 'Kontakt i budowa',
+  'More actions': 'Więcej działań',
+};
+Object.assign(PL, PL_B);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;

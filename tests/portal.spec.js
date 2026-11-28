@@ -1835,3 +1835,67 @@ test('UI2 A: on a phone "More" reports that it is open and Escape closes it', as
   await expect(more).toHaveAttribute('aria-expanded', 'false');
 });
 // ==================== END tests A
+// ==================== CRM UI 2 — tests of agent B
+// Owner 28.11.2026: "modern and intuitive, not big rectangular buttons". The project card on a phone and a computer.
+test('project card: round icon actions with names, a More menu that opens the right panel, pill tabs, no sideways page', async ({ page }) => {
+  await staffOn(page, '#/board');
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  const acts = page.locator('.project-head .head-acts');
+  await expect(acts.getByRole('link', { name: 'Directions' })).toBeVisible();
+  await expect(acts.locator('.head-photo')).toContainText('Photo');
+  await expect(page.locator('[data-next-stage]')).toContainText('Next stage: Order confirmed');
+  // The quick actions are chips with an icon, without the "+" in the text.
+  await expect(page.locator('[data-quick="note"]')).toHaveText('Note');
+  await expect(page.locator('[data-quick="note"] svg')).toHaveCount(1);
+  // Counts sit in a pill next to the tab name.
+  await expect(page.locator('[data-tab="documents"] .tab-n')).toHaveText('2');
+  // Nothing on the card pushes the page sideways (phone: the tabs and chips scroll inside their own strip).
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // More: the menu opens, Commercial opens its fold and puts the cursor in it; Escape closes the menu.
+  const more = page.locator('[data-ph-more]');
+  await more.locator('summary').click();
+  await expect(page.locator('[data-more-act="internal"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-more-act="internal"]')).toBeHidden();
+  await more.locator('summary').click();
+  await page.locator('[data-more-act="internal"]').click();
+  await expect(page.locator('[data-fold="internal"]')).toHaveAttribute('open', '');
+  await expect(page.locator('#ctl-val')).toBeFocused();
+  await expect(page.locator('[data-more-act="internal"]')).toBeHidden();
+  // Activity: every entry has a drawn icon, not an emoji.
+  await expect(page.locator('.feed-i .feed-icon svg').first()).toBeVisible();
+});
+
+test('project card: a task is ticked with a large round box; on a touch screen the header and chips are big enough to tap', async ({ page }, info) => {
+  await staffOn(page, '#/board');
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('#tk-p-title').fill('Check the sill height (TEST)');
+  await page.locator('[data-fold="tasks"] [data-task-add] button[type="submit"]').click();
+  const box = page.locator('[data-fold="tasks"] .task', { hasText: 'Check the sill height (TEST)' }).locator('[data-task-done]');
+  const look = await box.evaluate((e) => { const s = getComputedStyle(e); return { r: parseFloat(s.borderTopLeftRadius), w: e.getBoundingClientRect().width }; });
+  expect(look.w).toBeGreaterThanOrEqual(22);
+  expect(look.r).toBeGreaterThanOrEqual(look.w / 2 - 1);
+  await box.check();
+  await expect(page.locator('[data-fold="tasks"] .task-done')).toContainText('(1)');
+  if (info.project.name === 'mobile') {
+    for (const sel of ['.ph-act .ph-ico', '.qa', '[role="tab"]']) {
+      const h = await page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().height);
+      expect(h, sel).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
+test('quote editor: the steps are numbered pills and the open step is in view; the audience is chosen on a card', async ({ page }) => {
+  await staffOn(page, '#/quotes');
+  await page.locator('[data-act="new"]').click();
+  await page.locator('.q-step[data-v="terms"]').click();
+  const step = page.locator('.q-step[aria-current]');
+  await expect(step).toContainText('Terms');
+  await expect(step).toBeInViewport();
+  await page.locator('.q-step[data-v="client"]').click();
+  await page.locator('.q-card[data-v="architect"]').click();
+  await expect(page.locator('.q-card[data-v="architect"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.q-card[data-v="home"]')).toHaveAttribute('aria-pressed', 'false');
+});
+// ==================== END tests B
