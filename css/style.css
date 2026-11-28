@@ -2788,7 +2788,7 @@ body.crm .e-sheet-head{display:none}
 @media (max-width:767px){
   body.crm.e-sheet-open{overflow:hidden}
   body.crm .e-sheet-bg{position:fixed;inset:0;z-index:80;background:rgba(20,18,16,.45);animation:e-fade .2s ease}
-  body.crm form.e-sheet{position:fixed;left:0;right:0;bottom:0;z-index:81;display:grid;gap:16px;align-content:start;max-height:88dvh;margin:0;padding:0 20px calc(16px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:0;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:e-up .24s var(--ease, ease);transition:transform .2s ease}
+  body.crm form.e-sheet.e-sheet{position:fixed;left:0;right:0;bottom:0;z-index:81;display:grid;gap:16px;align-content:start;max-height:88dvh;margin:0;padding:0 20px calc(16px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:var(--card)!important;color:var(--ink);border:0;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:e-up .24s var(--ease, ease);transition:transform .2s ease}
   body.crm .e-sheet .e-sheet-head{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -20px;padding:24px 12px 8px 20px;background:var(--card);touch-action:none}
   body.crm .e-sheet .e-sheet-head .qd-grip{display:block;position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line)}
   body.crm .e-sheet .e-sheet-head .qd-x{width:44px;height:44px}
@@ -2797,7 +2797,7 @@ body.crm .e-sheet-head{display:none}
   body.crm .e-sheet .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   body.crm .e-sheet .field-row:has(.linker){grid-template-columns:1fr}
   /* the save stays on the bottom edge while the form scrolls under it */
-  body.crm .e-sheet>button[type=submit]{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;justify-content:center;border-radius:999px;box-shadow:0 0 0 12px var(--card),0 -12px 0 12px var(--card)}
+  body.crm .e-sheet>button[type=submit]{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;justify-content:center;border-radius:999px;box-shadow:0 0 0 8px var(--card),0 12px 0 8px var(--card)}
   body.crm .e-sheet.is-flash{animation:none}
   /* the handover record: the save right under the signature (not pinned: a bar over the signature box gets in the
      way of the finger), the signature box full width */
