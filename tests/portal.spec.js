@@ -2009,11 +2009,11 @@ test('sheet: compact rows on a switch, kept in this browser; the keys are told u
 
 test('dashboard: paid in shows six months on a scale; the money charts sit side by side on a computer', async ({ page }) => {
   await staffOn(page, '#/owner');
-  const paid = page.locator('.dash-pipe section', { hasText: 'Paid in by month' });
+  const paid = page.locator('.dash-money section', { hasText: 'Paid in by month' });
   await expect(paid.locator('.dash-cols li')).toHaveCount(6);
   await expect(paid.locator('.dash-axis span').first()).toContainText('£');
   if (wide(page)) {
-    const a = await paid.boundingBox(), b = await page.locator('.dash-pipe section', { hasText: 'Money expected from instalments' }).boundingBox();
+    const a = await paid.boundingBox(), b = await page.locator('.dash-money section', { hasText: 'Money expected from instalments' }).boundingBox();
     expect(Math.abs(a.y - b.y)).toBeLessThan(2);
   }
 });

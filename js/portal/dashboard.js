@@ -118,10 +118,12 @@ async function pipelineSection(paid = '') {
   unpaid.forEach((x) => { const a = Number(x.amount || 0); if (!x.due_date) undated += a; else if (new Date(x.due_date) < new Date(now.toDateString())) overdue += a; else { const m = String(x.due_date).slice(0, 7); if (m in due) due[m] += a; else later += a; } });
   const cash = [...(overdue ? [[tr('Overdue'), overdue]] : []), ...months.map((m) => [new Date(`${m}-01T12:00:00`).toLocaleDateString(locale, { month: 'short', year: '2-digit' }), due[m]]), ...(later ? [[tr('Later'), later]] : []), ...(undated ? [[tr('No due date'), undated]] : [])];
   const cMax = Math.max(1, ...cash.map((x) => x[1]));
-  return `<div class="dash-grid dash-pipe">
+  return `<div class="dash-grid dash-money">
     ${paid}
-    <section class="ctl bars-ok"><h2 class="panel-h">${tr('Money expected from instalments')}</h2>${unpaid.length ? columns(cash.map(([l, n]) => [l, n, fmtMoney(n)]), cMax, { now: overdue ? 1 : 0 }) : `<p class="hint">${tr('No unpaid instalments.')}</p>`}
-      <p class="note">${tr('Instalments without a due date count once a date is set.')}</p></section>
+    <div class="dash-pipe dash-pipe-cash"><section class="ctl bars-ok"><h2 class="panel-h">${tr('Money expected from instalments')}</h2>${unpaid.length ? columns(cash.map(([l, n]) => [l, n, fmtMoney(n)]), cMax, { now: overdue ? 1 : 0 }) : `<p class="hint">${tr('No unpaid instalments.')}</p>`}
+      <p class="note">${tr('Instalments without a due date count once a date is set.')}</p></section></div>
+  </div>
+  <div class="dash-grid dash-stages">
     <section class="ctl dash-wide"><h2 class="panel-h">${tr('Pipeline, stage by stage')}</h2>
       <p class="hint">${esc(tr('Of the {n} projects that came in during the period: how many reached each stage and went on to the next. Days in a stage are the median. Open now is every project in that stage today.', { n: cohort.length }))}</p>
       <div class="table-scroll"><table class="dash-table dash-pipe-t"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col" class="num">${tr('Reached')}</th><th scope="col" class="num">${tr('Went on')}</th><th scope="col" class="num">${tr('Days in stage')}</th><th scope="col" class="num">${tr('Open now')}</th><th scope="col" class="num">${tr('Value')}</th><th scope="col" class="num">${tr('Weighted')}</th></tr></thead>
