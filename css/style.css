@@ -2842,6 +2842,11 @@ body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon):active:not([disab
 body.crm :is(input,select,textarea):disabled{background-color:var(--track);color:var(--muted);border-color:var(--card-line);cursor:not-allowed;opacity:1}
 body.crm .btn[disabled]:active{transform:none}
 
+/* ---------- The language switch in the menu: two pills, no outer frame, the text font ---------- */
+body.crm .side-foot .lang-switch{border:0;font-family:var(--font);font-weight:600}
+body.crm .side-foot .lang-switch a{justify-content:center;min-width:36px;padding:0 10px}
+@media (pointer:coarse){body.crm .side-foot .lang-switch a{min-height:40px;min-width:44px}}
+
 /* ---------- The demo note takes less of a phone screen ---------- */
 @media (max-width:767px){body.crm .demo-bar{padding:6px 16px;font-size:var(--fs-1);line-height:1.4}}
 
