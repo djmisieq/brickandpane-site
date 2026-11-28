@@ -87,6 +87,29 @@ const shrinkPhoto = (file) => new Promise((resolve) => {
 });
 const workdays = (n) => { const d = new Date(); while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n--; } return isoDay(d); };
 
+// CRM UI 2 (owner feedback 28.11.2026: "modern and intuitive, not big rectangular buttons"): line icons for the card,
+// drawn like icons.js (20 px, stroke 1.6, currentColor, aria-hidden), kept here so the shared set stays as it is.
+const ico = (d) => `<svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PI = {
+  phone: ICON.phone, map: ICON.map, camera: ICON.camera, more: ICON.more, mail: ICON.mail, calendar: ICON.calendar, file: ICON.quotes,
+  next: ico('<path d="M5 12h13M13 6l6 6-6 6"/>'),
+  note: ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  task: ico('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>'),
+  call: ico('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/><path d="M15 3.5a5.5 5.5 0 0 1 5.5 5.5"/>'),
+  cost: ico('<path d="M15.5 6.5A3.5 3.5 0 0 0 9 8.5V12H7.5M9 12v4.5L7 19h10M9 12h5"/>'),
+  people: ico('<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3 5.5"/>'),
+  handover: ico('<path d="M9 4h6v3H9z"/><path d="M15 5.5h3v15H6v-15h3"/><path d="m9 13.5 2 2 4-4"/>'),
+  stage: ico('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  chat: ico('<path d="M4 5h16v11H9l-5 4z"/>'),
+  change: ico('<path d="M4 8h13l-3-3M20 16H7l3 3"/>'),
+  log: ico('<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4l3 2"/>'),
+  money: ico('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v5M17.5 9.5v5"/>'),
+  ok: ico('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+};
+// One icon per kind of thing in the Activity feed; a decision on a file says which way it went.
+const FEED_ICON = { stage: PI.stage, note: PI.note, message: PI.chat, file: PI.file, change: PI.change, money: PI.money, task: PI.task, mail: PI.mail, booking: PI.calendar, log: PI.log };
+const QUICK_ICON = { note: PI.note, task: PI.task, call: PI.call, mail: PI.mail, doc: PI.file, cost: PI.cost, booking: PI.calendar, person: PI.people };
+
 let activeTab = 'activity', lastId = null, feedFilter = 'all';
 const openFolds = new Set(['companies']);
 
@@ -187,9 +210,9 @@ function activityPanel(items) {
     <form class="feed-compose" data-quick-note novalidate><label class="visually-hidden" for="qn-body">${tr('Write an update for the team')}</label>
       <textarea id="qn-body" name="body" rows="2" maxlength="8000" placeholder="${esc(tr('Write an update for the team… (@Name tells a colleague)'))}"></textarea>
       <div class="feed-compose-acts"><span class="tag tag-internal">${tr('team only')}</span><button class="btn btn-sm" type="submit">${tr('Add update')}</button></div></form>
-    <div class="seg seg-wrap" role="group" aria-label="${tr('Show')}">${Object.entries(FILTERS).map(([k, v]) => `<button type="button" data-feed="${k}" aria-pressed="${feedFilter === k}" class="${feedFilter === k ? 'is-on' : ''}">${esc(tr(v))}</button>`).join('')}</div>
+    <div class="seg seg-wrap feed-filter" role="group" aria-label="${tr('Show')}">${Object.entries(FILTERS).map(([k, v]) => `<button type="button" data-feed="${k}" aria-pressed="${feedFilter === k}" class="${feedFilter === k ? 'is-on' : ''}">${esc(tr(v))}</button>`).join('')}</div>
     ${shown.length ? `<ol class="feed">${shown.slice(0, 200).map((x) => `<li class="feed-i feed-${x.kind}${x.internal ? ' is-internal' : ''}" ${x.extra}>
-      <span class="feed-icon" aria-hidden="true">${x.icon}</span>
+      <span class="feed-icon" aria-hidden="true">${x.icon === '✓' ? PI.ok : FEED_ICON[x.kind] || PI.log}</span>
       <div class="feed-main"><span class="feed-t">${x.title}</span>${x.body ? `<span class="feed-b">${x.body}</span>` : ''}
         <span class="feed-meta" title="${esc(fmtDate(x.at, true))}">${esc(ago(x.at))}${x.actor ? ` · ${esc(x.actor)}` : ''}${x.internal ? '' : ` · <span class="tag">${tr('client sees')}</span>`}</span></div></li>`).join('')}</ol>`
       : `<p class="hint">${tr('Nothing here yet.')}</p>`}
@@ -239,7 +262,8 @@ export async function projectView(app, id, ctx) {
   const nextIdx = STAGES.findIndex((s) => s.id === p.stage) + 1;
   const suggested = STAGES[nextIdx]?.id || null;
   const c = counts(d, 'staff', user);
-  const tabLabel = (tid, label) => `${tr(label)}${tid === 'documents' && c.documents ? ` (${c.documents})` : tid === 'changes' && c.changes ? ` (${c.changes})` : tid === 'messages' && c.messages ? ` (${c.messages})` : tid === 'mail' && mail?.length ? ` (${mail.length})` : tid === 'money' && (pq.length || costs.costs?.length) ? ` (${pq.length + (costs.costs?.length || 0)})` : ''}`;
+  const tabCount = (tid) => (tid === 'documents' ? c.documents : tid === 'changes' ? c.changes : tid === 'messages' ? c.messages : tid === 'mail' ? mail?.length : tid === 'money' ? pq.length + (costs.costs?.length || 0) : 0);
+  const tabLabel = (tid, label) => `<span>${tr(label)}</span>${tabCount(tid) ? ` <span class="tab-n">${tabCount(tid)}</span>` : ''}`;
   const items = feed(d, { tasks, mail, costs, log, staff, pco, bookings, nameOf });
   const panel = activeTab === 'documents' ? documentsPanel(d, 'staff', user) : activeTab === 'changes' ? changesPanel(d, 'staff', user) : activeTab === 'messages' ? messagesPanel(d, user)
     : activeTab === 'overview' ? overviewPanel(d, 'staff', 'staff', user) : activeTab === 'mail' ? mailPanel(mail)
@@ -262,17 +286,26 @@ export async function projectView(app, id, ctx) {
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
-        <div><h1 class="app-h1">${esc(p.name)}</h1><p class="note">${esc(p.ref)} · ${esc(p.location || '')} · ${headClient(p, d.invites)}</p>
-          ${nextMove(openTasks, wait, staff)}
-          <p class="head-acts">${phoneOf(pco, src) ? `<a class="btn btn-sm btn-ghost" href="tel:${esc(phoneOf(pco, src).replace(/[^\d+]/g, ''))}">${ICON.phone}${tr('Call now')}</a>` : ''}${p.location ? `<a class="btn btn-sm btn-ghost" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(p.location)}" target="_blank" rel="noopener">${ICON.map}${tr('Directions')}</a>` : ''}<label class="btn btn-sm btn-ghost head-photo">${ICON.camera}${tr('Photo')}<input type="file" accept="image/*" capture="environment" multiple data-site-photo class="visually-hidden"></label>${['delivery', 'installation', 'handover', 'completed'].includes(p.stage) ? `<a class="btn btn-sm btn-ghost" href="#/handover/${esc(p.id)}" data-handover>${tr('Handover record')}</a>` : ''}</p></div>
-        ${suggested ? `<button type="button" class="btn btn-sm" data-next-stage="${esc(suggested)}">${esc(tr('Next stage: {stage}', { stage: tr(stage(suggested).staffLabel || stage(suggested).label) }))} ▸</button>` : ''}
+        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites)}</p>
+          ${nextMove(openTasks, wait, staff)}</div>
+        <div class="ph-bar">
+          <div class="head-acts" role="group" aria-label="${esc(tr('Contact and site'))}">
+            ${phoneOf(pco, src) ? `<a class="ph-act" href="tel:${esc(phoneOf(pco, src).replace(/[^\d+]/g, ''))}"><span class="ph-ico">${PI.phone}</span><span class="ph-lab">${tr('Call now')}</span></a>` : ''}
+            ${p.location ? `<a class="ph-act" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(p.location)}" target="_blank" rel="noopener"><span class="ph-ico">${PI.map}</span><span class="ph-lab">${tr('Directions')}</span></a>` : ''}
+            <label class="ph-act head-photo"><span class="ph-ico">${PI.camera}</span><span class="ph-lab">${tr('Photo')}</span><input type="file" accept="image/*" capture="environment" multiple data-site-photo class="visually-hidden"></label>
+            ${['delivery', 'installation', 'handover', 'completed'].includes(p.stage) ? `<a class="ph-act" href="#/handover/${esc(p.id)}" data-handover title="${esc(tr('Handover record'))}"><span class="ph-ico">${PI.handover}</span><span class="ph-lab">${tr('Handover')}</span></a>` : ''}
+            <details class="ph-more" data-ph-more><summary class="ph-act" aria-label="${esc(tr('More actions'))}"><span class="ph-ico">${PI.more}</span><span class="ph-lab">${tr('More')}</span></summary>
+              <div class="ph-menu">${[['stage', 'Move stage', PI.stage], ['waiting', 'Waiting on', ICON.clock], ['dates', 'Dates & bookings', PI.calendar], ['internal', 'Commercial', PI.cost], ['doc', 'Share a document', PI.file], ['payment', 'Payment schedule', PI.money]].map(([k, v, i]) => `<button type="button" data-more-act="${k}">${i}<span>${esc(tr(v))}</span></button>`).join('')}<a href="#/calendar">${PI.calendar}<span>${esc(tr('Open the calendar'))}</span></a></div></details>
+          </div>
+          ${suggested ? `<button type="button" class="btn ph-next" data-next-stage="${esc(suggested)}"><span>${esc(tr('Next stage: {stage}', { stage: tr(stage(suggested).staffLabel || stage(suggested).label) }))}</span>${PI.next}</button>` : ''}
+        </div>
       </div>
       ${headFacts(p, d, costs.margin, staff, wait)}
-      <div class="quick-bar" role="toolbar" aria-label="${tr('Quick actions')}">${QUICK.map(([k, v]) => `<button type="button" class="btn btn-sm btn-ghost" data-quick="${k}">${esc(tr(v))}</button>`).join('')}</div>
+      <div class="quick-bar" role="toolbar" aria-label="${tr('Quick actions')}">${QUICK.map(([k, v]) => `<button type="button" class="qa" data-quick="${k}">${QUICK_ICON[k] || ''}<span>${esc(tr(v).replace(/^\+\s*/, ''))}</span></button>`).join('')}</div>
       <div class="crm-grid">
         <div class="crm-main">
           ${nowCard(p, 'staff')}
-          ${pipeline(p, d.events, 'staff')}
+          <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
           <div class="tabpanel" role="tabpanel" id="panel-${activeTab}" aria-labelledby="tab-${activeTab}">${panel}</div>
         </div>
@@ -372,6 +405,9 @@ export async function projectView(app, id, ctx) {
     </div>`;
 
   const redraw = () => projectView(app, id, ctx);
+  // The tab bar scrolls sideways on a phone: keep the open tab in view (sideways only, the page stays put).
+  const tabBar = $('.tabs', app), onTab = $('[role="tab"][aria-selected="true"]', app);
+  if (tabBar && onTab && tabBar.scrollWidth > tabBar.clientWidth) { const a = tabBar.getBoundingClientRect(), b = onTab.getBoundingClientRect(); tabBar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
   bindDetail(app, d, (tab) => { activeTab = tab; redraw(); });
   if (activeTab === 'money') bindCosts(app, id);
   if (activeTab === 'openings') bindOpenings(app, id, d.openings || []);
@@ -400,6 +436,19 @@ export async function projectView(app, id, ctx) {
   };
   $$('[data-quick]', app).forEach((b) => b.addEventListener('click', () => QUICK_DO[b.dataset.quick]?.()));
   $('[data-next-add]', app)?.addEventListener('click', () => QUICK_DO.task?.());
+  // The "More" menu in the header: each item opens its panel on the side and closes the menu; Escape or a tap
+  // elsewhere closes it too.
+  const more = $('[data-ph-more]', app);
+  const FOCUS_OF = { waiting: '#w-on', dates: '#ctl-del', internal: '#ctl-val', doc: '#ctl-file', payment: '#pay-label' };
+  $$('[data-more-act]', app).forEach((b) => b.addEventListener('click', () => {
+    more.open = false; const k = b.dataset.moreAct;
+    if (k === 'stage') { const f = $('[data-stage]', app); f?.scrollIntoView({ block: 'start', behavior: 'smooth' }); $('#ctl-stage', app)?.focus({ preventScroll: true }); } else openFold(k, FOCUS_OF[k]);
+  }));
+  if (more) {
+    const shut = (e) => { if (!app.contains(more)) { document.removeEventListener('click', shut); return; } if (more.open && (!more.contains(e.target) || e.target === more)) more.open = false; };
+    document.addEventListener('click', shut);
+    more.addEventListener('keydown', (e) => { if (e.key === 'Escape' && more.open) { more.open = false; $('summary', more).focus(); } });
+  }
   bindMentions($('#qn-body', app), staff); bindMentions($('#msg-body', app), staff);
   bindProjectFields(app, id, wait.custom || {});
   $('[data-quick-note]', app)?.addEventListener('submit', async (e) => {
