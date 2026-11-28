@@ -1504,6 +1504,11 @@ const PL_F = {
   "Enter edits · Tab and arrows move · Shift+arrows select · Ctrl+C / Ctrl+V with Excel · Ctrl+Z undoes · Shift+click a header sorts by more": "Enter edytuje · Tab i strzałki przesuwają · Shift+strzałki zaznaczają · Ctrl+C / Ctrl+V z Excelem · Ctrl+Z cofa · Shift+klik w nagłówek dokłada sortowanie",
 };
 Object.assign(PL, PL_F);
+// CRM UI 3 — agent D (consistency: skeletons, dialogs, toasts).
+const PL_D = {
+  'Loading…': 'Wczytuję…',
+};
+Object.assign(PL, PL_D);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;

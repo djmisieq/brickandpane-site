@@ -112,7 +112,7 @@ export const toast = (msg, { tone = '', undo = null } = {}) => {
   const text = document.createElement('span'); text.textContent = msg; t.replaceChildren(text);
   const hide = () => t.classList.remove('is-on');
   if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = tr('Undo'); b.addEventListener('click', () => { hide(); undo(); }); t.append(b); }
-  if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn'; x.textContent = '×'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
+  if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn toast-x'; x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
   requestAnimationFrame(() => t.classList.add('is-on'));
   t.classList.add('is-on');
   clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, undo ? 6500 : 3200);

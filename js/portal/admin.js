@@ -56,10 +56,28 @@ document.body.classList.add('crm');
 const setTheme = (t) => { if (t === 'dark') document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; try { localStorage.setItem('bp-crm-theme', t); } catch { /* private mode */ } };
 try { if (localStorage.getItem('bp-crm-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch { /* private mode */ }
 
+// CRM UI 3 (D): while a view takes longer than a blink, its skeleton stands in for it (the old page used to dim and
+// flash back). Shown only if nothing has been drawn into the page after 160 ms, so a quick view never flickers.
+const SKEL_BOARD = new Set(['board']), SKEL_CARD = new Set(['p', 'company', 'handover']), SKEL_FIGS = new Set(['owner', 'enquiries', 'list', 'my']);
+function skeleton(name = '') {
+  const b = (c = '') => `<span class="skel-b${c ? ` ${c}` : ''}"></span>`;
+  const rows = (n) => `<div class="skel-list">${'<div>'.concat(b(), b(), b(), '</div>').repeat(n)}</div>`;
+  const body = SKEL_BOARD.has(name) ? `<div class="skel-board">${`<div>${b()}${`<div class="skel-card">${b()}${b()}${b()}</div>`.repeat(2)}</div>`.repeat(5)}</div>`
+    : SKEL_CARD.has(name) ? `<div class="skel-figs">${b().repeat(4)}</div><div class="skel-row">${b().repeat(4)}</div>${rows(4)}`
+    : `${SKEL_FIGS.has(name) ? `<div class="skel-figs">${b().repeat(4)}</div>` : `<div class="skel-row">${b().repeat(2)}</div>`}${rows(name === 'today' || !name ? 3 : 6)}`;
+  return `<div class="container-wide section-tight skel" aria-hidden="true">${b('is-e')}${b('is-t')}${body}</div><p class="visually-hidden" role="status">${esc(tr('Loading…'))}</p>`;
+}
 async function render(fromStore = false) {
   reqP = null;
-  if (!fromStore) document.body.classList.add('is-loading');
-  try { await draw(fromStore); } finally { document.body.classList.remove('is-loading'); }
+  if (fromStore) { await draw(fromStore); return; }
+  document.body.classList.add('is-loading'); app.setAttribute('aria-busy', 'true');
+  // Only on the way into another view: a redraw of the same view keeps what it reads back from the page (open rows).
+  const r = route(), place = `${r.name}/${r.id}`, fresh = place !== render.at; render.at = place;
+  let drawn = !fresh;
+  const watch = new MutationObserver(() => { drawn = true; });
+  watch.observe(app, { childList: true, subtree: true, characterData: true });
+  const skel = setTimeout(() => { if (!drawn) { watch.disconnect(); app.innerHTML = skeleton(r.name); } }, 160);
+  try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); document.body.classList.remove('is-loading'); app.removeAttribute('aria-busy'); }
 }
 async function draw(fromStore) {
   user = await store.getUser();

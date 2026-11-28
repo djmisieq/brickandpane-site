@@ -3040,3 +3040,144 @@ body.crm .co-stats .stat{min-width:96px}
   body.crm .site>.site-card{margin-top:0;margin-bottom:16px}
 }
 /* ==================== END CRM UI 3 — F ==================== */
+
+/* ==================== CRM UI 3 — D (consistency) ====================
+   Audit 28.11.2026 (Pixel 7 and 1366×860, light and dark, EN and PL). One set of tokens for the whole CRM, and the
+   places that did not follow it: type from 10 to 26 px in 14 sizes, uppercase mono labels next to sentence-case
+   ones, references in a typewriter face, controls of 32/34/36/38/40 px side by side in one toolbar, counters in white
+   on the light brick of dark mode (2.7:1), touch targets of 36–40 px on a phone, icon strokes of 1.5–2 px in one
+   set, and a dimmed old page while a view loads (now a skeleton of the view). ==================== */
+body.crm{
+  /* space 4/8/12/16/24/32 */
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
+  /* type: label 12, small 13, body-s 14, body 15, lead 17, title 20 (page titles keep their clamp) */
+  --fs-1:.75rem;--fs-2:.8125rem;--fs-3:.875rem;--fs-4:.9375rem;--fs-5:1.0625rem;--fs-6:1.25rem;
+  /* corners: chip/kbd, control, card, dialog, sheet, pill */
+  --r-xs:6px;--r-s:8px;--r-m:12px;--r-l:16px;--r-xl:20px;--r-pill:999px;
+  --skel:color-mix(in srgb,var(--ink) 8%,var(--card));--skel-hi:color-mix(in srgb,var(--ink) 3%,var(--card));
+}
+
+/* ---------- Type: nothing below 12 px; one label style (sentence case, text font) instead of uppercase mono ---------- */
+body.crm :where(button,input,select,textarea){font-family:inherit}
+body.crm :is(.eyebrow,.field-k,.cal-h,.cal-wd,.tl-w,.dash-table thead th,.doc-kind,.pipeline-phase-title,.q-sum-k){text-transform:none;letter-spacing:0;font-family:var(--font)}
+body.crm .eyebrow{font-size:var(--fs-2);font-weight:600;color:var(--ink-2)}
+body.crm :is(.field-k,.cal-h,.cal-wd,.dash-table thead th,.doc-kind,.pipeline-phase-title){font-size:var(--fs-1);font-weight:600}
+body.crm :is(.tag,.cal-w,.cal-e .cal-k,.kcard-ref,.enq-ref){font-size:var(--fs-1)}
+body.crm .avatar{font-size:11px;font-weight:700}
+/* Helper lines (hint, note) were 13, 14 or 15 px depending on the view: one size and colour. */
+body.crm :where(#app) :is(p.hint,p.note,span.hint):not(.offer *){font-size:var(--fs-2);line-height:1.5;color:var(--ink-2)}
+@media (max-width:767px){
+  body.crm .side-list a,body.crm .side-more{font-size:var(--fs-1)}
+  body.crm .today-head .eyebrow{font-size:var(--fs-2)}
+}
+/* References (BP-2026-0003): the text font with even figures, not a typewriter face. Keys (Ctrl K) keep the mono. */
+body.crm :is(.kcard-ref,.enq-ref,.pcard-ref,.g-table thead th:first-child,.crm-table th[scope=row],.crm-table th[scope=row] a,.g-table tbody th,.g-table tbody th a,.g-table tfoot td:first-child,.grid.is-cards tbody th,.ps-date,.tl-date,.num,.mono):not(.offer *){font-family:var(--font);font-variant-numeric:tabular-nums;letter-spacing:0}
+body.crm :is(.kcard-ref,.enq-ref){font-weight:600;color:var(--muted)}
+body.crm :is(.g-table tbody th,.crm-table th[scope=row]) a{font-weight:600}
+body.crm .g-table tfoot td:first-child{font-weight:700}
+
+/* ---------- Icons: one stroke for the whole set, whoever drew the icon ---------- */
+body.crm :where(svg.ico,.notif-btn svg,.q-icon svg,.icon-btn svg){stroke-width:1.75}
+
+/* ---------- Controls: one height per toolbar row (38 px with a mouse, 44 px on touch) ---------- */
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) :is(input:not([type=checkbox]):not([type=radio]),select,.btn){min-height:var(--ctl-h);height:var(--ctl-h)}
+body.crm .board-tools :is(input#crm-q,select#list-group,[data-list-csv]),body.crm .mw-tools select#mw-who{min-height:var(--ctl-h);height:var(--ctl-h)}
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg{min-height:var(--ctl-h);box-sizing:border-box;align-items:stretch}
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg :is(a,button){min-height:0;height:auto}
+body.crm .quick-task input#qt-mw-due{min-height:calc(var(--ctl-h) - 8px);height:calc(var(--ctl-h) - 8px)}
+/* On a phone a search in a toolbar takes the whole line (it stopped 20 px short of the cards under it). */
+@media (max-width:767px){body.crm .board-tools input[type=search]{max-width:none}}
+/* Touch: the visible pill stays compact, the target reaches 44 px. */
+@media (pointer:coarse){
+  body.crm .seg :is(a,button){position:relative;min-width:44px;justify-content:center}
+  body.crm .seg :is(a,button)::after{content:"";position:absolute;inset:-3px 0}
+  body.crm .notif-btn{width:44px;height:44px}
+  body.crm .usermenu summary{min-width:44px;min-height:44px;justify-content:center}
+  body.crm .demo-bar .linkish{display:inline-flex;align-items:center;min-height:32px;padding-inline:4px}
+  body.crm .breadcrumb a{display:inline-flex;align-items:center;min-height:32px}
+  body.crm .toast-btn{position:relative;min-height:36px;min-width:44px}
+  body.crm .toast-btn::after{content:"";position:absolute;inset:-4px}
+}
+/* A switch with more choices than fit a phone scrolls sideways inside its track instead of cutting the last ones. */
+@media (max-width:767px){
+  body.crm .seg{max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex-wrap:nowrap}
+  body.crm .seg::-webkit-scrollbar{display:none}
+  body.crm .seg :is(a,button){flex:none;white-space:nowrap}
+  body.crm .seg :is(a,button):focus-visible{outline-offset:-2px}
+}
+/* Pressed: everything round answers the finger the same way. */
+body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon){transition:background-color .15s var(--ease),transform .08s var(--ease)}
+body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon):active:not([disabled]){background:var(--track);transform:scale(.94)}
+/* Disabled fields read as disabled. */
+body.crm :is(input,select,textarea):disabled{background-color:var(--track);color:var(--muted);border-color:var(--card-line);cursor:not-allowed;opacity:1}
+body.crm .btn[disabled]:active{transform:none}
+
+/* ---------- The language switch in the menu: two pills, no outer frame, the text font ---------- */
+body.crm .side-foot .lang-switch{border:0;font-family:var(--font);font-weight:600}
+body.crm .side-foot .lang-switch a{justify-content:center;min-width:36px;padding:0 10px}
+@media (pointer:coarse){body.crm .side-foot .lang-switch a{min-height:40px;min-width:44px}}
+
+/* ---------- The demo note takes less of a phone screen ---------- */
+@media (max-width:767px){body.crm .demo-bar{padding:6px 16px;font-size:var(--fs-1);line-height:1.4}}
+
+/* ---------- Today on a phone: counters scroll edge to edge; the line under a title gets the full width ---------- */
+@media (max-width:767px){
+  body.crm .stats.today-stats{width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  body.crm .stats.today-stats::after{content:"";flex:0 0 4px}
+  body.crm .today-head{align-items:flex-end}
+  body.crm .today-row{column-gap:12px}
+  body.crm .today-row .today-age{grid-row:1;align-self:start;padding-top:2px}
+  body.crm .today-row .today-s{grid-column:1/-1}
+}
+body.crm .today>.note{margin-top:var(--sp-2);font-size:var(--fs-2)}
+
+/* ---------- Ctrl+K on a phone: a record's details go under its name instead of cutting both ---------- */
+@media (max-width:767px){
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person){display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:12px;row-gap:0}
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-ic{grid-row:1/3;align-self:center}
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-s{grid-column:2;max-width:none}
+}
+
+/* ---------- Notifications: one inset, quieter time ---------- */
+body.crm .notif-list a{padding-left:32px}
+body.crm .notif-list li.is-unread a::before{left:14px}
+body.crm .notif-body,body.crm .notif-time{font-size:var(--fs-2)}
+body.crm .notif-time{color:var(--muted)}
+
+/* ---------- Dark mode: text on the light brick is dark; the skip link stays readable ---------- */
+html[data-theme=dark] body.crm :is(.notif-count,.side-list .seg-count){color:#1c1b1a}
+html[data-theme=dark] body.crm .skip,html[data-theme=dark] body.crm .skip:focus{background:var(--ink);color:#1c1b1a}
+
+/* ---------- Loading: a skeleton of the view instead of a dimmed old page ---------- */
+body.crm.is-loading #app{opacity:1}
+body.crm .skel{display:grid;gap:var(--sp-4)}
+body.crm .skel-b{display:block;min-height:12px;border-radius:var(--r-s);background:linear-gradient(90deg,var(--skel) 0,var(--skel-hi) 40%,var(--skel) 80%) 0 0/300% 100%}
+body.crm .skel-b.is-t{height:30px;width:min(220px,55%)}
+body.crm .skel-b.is-e{height:12px;width:90px}
+body.crm .skel-row{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+body.crm .skel-row .skel-b{height:36px;width:150px;border-radius:var(--r-pill)}
+body.crm .skel-list{display:grid;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);overflow:hidden}
+body.crm .skel-list>div{display:grid;grid-template-columns:minmax(0,1fr) 60px;gap:8px 16px;padding:14px 16px;align-items:center}
+body.crm .skel-list>div+div{border-top:1px solid var(--card-line)}
+body.crm .skel-list .skel-b:nth-child(1){width:min(320px,70%)}
+body.crm .skel-list .skel-b:nth-child(2){grid-row:1/3;grid-column:2}
+body.crm .skel-list .skel-b:nth-child(3){width:min(200px,45%);height:10px;min-height:10px}
+body.crm .skel-board{display:grid;grid-auto-flow:column;grid-auto-columns:248px;gap:var(--sp-3);overflow:hidden}
+body.crm .skel-board>div{display:grid;gap:var(--sp-2);align-content:start;padding:var(--sp-2);border-radius:var(--r-m);background:var(--track);min-height:240px}
+body.crm .skel-board>div>.skel-b{height:16px;width:60%;margin:4px 4px 6px}
+body.crm .skel-card{display:grid;gap:10px;padding:12px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card)}
+body.crm .skel-card .skel-b{height:12px;margin:0;width:75%}
+body.crm .skel-card .skel-b:first-child{width:45%}
+body.crm .skel-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+body.crm .skel-figs .skel-b{height:72px;border-radius:var(--r-m)}
+@media (prefers-reduced-motion:no-preference){body.crm .skel-b{animation:d-shimmer 1.4s ease-in-out infinite}}
+@keyframes d-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+@media (max-width:767px){body.crm .skel-board{grid-auto-columns:78%}body.crm .skel-figs{grid-template-columns:1fr 1fr}}
+
+/* ---------- Error: the same card with its way out ---------- */
+body.crm #app .callout.tone-danger[role=alert]{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3);border-left-color:var(--c-danger-line);background:var(--c-danger-bg);color:var(--c-danger-fg)}
+
+/* ---------- Long Polish words wrap inside titles instead of pushing the page sideways ---------- */
+body.crm :is(.app-h1,.panel-h,.qd-h,.today-t,.kcard-name,.notif-title,.um-who strong,.field-p){overflow-wrap:anywhere}
+body.crm .panel-h{flex-wrap:wrap;row-gap:4px}
+/* ==================== END CRM UI 3 — D ==================== */
