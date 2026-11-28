@@ -175,12 +175,14 @@ export async function playbookView(app, nav) {
   document.title = `${tr('Stage playbook')} | CRM`;
   const list = store.listPlaybook ? await store.listPlaybook() : [];
   const stages = ALL_STAGES.filter((s) => STAGES.some((x) => x.id === s.id));
-  app.innerHTML = `<div class="container section-tight" id="playbook">
+  // CRM UI 3 (F): the stages as cards side by side on a computer, each with its tasks and one line to add another.
+  app.innerHTML = `<div class="container-wide section-tight" id="playbook">
     <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/my">${tr('My work')}</a></li><li aria-current="page">${tr('Stage playbook')}</li></ol></nav>
     <h1 class="app-h1">${tr('Stage playbook')}</h1>
     <p class="note mb-m">${t('When a project reaches a stage, these tasks are made for its account manager, once per project, due the given number of working days later. Switch one off to stop it.', 'Gdy projekt dochodzi do etapu, te zadania powstają dla jego opiekuna, raz na projekt, z terminem po podanej liczbie dni roboczych. Wyłącz zadanie, żeby przestało powstawać.')}</p>
     <div class="board-tools">${nav}</div>
-    ${stages.map((s) => { const rows = list.filter((b) => b.to_stage === s.id); return `<section class="ctl pb-stage"><h2 class="panel-h">${stageBadge(s.id, 'staff')} <span class="note">${esc(stageLabel(s.id, 'staff'))}</span></h2>
+    <div class="pb-grid">
+    ${stages.map((s, si) => { const rows = list.filter((b) => b.to_stage === s.id); return `<section class="ctl pb-stage" aria-labelledby="pb-h-${s.id}"><h2 class="panel-h" id="pb-h-${s.id}"><span class="pb-step" aria-hidden="true">${si + 1}</span><span class="pb-name">${esc(stageLabel(s.id, 'staff'))}</span> <span class="today-n">${rows.filter((b) => b.active).length}</span></h2>
       ${rows.length ? `<ul class="task-list">${rows.map((b) => `<li class="task${b.active ? '' : ' is-done'}" data-pb="${esc(b.id)}"><span><strong>${esc(tr(b.title))}</strong><span class="note">${esc(tr(KINDS[b.kind] || b.kind))} · ${esc(t('{n} working days', 'dni robocze: {n}', { n: b.offset_days }))}</span></span>
         <button type="button" class="btn btn-sm btn-ghost" data-pb-toggle>${b.active ? tr('Switch off') : tr('Switch on')}</button><button type="button" class="q-icon" data-pb-del aria-label="${esc(tr('Delete'))}" title="${esc(tr('Delete'))}">×</button></li>`).join('')}</ul>` : `<p class="hint">${tr('No tasks for this stage.')}</p>`}
       <form class="task-form" data-pb-add data-stage="${esc(s.id)}" novalidate><div class="field-row">
@@ -188,6 +190,7 @@ export async function playbookView(app, nav) {
         <div class="field"><label for="pb-k-${s.id}">${tr('How')}</label><select id="pb-k-${s.id}" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
         <div class="field"><label for="pb-d-${s.id}">${t('Working days later', 'Ile dni roboczych później')}</label><input id="pb-d-${s.id}" name="offset_days" type="number" min="0" max="90" value="1"></div></div>
         <button class="btn btn-sm btn-ghost" type="submit">${tr('Add')}</button></form></section>`; }).join('')}
+    </div>
   </div>`;
   $$('[data-pb-add]', app).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const title = f.title.value.trim(); if (!title) { f.title.focus(); toast(tr('Write what needs doing.')); return; }

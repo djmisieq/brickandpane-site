@@ -1490,6 +1490,20 @@ const PL_E = {
   "Sent to the client.": "Wysłano do klienta.",
 };
 Object.assign(PL, PL_E);
+// CRM UI 3 — agent F (data views on a computer and a phone).
+const PL_F = {
+  "{stage}: no projects": "{stage}: brak projektów",
+  "{n} overdue": "po terminie: {n}",
+  "Choose an enquiry on the left to read it here.": "Wybierz zapytanie z listy po lewej, żeby przeczytać je tutaj.",
+  "Choose an email on the left to read it here.": "Wybierz wiadomość z listy po lewej, żeby przeczytać ją tutaj.",
+  "Compact rows": "Zwarte wiersze",
+  "Comfortable rows": "Wygodne wiersze",
+  "Compact": "Zwarte",
+  "Comfortable": "Wygodne",
+  "Filtered": "Filtr włączony",
+  "Enter edits · Tab and arrows move · Shift+arrows select · Ctrl+C / Ctrl+V with Excel · Ctrl+Z undoes · Shift+click a header sorts by more": "Enter edytuje · Tab i strzałki przesuwają · Shift+strzałki zaznaczają · Ctrl+C / Ctrl+V z Excelem · Ctrl+Z cofa · Shift+klik w nagłówek dokłada sortowanie",
+};
+Object.assign(PL, PL_F);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;
