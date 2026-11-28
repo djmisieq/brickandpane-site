@@ -1449,6 +1449,13 @@ const PL = {
   "Final invoice sent": "Faktura końcowa wysłana",
 };
 
+// CRM UI 2 — agent C (data views).
+const PL_C = {
+  "Rows as cards": "Wiersze jako karty",
+  "{pct}% went on": "{pct}% przeszło dalej",
+};
+Object.assign(PL, PL_C);
+
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

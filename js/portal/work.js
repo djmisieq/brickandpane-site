@@ -128,7 +128,12 @@ export async function calendarView(app, nav, user) {
     <span class="cal-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}${b.clientOnly ? ` · ${tr('client date')}` : ''}${clash.has(`${b.id}|${d}`) ? ` · ${tr('clash')}` : ''}</span><span class="cal-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${b.crew_company_id || b.staff_id ? `<span class="cal-w">${esc([nameOf(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name].filter(Boolean).join(' · '))}</span>` : ''}</a>`; };
   const cells = Array.from({ length: days }, (_, i) => plus(start, i));
   const month = anchor.slice(0, 7), t0 = today();
-  const title = mode === 'week' ? tr('Week of {date}', { date: fmtDay(`${start}T12:00:00`) }) : new Date(`${anchor.slice(0, 8)}15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  // CRM UI 2: a day reads as its number, large, with the weekday beside it on a phone (the header row has it on a
+  // computer); the full date stays for screen readers. Tools as small pills with an icon.
+  const loc = document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB';
+  const dayHead = (d) => { const x = new Date(`${d}T12:00:00`); return `<span class="cal-n"><span class="visually-hidden">${esc(fmtDay(`${d}T12:00:00`))}</span><span class="cal-dn" aria-hidden="true">${x.getDate()}</span><span class="cal-wd" aria-hidden="true">${esc(x.toLocaleDateString(loc, { weekday: 'short' }))}</span></span>`; };
+  const ico = (p) => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const title = mode === 'week' ? tr('Week of {date}', { date: fmtDay(`${start}T12:00:00`) }) : new Date(`${anchor.slice(0, 8)}15T12:00:00`).toLocaleDateString(loc, { month: 'long', year: 'numeric' });
   app.innerHTML = `<div class="container-wide section-tight" id="calendar">
     <div class="dash-head"><div><h1 class="app-h1">${tr('Calendar')}</h1><p class="note">${esc(title)}${clash.size ? ` · <strong class="kn-late">${tr('{n} clashes', { n: new Set([...clash].map((x) => x.split('|')[0])).size })}</strong>` : ''}</p></div></div>
     <div class="board-tools">${nav}</div>
@@ -137,13 +142,13 @@ export async function calendarView(app, nav, user) {
       <div class="seg" role="group" aria-label="${tr('View')}"><button type="button" data-cal-mode="week" aria-pressed="${mode === 'week'}" class="${mode === 'week' ? 'is-on' : ''}">${tr('Week')}</button><button type="button" data-cal-mode="month" aria-pressed="${mode === 'month'}" class="${mode === 'month' ? 'is-on' : ''}">${tr('Month')}</button></div>
       <label class="visually-hidden" for="cal-who">${tr('Whose')}</label><select id="cal-who" data-cal-who><option value="">${tr('Everyone')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === calWho ? 'selected' : ''}>${esc(s.id === user.id ? tr('Me ({name})', { name: s.full_name }) : s.full_name)}</option>`).join('')}</select>
       <label class="visually-hidden" for="cal-kind">${tr('What')}</label><select id="cal-kind" data-cal-kind><option value="">${tr('Everything')}</option>${Object.entries(BOOKING_KINDS).map(([k, v]) => `<option value="${k}" ${k === calKind ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select>
-      <a class="btn btn-sm btn-ghost" href="#/timeline">${tr('Timeline')}</a><button type="button" class="btn btn-sm btn-ghost" data-cal-ics ${shown.length ? '' : 'disabled'}>${tr('Download .ics')}</button>
+      <a class="btn btn-sm btn-ghost g-tool" href="#/timeline" title="${esc(tr('Timeline'))}">${ico('<path d="M4 6h9M8 12h12M4 18h7"/>')}<span class="g-bt">${tr('Timeline')}</span></a><button type="button" class="btn btn-sm btn-ghost g-tool" data-cal-ics ${shown.length ? '' : 'disabled'} title="${esc(tr('Download .ics'))}">${ico('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span class="g-bt">${tr('Download .ics')}</span></button>
     </div>
     <ul class="cal-legend" aria-label="${tr('Colours')}">${Object.entries(BOOKING_KINDS).map(([k, v]) => `<li class="cal-${k}">${esc(tr(v))}</li>`).join('')}<li class="is-clash">${tr('clash')}</li></ul>
     <div class="cal cal-${mode}">
       ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="cal-h" aria-hidden="true">${tr(d)}</div>`).join('')}
       ${cells.map((d) => { const on = all.filter((b) => b.starts_on <= d && b.ends_on >= d); return `<div class="cal-d${d === t0 ? ' is-today' : ''}${mode === 'month' && d.slice(0, 7) !== month ? ' is-out' : ''}${new Date(`${d}T12:00:00`).getDay() % 6 ? '' : ' is-weekend'}" data-day="${d}">
-        <span class="cal-n">${esc(fmtDay(`${d}T12:00:00`))}</span>${on.map((b) => entry(b, d)).join('')}</div>`; }).join('')}
+        ${dayHead(d)}<div class="cal-es">${on.map((b) => entry(b, d)).join('')}</div></div>`; }).join('')}
     </div>
     <p class="hint">${tr('Bookings are added on the project card, in Dates & bookings. Client dates without a booking show faded.')}</p>
     <section class="today-sec cal-todo" aria-labelledby="cal-todo-h"><h2 class="panel-h" id="cal-todo-h">${tr('To schedule')} <span class="today-n">${toSchedule.length}</span></h2>

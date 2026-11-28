@@ -10,7 +10,6 @@ import { linker, bindLinkers, picked } from './linker.js';
 
 const KINDS = { client: 'Client', supplier: 'Supplier', other: 'Other' };
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const who = (m) => (m.direction === 'out' ? `${tr('To')} ${(m.to_addrs || []).join(', ')}` : `${m.from_name ? `${m.from_name} ` : ''}<${m.from_addr}>`);
 
 export async function loadMail(pid) {
   if (!store.listMail) return null;
@@ -31,12 +30,18 @@ function item(m, { projects = null } = {}) {
       ${m.direction === 'in' ? `<button class="btn btn-sm btn-ghost" type="button" data-mail-known="${esc(m.from_addr)}">${tr('Add sender as contact')}</button>` : ''}
       ${!m.dismissed ? `<button class="btn btn-sm btn-ghost" type="button" data-mail-dismiss>${tr('Not for the CRM')}</button>` : ''}
     </form>` : '';
-  return `<details class="mail${m.direction === 'out' ? ' is-out' : ''}" data-mail="${esc(m.id)}">
+  // CRM UI 2: a row as in a mail client: the sender's initials, who and when on top, the subject, a line of the text.
+  const out = m.direction === 'out', waiting = !out && !m.handled_at;
+  const party = out ? (m.to_addrs || [])[0] || '' : m.from_name || m.from_addr || '';
+  const snip = String(m.body_text || '').replace(/^>.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  return `<details class="mail${out ? ' is-out' : ''}${waiting ? ' is-waiting' : ''}" data-mail="${esc(m.id)}">
     <summary>
-      <span class="mail-dir" aria-label="${tr(m.direction === 'out' ? 'Sent' : 'Received')}">${m.direction === 'out' ? '↗' : '↙'}</span>
-      <span class="mail-subj">${esc(m.subject || tr('(no subject)'))}${m.direction === 'in' ? (m.handled_at ? ` <span class="tag tone-ok">${tr('dealt with')}</span>` : '') : ''}</span>
-      <span class="mail-who note">${esc(who(m))}</span>
-      <span class="mail-when note" title="${esc(fmtDate(m.sent_at, true))}">${esc(ago(m.sent_at))}${(m.attachments || []).length ? ` · 📎 ${(m.attachments || []).length}` : ''}</span>
+      <span class="avatar mail-av av-${[...party].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0)}" aria-hidden="true">${esc(party.replace(/[<@].*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?')}</span>
+      <span class="mail-dir" aria-label="${tr(out ? 'Sent' : 'Received')}">${out ? '↗' : '↙'}</span>
+      <span class="mail-who">${out ? `${tr('To')} ${esc((m.to_addrs || []).join(', '))}` : `<strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` <span class="mail-addr">&lt;${esc(m.from_addr)}&gt;</span>` : ''}`}</span>
+      <span class="mail-when" title="${esc(fmtDate(m.sent_at, true))}">${(m.attachments || []).length ? `<span class="mail-clip">📎 ${(m.attachments || []).length}</span> ` : ''}${esc(ago(m.sent_at))}</span>
+      <span class="mail-subj">${esc(m.subject || tr('(no subject)'))}${!out && m.handled_at ? ` <span class="tag tone-ok">${tr('dealt with')}</span>` : ''}</span>
+      ${snip ? `<span class="mail-snip">${esc(snip)}</span>` : ''}
     </summary>
     <div class="mail-body">
       <p class="note">${esc(fmtDate(m.sent_at, true))} · ${esc(m.account)}${m.folder !== 'INBOX' ? ` / ${esc(m.folder)}` : ''}${(m.cc_addrs || []).length ? ` · ${tr('Cc')} ${esc(m.cc_addrs.join(', '))}` : ''}</p>
@@ -184,7 +189,7 @@ export async function mailView(app, switcher) {
   // …and what is being typed into the contact form is kept (read right before the redraw, after the data loads).
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
   app.innerHTML = `
-    <div class="container section-tight">
+    <div class="container section-tight mail-view">
       <div class="dash-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div></div>
       <p class="note mb-m">${tr('A copy of the Zimbra mailboxes, read only: nothing is deleted, moved or marked read there. To reply from the CRM, put the email on its project and answer it there.')}</p>
       <div class="board-tools">

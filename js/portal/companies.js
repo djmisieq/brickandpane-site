@@ -9,6 +9,10 @@ import { linker, bindLinkers, picked, fold } from './linker.js';
 export const KINDS = { architect: 'Architect', contractor: 'Contractor', developer: 'Developer', supplier: 'Supplier', homeowner: 'Homeowner', other: 'Other' };
 export const ROLES = { client: 'Client', architect: 'Architect', contractor: 'Contractor', developer: 'Developer', supplier: 'Supplier', other: 'Other' };
 const friendly = (e) => (/companies_name_kind|already exists/.test(e.message) ? tr('A company with this name and kind already exists.') : tr(e.message));
+// CRM UI 2: a company or a person shows with its initials in a coloured circle, as in any address book.
+const initials = (n) => String(n || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\b(ltd|limited|llp|plc|the)\b/gi, ' ').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+const tone = (s) => [...String(s || '')].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0);
+const av = (name, cls = '') => `<span class="avatar co-av av-${tone(name)}${cls ? ` ${cls}` : ''}" aria-hidden="true">${esc(initials(name))}</span>`;
 let kindFilter = 'all', textFilter = '', showCold = false; // the ~1000 companies of the cold campaign list (import 25.11.2026) are hidden until asked for
 
 export async function companiesView(app, nav) {
@@ -30,11 +34,11 @@ export async function companiesView(app, nav) {
       <p class="hint">${tr('Same name, website or email domain. Open the one to keep and merge the other into it.')}</p>
       <ul class="today-list">${dupes.slice(0, 30).map((g) => `<li class="dupe">${g.map((c) => `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.source === 'cold' ? ` · ${tr('cold')}` : ''}</span>`).join(' ↔ ')}</li>`).join('')}</ul></div></details>` : ''}
     <form class="ctl co-new" data-co-new novalidate><h2 class="panel-h">${tr('Add a company')}</h2>
-      <div class="field-row"><div class="field"><label for="co-name">${tr('Name')}</label><input id="co-name" name="name" maxlength="200" required></div>
-      <div class="field"><label for="co-kind">${tr('Kind')}</label><select id="co-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${kindFilter === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div></div>
-      <button class="btn btn-sm" type="submit">${tr('Add company')}</button></form>
+      <div class="co-new-row"><div class="field"><label for="co-name">${tr('Name')}</label><input id="co-name" name="name" maxlength="200" required></div>
+      <div class="field"><label for="co-kind">${tr('Kind')}</label><select id="co-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${kindFilter === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
+      <button class="btn btn-sm" type="submit">${tr('Add company')}</button></div></form>
     ${shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Company')}</th><th scope="col">${tr('Kind')}</th><th scope="col">${tr('People')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>
-      ${shown.map((c) => `<tr><th scope="row"><a href="#/company/${esc(c.id)}">${esc(c.name)}</a></th><td>${esc(tr(KINDS[c.kind] || c.kind))}${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag">${tr('do not contact')}</span>` : ''}</td><td>${count(c.id)}</td><td>${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
+      ${shown.map((c) => `<tr><th scope="row"><a class="co-name" href="#/company/${esc(c.id)}">${av(c.name)}<span>${esc(c.name)}</span></a></th><td class="co-kind-c"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}</td><td class="co-n" data-label="${esc(tr('People'))}">${count(c.id)}</td><td class="co-contact">${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
       : `<p class="callout">${tr(list.length ? 'No company matches.' : 'No companies yet. Add the practices, contractors and suppliers you work with.')}</p>`}
   </div>`;
   $$('[data-kind]', app).forEach((b) => b.addEventListener('click', () => { kindFilter = b.dataset.kind; companiesView(app, nav); }));
@@ -70,11 +74,11 @@ export async function companyView(app, id) {
   const fld = (n, label, v, type = 'text', max = 200) => `<div class="field"><label for="co-${n}">${tr(label)}</label><input id="co-${n}" name="${n}" type="${type}" maxlength="${max}" value="${esc(v || '')}"></div>`;
   app.innerHTML = `<div class="container section-tight" id="company">
     <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/companies">${tr('Companies')}</a></li><li aria-current="page">${esc(c.name)}</li></ol></nav>
-    <div class="detail-head"><div><h1 class="app-h1">${esc(c.name)}</h1><p class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.website ? ` · <a href="${esc(/^https?:/.test(c.website) ? c.website : `https://${c.website}`)}" target="_blank" rel="noopener noreferrer">${esc(c.website)}</a>` : ''}</p></div></div>
+    <div class="detail-head co-head">${av(c.name, 'co-av-l')}<div><h1 class="app-h1">${esc(c.name)}</h1><p class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.website ? ` · <a href="${esc(/^https?:/.test(c.website) ? c.website : `https://${c.website}`)}" target="_blank" rel="noopener noreferrer">${esc(c.website)}</a>` : ''}</p></div></div>
     <div class="crm-grid">
       <div>
         <section class="ctl"><h2 class="panel-h">${tr('People')}</h2>
-          ${people.length ? `<ul class="task-list">${people.map((p) => `<li class="task" data-person="${esc(p.id)}" data-dnc="${p.do_not_contact ? '1' : ''}"><span><strong>${esc(p.full_name)}</strong>${p.job_title ? ` · ${esc(p.job_title)}` : ''}${p.do_not_contact ? ` <span class="tag">${tr('do not contact')}</span>` : ''}<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`].filter(Boolean).join(' · ')}</span></span><button type="button" class="btn btn-sm btn-ghost" data-person-dnc>${p.do_not_contact ? tr('Allow contact') : tr('Do not contact')}</button><button type="button" class="q-icon" data-person-del aria-label="${esc(tr('Remove person'))}" title="${esc(tr('Remove person'))}">×</button>
+          ${people.length ? `<ul class="task-list">${people.map((p) => `<li class="task co-person" data-person="${esc(p.id)}" data-dnc="${p.do_not_contact ? '1' : ''}">${av(p.full_name)}<span><strong>${esc(p.full_name)}</strong>${p.job_title ? ` · ${esc(p.job_title)}` : ''}${p.do_not_contact ? ` <span class="tag">${tr('do not contact')}</span>` : ''}<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`].filter(Boolean).join(' · ')}</span></span><button type="button" class="btn btn-sm btn-ghost" data-person-dnc>${p.do_not_contact ? tr('Allow contact') : tr('Do not contact')}</button><button type="button" class="q-icon" data-person-del aria-label="${esc(tr('Remove person'))}" title="${esc(tr('Remove person'))}">×</button>
             <details class="person-edit"><summary class="note">${tr('Edit, move or merge')}</summary>
               <form class="task-form" data-person-edit novalidate>
                 <div class="field-row">${fld(`e-name-${p.id}`, 'Name', p.full_name).replace(`name="e-name-${p.id}"`, 'name="full_name"')}${fld(`e-title-${p.id}`, 'Job title', p.job_title, 'text', 120).replace(`name="e-title-${p.id}"`, 'name="job_title"')}</div>
