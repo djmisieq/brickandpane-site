@@ -72,9 +72,13 @@ export async function companyView(app, id) {
   if (!c) { app.innerHTML = `<div class="container section-tight"><p class="callout">${tr('This company is not in the CRM.')} <a href="#/companies">${tr('All companies')}</a></p></div>`; return; }
   document.title = `${c.name} | CRM`;
   const fld = (n, label, v, type = 'text', max = 200) => `<div class="field"><label for="co-${n}">${tr(label)}</label><input id="co-${n}" name="${n}" type="${type}" maxlength="${max}" value="${esc(v || '')}"></div>`;
-  app.innerHTML = `<div class="container section-tight" id="company">
+  // CRM UI 3 (F): the card opens with who they are and how to reach them, and three figures: people, projects, open.
+  const live = projects.filter((p) => !['completed', 'closed'].includes(p.stage)).length;
+  const reach = [c.email && `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`, c.phone && `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>`, c.website && `<a href="${esc(/^https?:/.test(c.website) ? c.website : `https://${c.website}`)}" target="_blank" rel="noopener noreferrer">${esc(c.website)}</a>`].filter(Boolean);
+  app.innerHTML = `<div class="container-wide section-tight" id="company">
     <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/companies">${tr('Companies')}</a></li><li aria-current="page">${esc(c.name)}</li></ol></nav>
-    <div class="detail-head co-head">${av(c.name, 'co-av-l')}<div><h1 class="app-h1">${esc(c.name)}</h1><p class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.website ? ` · <a href="${esc(/^https?:/.test(c.website) ? c.website : `https://${c.website}`)}" target="_blank" rel="noopener noreferrer">${esc(c.website)}</a>` : ''}</p></div></div>
+    <div class="detail-head co-head">${av(c.name, 'co-av-l')}<div class="co-head-t"><h1 class="app-h1">${esc(c.name)}</h1><p class="note"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}${reach.length ? ` <span class="co-reach">${reach.join(' · ')}</span>` : ''}</p></div>
+      <dl class="stats co-stats"><div class="stat"><dt>${tr('People')}</dt><dd>${people.length}</dd></div><div class="stat"><dt>${tr('Projects')}</dt><dd>${projects.length}</dd></div><div class="stat"><dt>${tr('Open now')}</dt><dd>${live}</dd></div></dl></div>
     <div class="crm-grid">
       <div>
         <section class="ctl"><h2 class="panel-h">${tr('People')}</h2>

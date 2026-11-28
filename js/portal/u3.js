@@ -74,7 +74,7 @@ export async function workloadSection() {
   const list = [...rows.values()];
   return `<section class="ctl workload"><h2 class="panel-h">${tr('Workload, next 6 weeks')}</h2>
     ${list.length ? `<div class="table-scroll"><table class="dash-table wl-table"><thead><tr><th scope="col">${tr('Crew or person')}</th>${weeks.map((w) => `<th scope="col">${esc(fmtDay(`${w}T12:00:00`))}</th>`).join('')}</tr></thead><tbody>
-      ${list.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${r.days.map((s, i) => `<td class="wl-c${s.size >= 5 ? ' is-full' : s.size >= 3 ? ' is-busy' : s.size ? ' is-some' : ''}"><a href="#/calendar" data-wl-week="${esc(weeks[i])}" aria-label="${esc(tr('{n} days booked', { n: s.size }))}">${s.size || '·'}</a></td>`).join('')}</tr>`).join('')}
+      ${list.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${r.days.map((s, i) => `<td class="wl-c${s.size >= 5 ? ' is-full' : s.size >= 3 ? ' is-busy' : s.size ? ' is-some' : ''}"><a href="#/calendar" data-wl-week="${esc(weeks[i])}" aria-label="${esc(tr('{n} days booked', { n: s.size }))}">${s.size || '<span class="wl-0" aria-hidden="true">–</span>'}</a></td>`).join('')}</tr>`).join('')}
     </tbody></table></div><p class="note">${tr('Weekdays with a booking. 5 = a full week.')}</p>` : `<p class="note">${tr('No bookings in the next 6 weeks.')} <a href="#/calendar">${tr('Open the calendar')}</a></p>`}
   </section>`;
 }
@@ -93,7 +93,7 @@ export async function timelineView(app) {
     <p class="note mb-m">${tr('Surveys, deliveries and fittings of each project over eight weeks. Change a date on the project card.')}</p>
     ${rows.length ? `<div class="tl-scroll"><div class="tl" style="--tl-days:${days}">
       <div class="tl-head"><span class="tl-name"></span>${weeks.map((w) => `<span class="tl-w" style="grid-column:${col(w) + 1} / span 7">${esc(fmtDay(`${w}T12:00:00`))}</span>`).join('')}${t0 >= from && t0 <= to ? `<span class="tl-today" style="grid-column:${col(t0) + 1}" aria-hidden="true"></span>` : ''}</div>
-      ${rows.map((p) => `<div class="tl-row"><a class="tl-name" href="#/p/${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</a>${(byP.get(p.id) || []).map((b) => `<a class="tl-bar cal-${esc(b.kind)}" href="#/p/${esc(p.id)}" style="grid-column:${col(b.starts_on < from ? from : b.starts_on) + 1} / ${col(b.ends_on > to ? to : b.ends_on) + 2}" title="${esc(`${tr(KIND[b.kind] || b.kind)}: ${fmtDay(`${b.starts_on}T12:00:00`)}${b.ends_on !== b.starts_on ? ` – ${fmtDay(`${b.ends_on}T12:00:00`)}` : ''}`)}">${esc(tr(KIND[b.kind] || b.kind))}</a>`).join('')}</div>`).join('')}
+      ${rows.map((p) => `<div class="tl-row"><a class="tl-name" href="#/p/${esc(p.id)}" title="${esc(`${p.ref} · ${p.name}`)}"><span class="tl-ref">${esc(p.ref)}</span><span class="tl-pn">${esc(p.name)}</span></a>${t0 >= from && t0 <= to ? `<span class="tl-now" style="grid-column:${col(t0) + 1}" aria-hidden="true"></span>` : ''}${(byP.get(p.id) || []).map((b) => `<a class="tl-bar cal-${esc(b.kind)}" href="#/p/${esc(p.id)}" style="grid-column:${col(b.starts_on < from ? from : b.starts_on) + 1} / ${col(b.ends_on > to ? to : b.ends_on) + 2}" title="${esc(`${tr(KIND[b.kind] || b.kind)}: ${fmtDay(`${b.starts_on}T12:00:00`)}${b.ends_on !== b.starts_on ? ` – ${fmtDay(`${b.ends_on}T12:00:00`)}` : ''}`)}">${esc(tr(KIND[b.kind] || b.kind))}</a>`).join('')}</div>`).join('')}
     </div></div>` : `<p class="callout">${tr('Nothing booked in these eight weeks.')} <a href="#/calendar">${tr('Open the calendar')}</a></p>`}
   </div>`;
 }
