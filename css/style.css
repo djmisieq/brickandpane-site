@@ -2794,6 +2794,8 @@ body.crm .eyebrow{font-size:var(--fs-2);font-weight:600;color:var(--ink-2)}
 body.crm :is(.field-k,.cal-h,.cal-wd,.dash-table thead th,.doc-kind,.pipeline-phase-title){font-size:var(--fs-1);font-weight:600}
 body.crm :is(.tag,.cal-w,.cal-e .cal-k,.kcard-ref,.enq-ref){font-size:var(--fs-1)}
 body.crm .avatar{font-size:11px;font-weight:700}
+/* Helper lines (hint, note) were 13, 14 or 15 px depending on the view: one size and colour. */
+body.crm :where(#app) :is(p.hint,p.note,span.hint):not(.offer *){font-size:var(--fs-2);line-height:1.5;color:var(--ink-2)}
 @media (max-width:767px){
   body.crm .side-list a,body.crm .side-more{font-size:var(--fs-1)}
   body.crm .today-head .eyebrow{font-size:var(--fs-2)}
@@ -2809,9 +2811,12 @@ body.crm :where(svg.ico,.notif-btn svg,.q-icon svg,.icon-btn svg){stroke-width:1
 
 /* ---------- Controls: one height per toolbar row (38 px with a mouse, 44 px on touch) ---------- */
 body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) :is(input:not([type=checkbox]):not([type=radio]),select,.btn){min-height:var(--ctl-h);height:var(--ctl-h)}
+body.crm .board-tools :is(input#crm-q,select#list-group,[data-list-csv]),body.crm .mw-tools select#mw-who{min-height:var(--ctl-h);height:var(--ctl-h)}
 body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg{min-height:var(--ctl-h);box-sizing:border-box;align-items:stretch}
 body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg :is(a,button){min-height:0;height:auto}
 body.crm .quick-task input#qt-mw-due{min-height:calc(var(--ctl-h) - 8px);height:calc(var(--ctl-h) - 8px)}
+/* On a phone a search in a toolbar takes the whole line (it stopped 20 px short of the cards under it). */
+@media (max-width:767px){body.crm .board-tools input[type=search]{max-width:none}}
 /* Touch: the visible pill stays compact, the target reaches 44 px. */
 @media (pointer:coarse){
   body.crm .seg :is(a,button){position:relative;min-width:44px;justify-content:center}
@@ -2825,7 +2830,7 @@ body.crm .quick-task input#qt-mw-due{min-height:calc(var(--ctl-h) - 8px);height:
 }
 /* A switch with more choices than fit a phone scrolls sideways inside its track instead of cutting the last ones. */
 @media (max-width:767px){
-  body.crm .seg{max-width:100%;overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
+  body.crm .seg{max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex-wrap:nowrap}
   body.crm .seg::-webkit-scrollbar{display:none}
   body.crm .seg :is(a,button){flex:none;white-space:nowrap}
   body.crm .seg :is(a,button):focus-visible{outline-offset:-2px}

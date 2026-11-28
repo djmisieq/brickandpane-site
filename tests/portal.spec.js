@@ -1956,3 +1956,80 @@ test('mail reads like a mail client: the sender’s initials, the subject and a 
   await expect(m.locator('.mail-text')).toBeVisible();
 });
 // ==================== END tests C
+// ==================== CRM UI 3 — tests D ====================
+// Consistency audit 28.11.2026: skeletons while loading, named dialogs, one control height per toolbar, labels in
+// sentence case, references in the text font, readable counters in dark mode, 44 px targets on a phone.
+const ratioD = (fg, bg) => { const L = (c) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [a, b] = [L(fg), L(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); };
+
+test('UI3 D: the CRM page shows a skeleton of the view until the app has drawn it', async ({ page }) => {
+  // The page as served (the offline worker may answer the browser itself, so read it from the server).
+  for (const [path, word] of [['/admin.html', 'Loading pipeline…'], ['/pl/admin.html', 'Wczytuję projekty…']]) {
+    const html = await (await page.request.get(path)).text();
+    expect(html).toMatch(/<body class="[^"]*\bcrm\b/); // CRM styles from the first paint: no website header flash
+    expect(html).toMatch(/<div id="app"><div class="[^"]*\bskel\b[^"]*" aria-hidden="true">/);
+    expect(html).toContain(`<p class="visually-hidden" role="status">${word}</p>`);
+  }
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  await expect(page.locator('#app .skel')).toHaveCount(0);
+});
+
+test('UI3 D: dialogs are named by their title; the palette by its field', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await page.locator('[data-crm-new]').click();
+  const d = page.locator('dialog.qd-new');
+  await expect(d).toBeVisible();
+  const id = await d.getAttribute('aria-labelledby');
+  expect(id).toBeTruthy();
+  await expect(page.locator(`#${id}`)).toHaveText('New');
+  await page.keyboard.press('Escape');
+  await expect(d).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('dialog.qd-pal')).toHaveAttribute('aria-label', 'Find or go to');
+});
+
+test('UI3 D: controls in one toolbar share one height; labels are not uppercase; references use the text font', async ({ page }) => {
+  await staffOn(page, '#/list');
+  await expect(page.locator('.board-tools')).toBeVisible();
+  const heights = async (sel) => page.locator(sel).evaluateAll((els) => [...new Set(els.filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().height)))]);
+  expect(await heights('.board-tools > .seg, .board-tools > input, .board-tools > select, .board-tools > .btn')).toHaveLength(1);
+  await page.goto('/admin.html#/calendar');
+  await expect(page.locator('.cal-tools')).toBeVisible();
+  expect(await heights('.cal-tools > .seg, .cal-tools > select, .cal-tools > .btn')).toHaveLength(1);
+  await page.goto('/admin.html#/board');
+  await expect(page.locator('.kcard-ref').first()).toBeVisible();
+  expect(await page.locator('.kcard-ref').first().evaluate((e) => getComputedStyle(e).fontFamily)).not.toMatch(/Mono|monospace/);
+  await page.goto('/admin.html#/today');
+  await expect(page.locator('.eyebrow').first()).toHaveCSS('text-transform', 'none');
+  // nothing in the CRM's views and menu is set below 12 px, except initials and counts
+  const tiny = await page.evaluate(() => [...document.querySelectorAll('#app *, .side-nav *')].filter((e) => e.offsetParent && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12 && !e.matches('.avatar,.seg-count,.notif-count,.um-av')).map((e) => e.className));
+  expect(tiny).toEqual([]);
+});
+
+test('UI3 D: dark mode keeps counters on brick readable (AA) and the skip link readable', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bp-crm-theme', 'dark'));
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const c = page.locator('.notif-count');
+  await expect(c).toBeVisible();
+  const [fg, bg] = await c.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+  expect(ratioD(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  const [sf, sb] = await page.locator('.skip').evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+  expect(ratioD(sf, sb)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('UI3 D: on a phone the Today counters run edge to edge and the app bar buttons are 44 px', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const vp = page.viewportSize();
+  test.skip(vp.width >= 768, 'phone layout only');
+  const box = await page.locator('.today-stats').boundingBox();
+  expect(Math.round(box.x)).toBe(0);
+  expect(Math.round(box.width)).toBe(vp.width);
+  for (const sel of ['.notif-btn', '.usermenu summary']) {
+    const b = await page.locator(sel).boundingBox();
+    expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
+});
+// ==================== END tests D ====================
