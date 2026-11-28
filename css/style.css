@@ -2762,3 +2762,11 @@ body.crm .enq-name{font-size:.9375rem}
 body.crm .enq[open]>summary{background:var(--c2-soft)}
 body.crm .enq-body{padding:14px 16px 16px}
 /* ==================== END CRM UI 2 — C ==================== */
+
+/* ==================== CRM UI 2 — integration (after A, B, C) ==================== */
+@media (max-width:767px){body.crm .btn.crm-new{border-radius:999px}}
+/* The board's tools: the search as a rounded field with its icon; grouping and CSV small, on one line. */
+body.crm .board-tools input#crm-q{flex:1 1 220px;min-height:40px;border-radius:999px;border-color:transparent;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%236f6a62' stroke-width='1.8' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") no-repeat 14px 50%;padding-left:42px;box-shadow:var(--shadow-1)}
+body.crm .board-tools select#list-group{width:auto;flex:0 1 auto;min-height:40px;border-radius:999px}
+body.crm .board-tools [data-list-csv]{border-radius:999px;min-height:40px}
+@media (max-width:767px){body.crm .board-tools{display:flex;flex-wrap:wrap;gap:8px}body.crm .board-tools input#crm-q{flex-basis:100%}body.crm .board-tools select#list-group{flex:1 1 auto}}
