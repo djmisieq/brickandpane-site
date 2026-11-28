@@ -2890,7 +2890,16 @@ body.crm .board{scrollbar-width:thin;scrollbar-color:var(--ctrl-line) transparen
   body.crm .dash-tile{padding:12px 14px}
   body.crm .dash-v{font-size:clamp(1.25rem,1.45vw,1.75rem)}
 }
-@media (max-width:767px){body.crm .dash-tiles>:last-child:nth-child(odd){grid-column:1/-1}}
+/* On a phone the nine figures as three short rows of three, so the charts start on the second screen. */
+@media (max-width:767px){
+  body.crm .dash-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  body.crm .dash-tile{padding:10px;gap:2px;min-width:0}
+  body.crm .dash-tile .stat-dt{font-size:.6875rem;line-height:1.2;padding-right:8px}
+  body.crm .dash-tile[class*=tone-] .stat-dt::before{width:6px;height:6px}
+  body.crm .dash-v{font-size:1.0625rem;overflow-wrap:anywhere}
+  body.crm .dash-tile .note{font-size:.6875rem;line-height:1.25}
+  body.crm .dash-tile.is-link::after{top:12px;right:8px;width:5px;height:5px}
+}
 @media (min-width:1100px){
   body.crm .dash-row{grid-template-columns:repeat(3,minmax(0,1fr))}
   body.crm .dash-pipe,body.crm .dash-money{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -2949,8 +2958,10 @@ body.crm .pb-stage .task-form{display:grid;grid-template-columns:minmax(0,1fr) a
 body.crm .pb-stage .task-form .field-row{display:grid;grid-template-columns:minmax(0,1fr) 104px 92px;gap:8px;margin:0}
 body.crm .pb-stage .task-form .field{margin:0;min-width:0}
 body.crm .pb-stage .task-form label{font-size:.75rem;line-height:1.25}
+body.crm .pb-stage .task-form .field-row{align-items:end}
+@media (pointer:fine){body.crm .pb-stage .task-form :is(input,select){height:var(--ctl-h,38px);min-height:0}}
 body.crm .pb-stage .task-form .btn{border-radius:999px;min-height:var(--ctl-h,38px)}
-@media (max-width:600px){body.crm .pb-stage .task-form,body.crm .pb-stage .task-form .field-row{grid-template-columns:1fr 1fr}body.crm .pb-stage .task-form .field-row .field:first-child{grid-column:1/-1}body.crm .pb-stage .task-form .btn{grid-column:1/-1;min-height:44px}}
+@media (max-width:600px){body.crm .pb-stage .task-form{grid-template-columns:1fr}body.crm .pb-stage .task-form .field-row{grid-template-columns:1fr 1fr}body.crm .pb-stage .task-form .field-row .field:first-child{grid-column:1/-1}body.crm .pb-stage .task-form .btn{justify-self:start;min-height:44px;padding-inline:20px}}
 
 /* --- Inbox and automations: one readable column, left-aligned with the title and its button. --- */
 body.crm #inbox,body.crm #automations{max-width:1120px}
@@ -2960,7 +2971,7 @@ body.crm .inbox-i:hover{border-color:var(--ctrl-line)}
 body.crm .inbox-main{min-width:0}
 body.crm .rules{max-width:none}
 /* The rule's switch as a switch: a pill with a knob, green when on. */
-body.crm .rule-sw input{appearance:none;-webkit-appearance:none;position:relative;width:40px;height:24px;margin:0;border-radius:999px;background:var(--ctrl-line);cursor:pointer;transition:background .15s;flex:none}
+body.crm .rule-sw input{appearance:none;-webkit-appearance:none;position:relative;width:40px;height:24px;min-height:0;max-height:24px;min-width:40px;padding:0;border:0;align-self:center;margin:0;border-radius:999px;background:var(--ctrl-line);cursor:pointer;transition:background .15s;flex:none}
 body.crm .rule-sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 body.crm .rule-sw input:checked{background:var(--c-ok-line)}
 body.crm .rule-sw input:checked::after{transform:translateX(16px)}

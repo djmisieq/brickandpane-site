@@ -1956,3 +1956,65 @@ test('mail reads like a mail client: the sender’s initials, the subject and a 
   await expect(m.locator('.mail-text')).toBeVisible();
 });
 // ==================== END tests C
+
+// ==================== CRM UI 3 — tests F ====================
+const wide = (page) => (page.viewportSize()?.width || 0) >= 1100;
+test('enquiries on a computer: the list on the left, the open enquiry in the pane beside it, one at a time', async ({ page }) => {
+  test.skip(!wide(page), 'two panes on a computer');
+  await staffOn(page, '#/enquiries');
+  await expect(page.locator('.enq-list .md-pick')).toBeVisible();
+  const enq = page.locator('details.enq').first();
+  await enq.locator('summary').click();
+  await expect(page.locator('.enq-list .md-pick')).toBeHidden();
+  const s = await enq.locator('summary').boundingBox(), body = await enq.locator('.enq-body').boundingBox();
+  expect(body.x).toBeGreaterThan(s.x + s.width - 1); // beside, not under
+  await expect(enq.locator('.enq-read-h h2')).toContainText('Jo Bennett');
+  await expect(enq.locator('[data-req-invite]')).toHaveCSS('width', '20px');
+});
+
+test('mail on a computer reads in a pane beside the list', async ({ page }) => {
+  test.skip(!wide(page), 'two panes on a computer');
+  await staffOn(page, '#/mail');
+  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
+  await m.locator('summary').click();
+  const s = await m.locator('summary').boundingBox(), t = await m.locator('.mail-text').boundingBox();
+  expect(t.x).toBeGreaterThan(s.x + s.width - 1);
+  await expect(m.locator('.mail-read-h h2')).toHaveText('Offer for frames');
+});
+
+test('board: a lane shows its value and what is late; an empty lane folds on a computer', async ({ page }) => {
+  await staffOn(page, '#/board');
+  const lane = page.locator('.col[data-stage="in_review"]');
+  await expect(lane.locator('.col-val')).toContainText('£');
+  await expect(lane.locator('.col-late')).toContainText('1 overdue');
+  if (wide(page) && !(await page.evaluate(() => matchMedia('(pointer:coarse)').matches))) {
+    const empty = page.locator('.col.col-empty').first();
+    expect((await empty.boundingBox()).width).toBeLessThan(60);
+  }
+});
+
+test('sheet: compact rows on a switch, kept in this browser; the keys are told under the sheet', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) < 768, 'table layout');
+  await staffOn(page, '#/list');
+  const b = page.locator('[data-g-density]');
+  await expect(b).toHaveAttribute('aria-pressed', 'false');
+  await b.click();
+  await expect(page.locator('.grid')).toHaveClass(/is-compact/);
+  await expect(page.locator('.g-table tbody td').first()).toHaveCSS('height', '30px');
+  await page.reload();
+  await expect(page.locator('.grid')).toHaveClass(/is-compact/);
+  await expect(page.locator('[data-g-density]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.g-table td.num').first()).not.toHaveCSS('font-family', /Plex Mono/);
+});
+
+test('dashboard: paid in shows six months on a scale; the money charts sit side by side on a computer', async ({ page }) => {
+  await staffOn(page, '#/owner');
+  const paid = page.locator('.dash-pipe section', { hasText: 'Paid in by month' });
+  await expect(paid.locator('.dash-cols li')).toHaveCount(6);
+  await expect(paid.locator('.dash-axis span').first()).toContainText('£');
+  if (wide(page)) {
+    const a = await paid.boundingBox(), b = await page.locator('.dash-pipe section', { hasText: 'Money expected from instalments' }).boundingBox();
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+  }
+});
+// ==================== END tests F
