@@ -6,6 +6,7 @@ import {
 } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
+import { ICON } from './icons.js';
 
 const ADMIN = 'admin.html';
 
@@ -22,6 +23,7 @@ export async function renderAppBar(el, user, area) {
   const unread = notes.filter((n) => !n.read_at).length;
   const home = area === 'admin' ? 'admin.html#/' : 'portal.html#/';
   const crmLink = area === 'admin' ? 'portal.html' : ADMIN;
+  const ic = (k) => (area === 'admin' ? ICON[k] : ''); // CRM UI 2: icons in the CRM's menus only
   el.innerHTML = `
     ${store.mode === 'demo' ? `<div class="demo-bar" role="note"><strong>${tr('Demo mode.')}</strong> ${tr('Sample data stored in this browser only. Open the')} <a href="${crmLink}" target="_blank" rel="noopener">${tr(area === 'admin' ? 'client portal' : 'staff CRM')}</a> ${tr('in another tab to see updates arrive live.')} <button type="button" class="linkish" data-reset-demo>${tr('Reset demo')}</button></div>` : ''}
     <div class="appbar">
@@ -39,16 +41,18 @@ export async function renderAppBar(el, user, area) {
               <div class="notif-head"><strong>${tr('Notifications')}</strong>${unread ? `<button type="button" class="linkish" data-read-all>${tr('Mark all read')}</button>` : ''}</div>
               <ul class="notif-list">${notes.length ? notes.map((n) => `
                 <li class="${n.read_at ? '' : 'is-unread'}"><a href="${area === 'admin' ? 'admin.html' : 'portal.html'}#/${n.project_id ? `p/${esc(n.project_id)}` : area === 'admin' ? 'my' : ''}" data-note="${esc(n.id)}">
-                  <span class="notif-title">${esc(n.title)}</span>${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${tr('Nothing yet.')}</li>`}
+                  <span class="notif-title">${esc(n.title)}</span>${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${ic('bell')}<span>${tr('Nothing yet.')}</span></li>`}
               </ul>
             </div>
           </div>
           <details class="usermenu"><summary aria-label="${esc(user.full_name || user.email)}"><span class="um-av" aria-hidden="true">${esc(String(user.full_name || user.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="um-name">${esc(user.full_name || user.email)}</span></summary>
             <div class="usermenu-panel">
-              <span class="note">${esc(user.email || '')}${user.role === 'staff' ? ` · ${tr('staff')}` : ''}</span>
-              ${area === 'portal' ? `<a href="#/settings">${tr('Settings')}</a>` : `<a href="portal.html">${tr('Client view')}</a>`}
-              ${user.role === 'staff' && area === 'portal' ? `<a href="${ADMIN}">${tr('Staff CRM')}</a>` : ''}
-              <button type="button" class="linkish" data-signout>${tr('Sign out')}</button>
+              ${area === 'admin' ? `<div class="um-head"><span class="um-av" aria-hidden="true">${esc(String(user.full_name || user.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="um-who"><strong>${esc(user.full_name || user.email || '')}</strong><span class="note">${esc(user.email || '')}${user.role === 'staff' ? ` · ${tr('staff')}` : ''}</span></span></div>` : `<span class="note">${esc(user.email || '')}${user.role === 'staff' ? ` · ${tr('staff')}` : ''}</span>`}
+              <div class="um-acts">
+              ${area === 'portal' ? `<a href="#/settings">${ic('user')}<span>${tr('Settings')}</span></a>` : `<a href="portal.html">${ic('eye')}<span>${tr('Client view')}</span></a>`}
+              ${user.role === 'staff' && area === 'portal' ? `<a href="${ADMIN}">${ic('board')}<span>${tr('Staff CRM')}</span></a>` : ''}
+              </div>
+              <button type="button" class="linkish um-out" data-signout>${ic('logout')}<span>${tr('Sign out')}</span></button>
             </div>
           </details>
         </div>
@@ -60,8 +64,10 @@ export async function renderAppBar(el, user, area) {
   // UX audit B4: the outside click and Escape close the panel every time (the old one-shot listener was used up by the click that opened it).
   const close = () => { if (!panel.hidden) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
   document.removeEventListener('click', renderAppBar.outside); document.removeEventListener('keydown', renderAppBar.esc);
-  renderAppBar.outside = (e) => { if (!e.target.closest('.notif')) close(); };
-  renderAppBar.esc = (e) => { if (e.key === 'Escape' && !panel.hidden) { close(); btn.focus(); } };
+  const um = $('.usermenu', el);
+  // CRM UI 2: the user menu closes like the bell does, on a click outside and on Escape.
+  renderAppBar.outside = (e) => { if (!e.target.closest('.notif')) close(); if (um?.open && !e.target.closest('.usermenu')) um.open = false; };
+  renderAppBar.esc = (e) => { if (e.key === 'Escape' && !panel.hidden) { close(); btn.focus(); } if (e.key === 'Escape' && um?.open) { um.open = false; $('summary', um)?.focus(); } };
   document.addEventListener('click', renderAppBar.outside); document.addEventListener('keydown', renderAppBar.esc);
   $('[data-read-all]', el)?.addEventListener('click', () => store.markRead('all'));
   $$('[data-note]', el).forEach((a) => a.addEventListener('click', () => store.markRead([a.dataset.note])));

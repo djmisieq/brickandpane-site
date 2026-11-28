@@ -3,7 +3,7 @@
 import { store } from './store.js';
 import { SYSTEMS, MATERIALS, ALL_STAGES, stage, esc, stageBadge, isOverdue, estimatePanel, $, toast } from './core.js';
 import { tr, LANG } from './i18n.js';
-import { grid, num } from './grid.js';
+import { grid, num, GICON } from './grid.js';
 import { stageDialog, dialog, head, bindClose } from './crm-quick.js';
 
 const DAY = 864e5;
@@ -71,10 +71,10 @@ export async function projectSheet(host, projects, { staff, tasksOf }) {
   };
   const view = views.find((v) => v.id === viewId) || views[0];
   const toolbar = `<label class="visually-hidden" for="sheet-view">${tr('View')}</label><select id="sheet-view" data-sheet-view>${views.map((v) => `<option value="${esc(v.id)}" ${v.id === view.id ? 'selected' : ''}>${esc(v.name)}${v.shared === false ? ` (${esc(tr('mine'))})` : ''}</option>`).join('')}</select>
-    <button type="button" class="btn btn-sm btn-ghost" data-sheet-save>${tr('Save view')}</button>${view.builtIn ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-sheet-del>${tr('Delete view')}</button>`}
-    <button type="button" class="btn btn-sm btn-ghost" data-sheet-bulk title="${esc(tr('Select rows first: click a cell, then Shift+click or Shift+arrows'))}">${tr('Edit selected rows')}</button>`;
+    <button type="button" class="btn btn-sm btn-ghost g-tool" data-sheet-save title="${esc(tr('Save view'))}">${GICON.save}<span class="g-bt">${tr('Save view')}</span></button>${view.builtIn ? '' : `<button type="button" class="btn btn-sm btn-ghost g-tool" data-sheet-del title="${esc(tr('Delete view'))}">${GICON.trash}<span class="g-bt">${tr('Delete view')}</span></button>`}
+    <button type="button" class="btn btn-sm btn-ghost g-tool" data-sheet-bulk title="${esc(tr('Select rows first: click a cell, then Shift+click or Shift+arrows'))}">${GICON.edit}<span class="g-bt">${tr('Edit selected rows')}</span></button>`;
   const g = grid(host, {
-    id: 'projects', label: tr('Projects'), rows: projects, rowId: (p) => p.id, columns, onSaveRow, tools: toolbar,
+    id: 'projects', label: tr('Projects'), rows: projects, rowId: (p) => p.id, columns, onSaveRow, tools: toolbar, titleField: 'name',
     state: projectSheet.applied === viewId ? null : view.state,
     onDraw: () => bindTools(),
     rowClass: (p) => (isOverdue(p) ? 'is-overdue' : ''),

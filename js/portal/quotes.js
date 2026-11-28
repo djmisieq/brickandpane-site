@@ -1116,6 +1116,9 @@ function draw() {
   const q = current();
   if (!q) return;
   root.innerHTML = editorPage(q);
+  // On a phone the steps are one row of pills that scrolls sideways: keep the open step in view (sideways only).
+  const bar = root.querySelector('.q-steps'), on = bar?.querySelector('[aria-current]');
+  if (bar && on && bar.scrollWidth > bar.clientWidth) { const a = bar.getBoundingClientRect(), b = on.getBoundingClientRect(); bar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
   document.title = `${q.reference} · ${t('Quote', 'Oferta')} | CRM`;
 }
 

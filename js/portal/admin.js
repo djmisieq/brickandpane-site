@@ -72,12 +72,12 @@ async function draw(fromStore) {
   const gq = $('#crm-gq', bar), typed = gq ? { v: gq.value, focus: document.activeElement === gq, at: gq.selectionStart } : null;
   await renderAppBar(bar, user, 'admin'); bindSearch(fromStore ? typed : null);
   // UX audit U1: "+ New" and the palette button sit in the app bar on every view.
-  $('.appbar-actions', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="btn btn-sm crm-new" data-crm-new>${ICON.plus}<span>${tr('New')}</span></button>`);
+  $('.appbar-actions', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="btn btn-sm crm-new" data-crm-new aria-label="${esc(tr('New'))}" title="${esc(tr('New'))} (N)">${ICON.plus}<span>${tr('New')}</span></button>`);
   $('.crm-gsearch', bar)?.insertAdjacentHTML('beforeend', `<button type="button" class="crm-k" data-palette title="${esc(tr('Find or go to'))}"><kbd>Ctrl K</kbd></button>`);
   $('[data-crm-new]', bar)?.addEventListener('click', () => newDialog(user));
   $('[data-palette]', bar)?.addEventListener('click', () => palette(user));
   // Dark mode (UX audit U3): a choice for this browser, in the user menu.
-  $('.usermenu-panel', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="linkish" data-theme-toggle>${tr(document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode')}</button>`);
+  $('.usermenu-panel .um-acts', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="linkish" data-theme-toggle>${document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon}<span>${tr(document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode')}</span></button>`);
   $('[data-theme-toggle]', bar)?.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; setTheme(dark ? 'dark' : 'light'); render(true); });
   const r = route();
   if (!fromStore) rememberRecent(location.hash);
@@ -276,33 +276,34 @@ async function today() {
   const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([, , items]) => !items.length);
   app.innerHTML = `
     <div class="container-wide section-tight">
-      <div class="dash-head">
+      <div class="dash-head today-head">
         <div><span class="eyebrow">${esc(fmtDay(new Date().toISOString()))}</span><h1 class="app-h1">${tr('Today')}</h1></div>
-        <div class="stats today-stats">${filled.map(([id, label, items]) => `<button type="button" class="stat tone-${TODAY_TONE[id] || 'neutral'}" data-jump="${id}"><span class="stat-dt">${tr(label)}</span><span class="stat-dd">${items.length}</span></button>`).join('')}</div>
+        <div class="board-tools">
+          ${viewSwitch('today', requests)}
+          <div class="seg" role="group" aria-label="${tr('Projects of')}">
+            <button type="button" class="${todayMine ? 'is-on' : ''}" aria-pressed="${todayMine}" data-mine="1">${tr('Mine')}</button>
+            <button type="button" class="${todayMine ? '' : 'is-on'}" aria-pressed="${!todayMine}" data-mine="">${tr('Everyone')}</button>
+          </div>
+        </div>
       </div>
+      ${filled.length ? `<div class="stats today-stats" role="group" aria-label="${esc(tr('Jump to a list'))}">${filled.map(([id, label, items]) => `<button type="button" class="stat tone-${TODAY_TONE[id] || 'neutral'}" data-jump="${id}"><span class="stat-dd">${items.length}</span><span class="stat-dt">${tr(label)}</span></button>`).join('')}</div>` : ''}
       <section class="field-strip" aria-labelledby="th-field">
         <h2 class="panel-h" id="th-field">${tr('Out on site today')} <span class="today-n">${fieldToday.length}</span></h2>
         ${fieldToday.length ? `<ul class="field-list">${fieldToday.map(fieldCard).join('')}</ul>` : `<p class="note">${tr('Nobody out on site today.')}${fieldTomorrow.length ? ` <a href="#/calendar">${tr('Tomorrow: {n}', { n: fieldTomorrow.length })} →</a>` : ''}</p>`}
       </section>
-      <div class="board-tools">
-        ${viewSwitch('today', requests)}
-        <div class="seg" role="group" aria-label="${tr('Projects of')}">
-          <button type="button" class="${todayMine ? 'is-on' : ''}" aria-pressed="${todayMine}" data-mine="1">${tr('Mine')}</button>
-          <button type="button" class="${todayMine ? '' : 'is-on'}" aria-pressed="${!todayMine}" data-mine="">${tr('Everyone')}</button>
-        </div>
-      </div>
       <div class="today">${filled.map(([id, label, items, html]) => `
         <section class="today-sec" id="t-${id}" aria-labelledby="th-${id}">
           <h2 class="panel-h" id="th-${id}">${tr(label)} <span class="today-n">${items.length}</span></h2>
           <ul class="today-list">${items.map(html).join('')}</ul>
         </section>`).join('')}
-        ${filled.length ? '' : `<p class="today-done">${tr('All done for now.')}</p>`}
-        ${clear.length ? `<p class="today-clear"><span class="today-ok" aria-hidden="true">✓</span> ${tr('Clear:')} ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p>` : ''}
+        ${filled.length ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
+        ${clear.length ? `<div class="today-clear"><span class="today-ok" aria-hidden="true">${ICON.check}</span><p><strong>${tr('Clear:')}</strong> ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p></div>` : ''}
         ${loose ? `<p class="note"><a href="#/mail">${tr(loose === 1 ? '1 email is not on any project yet' : '{n} emails are not on any project yet', { n: loose })}</a></p>` : ''}
       </div>
     </div>`;
   $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => document.getElementById(`t-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $$('[data-mine]', app).forEach((b) => b.addEventListener('click', () => { todayMine = !!b.dataset.mine; today(); }));
+  $('[data-today-task]', app)?.addEventListener('click', () => newDialog(user, 'task'));
 }
 
 // UX audit 27.11.2026: the menu lives in one fixed side bar (a bottom bar on a phone), not inside each view, so it
@@ -318,7 +319,11 @@ async function sideNav(r) {
   if (!side) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
     document.querySelector('main').prepend(side);
-    side.addEventListener('click', (e) => { if (e.target.closest('[data-more]')) side.classList.toggle('is-more'); else if (e.target.closest('a')) side.classList.remove('is-more'); });
+    // CRM UI 2: "More" says whether it is open; Escape and a tap outside close it.
+    const more = (on) => { side.classList.toggle('is-more', on); $('[data-more]', side)?.setAttribute('aria-expanded', String(on)); };
+    side.addEventListener('click', (e) => { if (e.target.closest('[data-more]')) more(!side.classList.contains('is-more')); else if (e.target.closest('a')) more(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && side.classList.contains('is-more')) { more(false); $('[data-more]', side)?.focus(); } });
+    document.addEventListener('click', (e) => { if (side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
   }
   const on = NAV_OF[r.name] ?? r.name;
   const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
@@ -326,7 +331,7 @@ async function sideNav(r) {
   const brand = document.querySelector('.site-header .brand-mark')?.outerHTML || '';
   side.innerHTML = `<a class="side-brand" href="#/today">${brand}<span>${tr('Brick & Pane CRM')}</span></a>
     <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span>${id === 'enquiries' && fresh ? `<span class="seg-count">${fresh}</span>` : ''}</a></li>`).join('')}
-      <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
+      <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
     <div class="side-foot">${lang}</div>`;
 }
 

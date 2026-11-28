@@ -1284,6 +1284,7 @@ test('the team: a project handed to a colleague tells them; My work shows their 
   await page.locator('#mw-who').selectOption({ label: 'Kate Nowak' });
   await expect(page.locator('h1')).toContainText('Kate Nowak');
   await expect(page.locator('#my-work')).toContainText('Book the survey with the client');
+  await page.locator('[data-handover-fold] summary').click(); // folded away until needed (CRM UI 2)
   await page.locator('#ho-to').selectOption({ label: 'Tom Reid' });
   await page.locator('[data-handover] input[name="sure"]').check();
   await page.locator('[data-handover] button[type="submit"]').click();
@@ -1774,3 +1775,184 @@ test('handover record: name, a date the person enters and a finger signature; sn
   await page.locator('[data-tab="activity"]').click();
   await expect(page.locator('body')).toContainText('Scratch on the outer pane (TEST)');
 });
+
+// ==================== CRM UI 2 — tests of agent A (shell: app bar, menus, dialogs, Today, My work)
+test('UI2 A: + New opens a dialog with a labelled close icon; on a phone it is a bottom sheet with the action at the bottom', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  await expect(page.locator('[data-crm-new]')).toHaveAttribute('aria-label', 'New');
+  await page.locator('[data-crm-new]').click();
+  const d = page.locator('dialog.qd-new');
+  await expect(d).toBeVisible();
+  await expect(d.locator('.qd-x')).toHaveAttribute('aria-label', 'Close');
+  await page.waitForTimeout(350); // the sheet slides in
+  const vp = page.viewportSize();
+  const box = await d.boundingBox();
+  if (vp.width < 768) {
+    expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(vp.height - 2); // sits on the bottom edge
+    expect(Math.round(box.width)).toBe(vp.width);
+    await expect(d.locator('[data-new="project"] button[type="submit"]')).toBeInViewport();
+  } else {
+    expect(box.x).toBeGreaterThan(50); // centred, not pinned to the top left
+  }
+  await d.locator('.qd-x').click();
+  await expect(d).toHaveCount(0);
+});
+
+test('UI2 A: the user menu lists the theme and sign out, and closes on Escape', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await page.locator('.usermenu summary').click();
+  await expect(page.locator('.usermenu-panel .um-acts [data-theme-toggle]')).toBeVisible();
+  await expect(page.locator('.usermenu-panel [data-signout]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.usermenu-panel')).toBeHidden();
+});
+
+test('UI2 A: My work folds empty lists into one line and hides the hand-over until opened', async ({ page }) => {
+  await staffOn(page, '#/my');
+  await expect(page.locator('h1')).toHaveText('My work');
+  await expect(page.locator('#mw-late')).toHaveClass(/is-empty/);
+  await expect(page.locator('#ho-to')).toBeHidden();
+  await page.locator('[data-handover-fold] summary').click();
+  await expect(page.locator('#ho-to')).toBeVisible();
+  await page.locator('#qt-mw').fill('Ring the glazier (TEST)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#mw-today')).toContainText('Ring the glazier (TEST)');
+  await expect(page.locator('#mw-today')).not.toHaveClass(/is-empty/);
+  await expect(page.locator('#ho-to')).toBeVisible(); // the open hand-over survives the live redraw
+});
+
+test('UI2 A: on a phone "More" reports that it is open and Escape closes it', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const more = page.locator('.side-nav [data-more]');
+  test.skip(!(await more.isVisible()), 'the side menu shows every place on wider screens');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.side-nav a[href="#/companies"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+});
+// ==================== END tests A
+// ==================== CRM UI 2 — tests of agent B
+// Owner 28.11.2026: "modern and intuitive, not big rectangular buttons". The project card on a phone and a computer.
+test('project card: round icon actions with names, a More menu that opens the right panel, pill tabs, no sideways page', async ({ page }) => {
+  await staffOn(page, '#/board');
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  const acts = page.locator('.project-head .head-acts');
+  await expect(acts.getByRole('link', { name: 'Directions' })).toBeVisible();
+  await expect(acts.locator('.head-photo')).toContainText('Photo');
+  await expect(page.locator('[data-next-stage]')).toContainText('Next stage: Order confirmed');
+  // The quick actions are chips with an icon, without the "+" in the text.
+  await expect(page.locator('[data-quick="note"]')).toHaveText('Note');
+  await expect(page.locator('[data-quick="note"] svg')).toHaveCount(1);
+  // Counts sit in a pill next to the tab name.
+  await expect(page.locator('[data-tab="documents"] .tab-n')).toHaveText('2');
+  // Nothing on the card pushes the page sideways (phone: the tabs and chips scroll inside their own strip).
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // More: the menu opens, Commercial opens its fold and puts the cursor in it; Escape closes the menu.
+  const more = page.locator('[data-ph-more]');
+  await more.locator('summary').click();
+  await expect(page.locator('[data-more-act="internal"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-more-act="internal"]')).toBeHidden();
+  await more.locator('summary').click();
+  await page.locator('[data-more-act="internal"]').click();
+  await expect(page.locator('[data-fold="internal"]')).toHaveAttribute('open', '');
+  await expect(page.locator('#ctl-val')).toBeFocused();
+  await expect(page.locator('[data-more-act="internal"]')).toBeHidden();
+  // Activity: every entry has a drawn icon, not an emoji.
+  await expect(page.locator('.feed-i .feed-icon svg').first()).toBeVisible();
+});
+
+test('project card: a task is ticked with a large round box; on a touch screen the header and chips are big enough to tap', async ({ page }, info) => {
+  await staffOn(page, '#/board');
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('#tk-p-title').fill('Check the sill height (TEST)');
+  await page.locator('[data-fold="tasks"] [data-task-add] button[type="submit"]').click();
+  const box = page.locator('[data-fold="tasks"] .task', { hasText: 'Check the sill height (TEST)' }).locator('[data-task-done]');
+  const look = await box.evaluate((e) => { const s = getComputedStyle(e); return { r: parseFloat(s.borderTopLeftRadius), w: e.getBoundingClientRect().width }; });
+  expect(look.w).toBeGreaterThanOrEqual(22);
+  expect(look.r).toBeGreaterThanOrEqual(look.w / 2 - 1);
+  await box.check();
+  await expect(page.locator('[data-fold="tasks"] .task-done')).toContainText('(1)');
+  if (info.project.name === 'mobile') {
+    for (const sel of ['.ph-act .ph-ico', '.qa', '[role="tab"]']) {
+      const h = await page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().height);
+      expect(h, sel).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
+test('quote editor: the steps are numbered pills and the open step is in view; the audience is chosen on a card', async ({ page }) => {
+  await staffOn(page, '#/quotes');
+  await page.locator('[data-act="new"]').click();
+  await page.locator('.q-step[data-v="terms"]').click();
+  const step = page.locator('.q-step[aria-current]');
+  await expect(step).toContainText('Terms');
+  await expect(step).toBeInViewport();
+  await page.locator('.q-step[data-v="client"]').click();
+  await page.locator('.q-card[data-v="architect"]').click();
+  await expect(page.locator('.q-card[data-v="architect"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.q-card[data-v="home"]')).toHaveAttribute('aria-pressed', 'false');
+});
+// ==================== END tests B
+// ==================== CRM UI 2 — tests of agent C
+test('sheet on a phone: rows read as cards with labels, a second tap edits, and the table is one tap away', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) > 767, 'cards are the phone layout');
+  await staffOn(page, '#/list');
+  const row = page.locator('.g-table tbody tr', { hasText: 'Garden room' });
+  await expect(page.locator('.grid')).toHaveClass(/is-cards/);
+  await expect(row).toHaveCSS('display', 'flex');
+  await expect(row.locator('td[id$="-client"]')).toHaveAttribute('data-label', 'Client');
+  const p = row.locator('td[id$="-probability"]');
+  await p.tap();
+  await p.tap();
+  await expect(p.locator('.g-editor')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-g-mode]').click();
+  await expect(page.locator('.grid')).not.toHaveClass(/is-cards/);
+  await expect(page.locator('[data-g-mode]')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('.grid')).not.toHaveClass(/is-cards/); // kept in this browser
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
+test('sheet tools are pills with an icon and a name; on a computer the card switch is hidden', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) < 768, 'computer layout');
+  await staffOn(page, '#/list');
+  for (const s of ['[data-sheet-save]', '[data-sheet-bulk]', '[data-g-cols]']) {
+    await expect(page.locator(s).locator('svg')).toHaveCount(1);
+    await expect(page.locator(s).locator('.g-bt')).toBeVisible();
+  }
+  await expect(page.locator('[data-g-mode]')).toBeHidden();
+  await expect(page.locator('.grid')).not.toHaveCSS('display', 'block');
+});
+
+test('calendar: each day shows its number, today is marked, and the full date is there for screen readers', async ({ page }) => {
+  await staffOn(page, '#/calendar');
+  const today = page.locator('.cal-d.is-today');
+  await expect(today.locator('.cal-dn')).toHaveText(String(new Date().getDate()));
+  await expect(today.locator('.cal-n .visually-hidden')).not.toBeEmpty();
+  await expect(page.locator('[data-cal-ics] .g-bt')).toHaveText('Download .ics');
+});
+
+test('dashboard: money by month as columns, the funnel with the share that went on', async ({ page }) => {
+  await staffOn(page, '#/owner');
+  await expect(page.locator('.dash-funnel li')).toHaveCount(3);
+  await expect(page.locator('.dash-funnel')).toContainText('went on');
+  await expect(page.locator('.dash-pipe .dash-cols li').first()).toBeVisible();
+  await expect(page.locator('.dash-pipe .dash-cols')).toContainText('£');
+});
+
+test('mail reads like a mail client: the sender’s initials, the subject and a line of the text', async ({ page }) => {
+  await staffOn(page, '#/mail');
+  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
+  await expect(m.locator('.mail-av')).toHaveText(/^[A-Z]{1,2}$/);
+  await expect(m.locator('.mail-snip')).not.toBeEmpty();
+  await m.locator('summary').click();
+  await expect(m.locator('.mail-text')).toBeVisible();
+});
+// ==================== END tests C

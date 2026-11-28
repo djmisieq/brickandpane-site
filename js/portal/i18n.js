@@ -1449,6 +1449,27 @@ const PL = {
   "Final invoice sent": "Faktura końcowa wysłana",
 };
 
+// CRM UI 2 — agent A: the shell (app bar, menus, dialogs, Today, My work). English text = key.
+const PL_A = {
+  "Close": "Zamknij",
+  "Clear:": "Bez zaległości:",
+  "Jump to a list": "Przejdź do listy",
+  "Add a task for today, press Enter": "Dodaj zadanie na dziś i naciśnij Enter",
+};
+Object.assign(PL, PL_A);
+// CRM UI 2 — agent B (project card header): new words only, merged into PL.
+const PL_B = {
+  'Contact and site': 'Kontakt i budowa',
+  'More actions': 'Więcej działań',
+};
+Object.assign(PL, PL_B);
+// CRM UI 2 — agent C (data views).
+const PL_C = {
+  "Rows as cards": "Wiersze jako karty",
+  "{pct}% went on": "{pct}% przeszło dalej",
+};
+Object.assign(PL, PL_C);
+
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

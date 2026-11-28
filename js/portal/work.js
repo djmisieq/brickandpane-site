@@ -11,6 +11,7 @@ import { tr } from './i18n.js';
 import { loadTasks, item as taskItem, bindTasks, taskLate } from './tasks.js';
 import { names } from './linker.js';
 import { BOOKING_KINDS, WAITING, t } from './project.js';
+import { ICON } from './icons.js';
 
 const DAY = 86400e3;
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -19,7 +20,7 @@ const plus = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.ge
 const monday = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); };
 
 // ---------- My work ----------
-let whose = null;
+let whose = null, handoverOpen = false; // CRM UI 2: the folded hand-over stays open through a live redraw
 export async function myWorkView(app, nav, user) {
   document.title = `${tr('My work')} | CRM`;
   whose ||= user.id;
@@ -48,25 +49,26 @@ export async function myWorkView(app, nav, user) {
   app.innerHTML = `<div class="container-wide section-tight" id="my-work">
     <div class="dash-head"><div><span class="eyebrow">${esc(fmtDay(new Date().toISOString()))}</span><h1 class="app-h1">${mine ? tr('My work') : tr('Work of {name}', { name: esc(me.full_name || '') })}</h1></div>
       <dl class="stats"><div class="stat ${buckets[0][2].length ? 'is-you' : ''}"><dt>${tr('Late')}</dt><dd>${buckets[0][2].length}</dd></div><div class="stat"><dt>${tr('Today')}</dt><dd>${buckets[1][2].length}</dd></div><div class="stat ${chase.length ? 'is-you' : ''}"><dt>${tr('Chase today')}</dt><dd>${chase.length}</dd></div><div class="stat"><dt>${tr('Projects')}</dt><dd>${myProjects.length}</dd></div></dl></div>
-    <div class="board-tools">${nav}
+    <div class="board-tools mw-tools">${nav}
       <label class="visually-hidden" for="mw-who">${tr('Whose work')}</label><select id="mw-who" data-mw-who>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === whose ? 'selected' : ''}>${esc(s.id === user.id ? tr('Me ({name})', { name: s.full_name }) : s.full_name)}</option>`).join('')}</select>
-      <a class="btn btn-sm btn-ghost" href="#/playbook">${tr('Stage playbook')}</a></div>
+      <a class="btn btn-sm btn-text" href="#/playbook">${ICON.book}<span>${tr('Stage playbook')}</span></a></div>
     <div class="work-grid">
       <div data-tasks data-project="" data-request="">
-        <form class="quick-task" data-quick-task novalidate><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" placeholder="${esc(tr('+ Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
-        ${buckets.map(([id, name, arr]) => `<section class="today-sec" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
-        <section class="today-sec" id="mw-given"><h2 class="panel-h">${tr('Given to others')} <span class="today-n">${given.length}</span></h2>${list(given, 'Nothing given to others.')}</section>
+        <form class="quick-task" data-quick-task novalidate><span class="qt-ic" aria-hidden="true">${ICON.plus}</span><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
+        ${buckets.map(([id, name, arr]) => `<section class="today-sec${arr.length ? '' : ' is-empty'}" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
+        <section class="today-sec${given.length ? '' : ' is-empty'}" id="mw-given"><h2 class="panel-h">${tr('Given to others')} <span class="today-n">${given.length}</span></h2>${list(given, 'Nothing given to others.')}</section>
       </div>
       <div>
         ${mentions.length ? `<section class="today-sec" id="mw-mentions"><h2 class="panel-h">${tr('For you')} <span class="today-n">${mentions.length}</span></h2><ul class="today-list">${mentions.map((n) => `<li><a class="today-row" href="${n.project_id ? `#/p/${esc(n.project_id)}` : '#/my'}" data-note="${esc(n.id)}"><span class="today-t">${esc(n.title)}</span><span class="today-s">${esc(n.body || '')}</span></a></li>`).join('')}</ul></section>` : ''}
-        <section class="today-sec" id="mw-chase"><h2 class="panel-h">${tr('Chase today')} <span class="today-n">${chase.length}</span></h2>${chase.length ? `<ul class="today-list">${chase.map((p) => prow(p, `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`)).join('')}</ul>` : `<p class="note">${tr('Nobody to chase today.')}</p>`}</section>
+        <section class="today-sec${chase.length ? '' : ' is-empty'}" id="mw-chase"><h2 class="panel-h">${tr('Chase today')} <span class="today-n">${chase.length}</span></h2>${chase.length ? `<ul class="today-list">${chase.map((p) => prow(p, `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`)).join('')}</ul>` : `<p class="note">${tr('Nobody to chase today.')}</p>`}</section>
         <section class="today-sec" id="mw-week"><h2 class="panel-h">${tr('Calendar, next 7 days')} <span class="today-n">${myBookings.length}</span></h2>${myBookings.length ? `<ul class="today-list">${myBookings.map((b) => { const p = pOf(b.project_id); return `<li><a class="today-row" href="#/p/${esc(b.project_id)}"><span class="today-t">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))} · ${esc(fmtDay(b.starts_on))}</span><span class="today-s">${esc(p ? `${p.ref} · ${p.name}` : '')}${b.crew_company_id ? ` · ${esc(nameOf(b.crew_company_id))}` : ''}</span></a></li>`; }).join('')}</ul>` : `<p class="note">${tr('Nothing booked.')} <a href="#/calendar">${tr('Open the calendar')}</a></p>`}</section>
         <section class="today-sec"><h2 class="panel-h">${tr('Projects I look after')} <span class="today-n">${myProjects.length}</span></h2>${myProjects.length ? `<ul class="today-list">${myProjects.map((p) => prow(p, `${stageBadge(p.stage, 'staff')}${p.internal?.waiting_on ? ` <span class="tag tag-wait">${esc(tr(WAITING[p.internal.waiting_on]))}</span>` : ''}`)).join('')}</ul>` : `<p class="note">${tr('No open projects.')}</p>`}${waiting.length ? `<p class="note">${tr('{n} waiting on others.', { n: waiting.length })}</p>` : ''}</section>
-        <form class="ctl" data-handover novalidate><h2 class="panel-h">${tr('Hand over (holiday, sick leave)')}</h2>
+        <details class="ctl ho-fold" data-handover-fold ${handoverOpen ? 'open' : ''}><summary class="panel-h">${ICON.swap}<span>${tr('Hand over (holiday, sick leave)')}</span></summary>
+        <form data-handover novalidate>
           <p class="hint">${tr('Gives every open task and every open project of {name} to someone else. Each one is logged and the new person is told.', { name: esc(me.full_name || '') })}</p>
           <div class="field"><label for="ho-to">${tr('To')}</label><select id="ho-to" name="to"><option value="">${tr('Choose…')}</option>${staff.filter((s) => s.id !== whose).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></div>
           <label class="consent"><input type="checkbox" name="sure"> <span>${tr('Hand over {t} tasks and {p} projects', { t: open.length, p: myProjects.length })}</span></label>
-          <button class="btn btn-sm btn-ghost" type="submit">${tr('Hand over')}</button></form>
+          <button class="btn btn-sm btn-ghost" type="submit">${tr('Hand over')}</button></form></details>
       </div>
     </div></div>`;
   bindTasks(app, user);
@@ -78,6 +80,7 @@ export async function myWorkView(app, nav, user) {
   });
   $('[data-mw-who]', app).addEventListener('change', (e) => { whose = e.target.value; myWorkView(app, nav, user); });
   $$('[data-note]', app).forEach((a) => a.addEventListener('click', () => store.markRead([a.dataset.note])));
+  $('[data-handover-fold]', app)?.addEventListener('toggle', (e) => { handoverOpen = e.currentTarget.open; });
   $('[data-handover]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.to.value) { f.to.focus(); toast(tr('Choose who takes it over.')); return; }
@@ -128,7 +131,12 @@ export async function calendarView(app, nav, user) {
     <span class="cal-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}${b.clientOnly ? ` · ${tr('client date')}` : ''}${clash.has(`${b.id}|${d}`) ? ` · ${tr('clash')}` : ''}</span><span class="cal-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${b.crew_company_id || b.staff_id ? `<span class="cal-w">${esc([nameOf(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name].filter(Boolean).join(' · '))}</span>` : ''}</a>`; };
   const cells = Array.from({ length: days }, (_, i) => plus(start, i));
   const month = anchor.slice(0, 7), t0 = today();
-  const title = mode === 'week' ? tr('Week of {date}', { date: fmtDay(`${start}T12:00:00`) }) : new Date(`${anchor.slice(0, 8)}15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  // CRM UI 2: a day reads as its number, large, with the weekday beside it on a phone (the header row has it on a
+  // computer); the full date stays for screen readers. Tools as small pills with an icon.
+  const loc = document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB';
+  const dayHead = (d) => { const x = new Date(`${d}T12:00:00`); return `<span class="cal-n"><span class="visually-hidden">${esc(fmtDay(`${d}T12:00:00`))}</span><span class="cal-dn" aria-hidden="true">${x.getDate()}</span><span class="cal-wd" aria-hidden="true">${esc(x.toLocaleDateString(loc, { weekday: 'short' }))}</span></span>`; };
+  const ico = (p) => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const title = mode === 'week' ? tr('Week of {date}', { date: fmtDay(`${start}T12:00:00`) }) : new Date(`${anchor.slice(0, 8)}15T12:00:00`).toLocaleDateString(loc, { month: 'long', year: 'numeric' });
   app.innerHTML = `<div class="container-wide section-tight" id="calendar">
     <div class="dash-head"><div><h1 class="app-h1">${tr('Calendar')}</h1><p class="note">${esc(title)}${clash.size ? ` · <strong class="kn-late">${tr('{n} clashes', { n: new Set([...clash].map((x) => x.split('|')[0])).size })}</strong>` : ''}</p></div></div>
     <div class="board-tools">${nav}</div>
@@ -137,13 +145,13 @@ export async function calendarView(app, nav, user) {
       <div class="seg" role="group" aria-label="${tr('View')}"><button type="button" data-cal-mode="week" aria-pressed="${mode === 'week'}" class="${mode === 'week' ? 'is-on' : ''}">${tr('Week')}</button><button type="button" data-cal-mode="month" aria-pressed="${mode === 'month'}" class="${mode === 'month' ? 'is-on' : ''}">${tr('Month')}</button></div>
       <label class="visually-hidden" for="cal-who">${tr('Whose')}</label><select id="cal-who" data-cal-who><option value="">${tr('Everyone')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === calWho ? 'selected' : ''}>${esc(s.id === user.id ? tr('Me ({name})', { name: s.full_name }) : s.full_name)}</option>`).join('')}</select>
       <label class="visually-hidden" for="cal-kind">${tr('What')}</label><select id="cal-kind" data-cal-kind><option value="">${tr('Everything')}</option>${Object.entries(BOOKING_KINDS).map(([k, v]) => `<option value="${k}" ${k === calKind ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select>
-      <a class="btn btn-sm btn-ghost" href="#/timeline">${tr('Timeline')}</a><button type="button" class="btn btn-sm btn-ghost" data-cal-ics ${shown.length ? '' : 'disabled'}>${tr('Download .ics')}</button>
+      <a class="btn btn-sm btn-ghost g-tool" href="#/timeline" title="${esc(tr('Timeline'))}">${ico('<path d="M4 6h9M8 12h12M4 18h7"/>')}<span class="g-bt">${tr('Timeline')}</span></a><button type="button" class="btn btn-sm btn-ghost g-tool" data-cal-ics ${shown.length ? '' : 'disabled'} title="${esc(tr('Download .ics'))}">${ico('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span class="g-bt">${tr('Download .ics')}</span></button>
     </div>
     <ul class="cal-legend" aria-label="${tr('Colours')}">${Object.entries(BOOKING_KINDS).map(([k, v]) => `<li class="cal-${k}">${esc(tr(v))}</li>`).join('')}<li class="is-clash">${tr('clash')}</li></ul>
     <div class="cal cal-${mode}">
       ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="cal-h" aria-hidden="true">${tr(d)}</div>`).join('')}
       ${cells.map((d) => { const on = all.filter((b) => b.starts_on <= d && b.ends_on >= d); return `<div class="cal-d${d === t0 ? ' is-today' : ''}${mode === 'month' && d.slice(0, 7) !== month ? ' is-out' : ''}${new Date(`${d}T12:00:00`).getDay() % 6 ? '' : ' is-weekend'}" data-day="${d}">
-        <span class="cal-n">${esc(fmtDay(`${d}T12:00:00`))}</span>${on.map((b) => entry(b, d)).join('')}</div>`; }).join('')}
+        ${dayHead(d)}<div class="cal-es">${on.map((b) => entry(b, d)).join('')}</div></div>`; }).join('')}
     </div>
     <p class="hint">${tr('Bookings are added on the project card, in Dates & bookings. Client dates without a booking show faded.')}</p>
     <section class="today-sec cal-todo" aria-labelledby="cal-todo-h"><h2 class="panel-h" id="cal-todo-h">${tr('To schedule')} <span class="today-n">${toSchedule.length}</span></h2>
