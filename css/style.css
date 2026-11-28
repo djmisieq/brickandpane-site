@@ -2361,3 +2361,404 @@ body.crm .q-foot .btn{border-radius:999px}
   body.crm :is(.task-edit,.task-cl,.task-done)>summary{min-height:44px}
 }
 /* ==================== END CRM UI 2 — B ==================== */
+/* ==================== CRM UI 2 — C: data views (board, sheet, calendar, dashboard, companies, mail, on site) ====================
+   Owner 28.11.2026: "not rigid big rectangular buttons; modern and intuitive", mostly on a phone. Fewer frames, more
+   hierarchy: tools as small pills with icons, rows as cards on a phone, quiet headers, one accent per state. */
+body.crm{--c2-soft:color-mix(in srgb,var(--track) 60%,var(--crm-bg));--c2-sel:color-mix(in srgb,var(--c-info-bg) 75%,var(--card))}
+html[data-theme=dark] body.crm{--c2-soft:#1a1917}
+
+/* --- Board: columns are soft lanes with a sticky header and a count pill; cards are compact and lift on hover. --- */
+body.crm .board{gap:12px;padding:2px 2px 14px}
+body.crm .board .col{width:280px;background:var(--c2-soft);border:0;border-radius:14px;padding:0 8px 10px;gap:8px;box-shadow:none}
+body.crm .board .col-empty{width:200px}
+body.crm .col-h{position:sticky;top:0;z-index:2;margin:0 -8px;padding:12px 12px 6px;background:var(--c2-soft);border-radius:14px 14px 0 0;box-shadow:inset 0 3px 0 var(--st,var(--ctrl-line));font-size:.8125rem;font-weight:700;color:var(--ink);gap:8px}
+body.crm .col-dot{width:10px;height:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--st,var(--muted)) 22%,transparent)}
+body.crm .col-h .col-n{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--card);color:var(--ink-2);font-family:var(--font);font-size:.75rem;font-weight:700;box-shadow:var(--shadow-1)}
+body.crm .col-wait{font-size:.75rem}
+body.crm .col-empty::after{content:"";display:block;min-height:56px;border:1.5px dashed var(--ctrl-line);border-radius:10px;opacity:.7}
+body.crm .col.is-over{background:var(--tint-accent);box-shadow:inset 0 0 0 2px var(--accent)}
+body.crm .kcard{gap:3px;padding:10px 12px 10px 14px;border:1px solid var(--card-line);border-left:1px solid var(--card-line);border-radius:10px;background:var(--card);box-shadow:inset 3px 0 0 var(--st,var(--ctrl-line)),var(--shadow-1);font-size:.8125rem;color:var(--ink)}
+body.crm .kcard:hover{border-color:var(--ctrl-line);border-left-color:var(--ctrl-line);box-shadow:inset 3px 0 0 var(--st,var(--ctrl-line)),0 4px 14px rgba(28,27,26,.10)}
+body.crm .kcard:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px;border-color:var(--accent)}
+body.crm .kcard.is-overdue{box-shadow:inset 3px 0 0 var(--c-danger-line),var(--shadow-1)}
+body.crm .kcard-ref{font-size:.6875rem;letter-spacing:.02em;color:var(--muted);padding-right:30px}
+body.crm .kcard-name{font-size:.875rem;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.crm .kcard-client{font-size:.8125rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.crm .kcard-tags{gap:4px;margin-top:4px}
+body.crm .kcard-tags .tag,body.crm .kcard-client .tag{font-size:.6875rem;padding:1px 8px}
+body.crm .kcard-foot{align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--card-line);font-size:.75rem;color:var(--ink-2)}
+body.crm .kcard-foot>span:first-child{display:inline-flex;align-items:center;gap:6px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+body.crm .kcard-foot>span:last-child{text-align:right}
+body.crm .kcard .avatar{width:24px;height:24px;font-size:10px;box-shadow:0 0 0 2px var(--card)}
+body.crm .kpeek{top:6px;right:6px;width:30px;height:30px;color:var(--ink-2);box-shadow:none}
+@media (hover:none),(max-width:1099px){body.crm .kpeek{top:0;right:0;width:44px;height:44px;border:0;background:transparent;opacity:1;color:var(--muted)}}
+@media (max-width:767px){
+  body.crm .board{scroll-snap-type:x mandatory;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  body.crm .board .col{width:calc(100vw - 64px);max-width:340px;max-height:none;scroll-snap-align:start}
+  body.crm .kcard{padding:12px 14px 12px 16px}
+  body.crm .kcard-name{font-size:.9375rem}
+  /* The board's figures as one sideways strip of small tiles, so the lanes start on the first screen. */
+  body.crm .dash-head>.stats{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-inline:-16px;padding:2px 16px 4px;scrollbar-width:none;width:calc(100% + 32px);max-width:none}
+  body.crm .dash-head>.stats::-webkit-scrollbar{display:none}
+  body.crm .dash-head>.stats .stat{flex:none;min-width:128px;padding:10px 14px}
+  body.crm .dash-head>.stats dd{font-size:1.25rem}
+}
+
+/* --- Sheet: tools as pills with icons; a quiet header; rows 40 px with a hover; the chosen cell in blue. --- */
+body.crm .grid{position:relative;min-width:0}
+body.crm .grid>*{min-width:0}
+body.crm .grid-tools{gap:8px 10px;padding:10px 12px}
+body.crm .grid-count{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.75rem;font-weight:700}
+body.crm .grid-tools-r{gap:6px}
+body.crm .grid-tools-r select{min-height:34px;border-radius:999px;font-weight:600;font-size:.8125rem;padding-left:14px;max-width:220px}
+body.crm .g-tool{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;box-shadow:none;font-size:.8125rem}
+body.crm .g-tool .ico{width:16px;height:16px;color:var(--ink-2)}
+body.crm .g-mode{display:none}
+body.crm .g-chip{border:0;border-radius:999px;background:var(--c-info-bg);color:var(--c-info-fg);font-weight:600;min-height:28px;padding:0 10px}
+body.crm .g-table{font-size:.8125rem}
+body.crm .g-table th,body.crm .g-table td{height:40px;border-right-color:transparent;background-color:var(--card)}
+body.crm .g-table thead th{background:var(--card);border-bottom:1px solid var(--ctrl-line);border-right-color:var(--card-line)}
+body.crm .g-th{height:40px;font-size:.75rem;font-weight:700;color:var(--ink-2);letter-spacing:.01em}
+body.crm .g-table thead th[aria-sort=ascending] .g-th,body.crm .g-table thead th[aria-sort=descending] .g-th{color:var(--ink)}
+body.crm .g-filter{top:9px;width:22px;height:22px;border-radius:6px;color:var(--muted)}
+body.crm .g-filter.is-on{color:var(--c-info-fg);background:var(--c-info-bg)}
+body.crm .g-table tbody tr:hover>*{background-color:var(--ctrl-hover)}
+body.crm .g-table tbody th{font-size:.75rem;color:var(--ink-2)}
+body.crm .g-table td a,body.crm .g-table th a{text-decoration:none}
+body.crm .g-table td.g-title a{font-weight:600}
+body.crm .g-table td a:hover,body.crm .g-table th a:hover{text-decoration:underline}
+body.crm .g-table tfoot td{background:var(--c2-soft);border-top:1px solid var(--ctrl-line);font-variant-numeric:tabular-nums}
+body.crm .g-table tbody tr>.is-sel{background-color:var(--c2-sel)}
+body.crm .g-table .is-active{box-shadow:inset 0 0 0 2px var(--c-info-line);border-radius:2px}
+body.crm .g-table tr.is-overdue th{box-shadow:inset 3px 0 0 var(--c-danger-line)}
+body.crm .g-table .cf-danger{color:var(--c-danger-fg);font-weight:600}
+body.crm .g-table .cf-warn{color:var(--c-warn-fg);font-weight:600}
+body.crm .grid-status{padding:0 12px;font-weight:600}
+body.crm .g-pop{padding:12px;gap:8px;border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2)}
+body.crm .g-pop-list li{min-height:32px}
+body.crm .g-pop-q{border-radius:999px}
+@media (max-width:767px){
+  body.crm .g-pop{border-radius:16px 16px 12px 12px}
+  body.crm .g-pop-list li{min-height:44px}
+  body.crm .g-tool{min-height:44px;width:44px;padding:0;justify-content:center}
+  body.crm .g-tool .ico{width:20px;height:20px}
+  body.crm .g-tool .g-bt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+  body.crm .g-mode{display:inline-flex}
+  body.crm .g-mode[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}
+  body.crm .g-mode[aria-pressed=true] .ico{color:var(--card)}
+  body.crm .grid-tools-r{margin-left:0;width:100%;flex-wrap:nowrap}
+  body.crm .grid-tools-r select{flex:1;min-width:0;max-width:none;min-height:44px}
+  /* Rows as cards: the reference small on top, the project as the title, the other cells as label and value. */
+  body.crm .grid.is-cards{background:transparent;border:0;box-shadow:none}
+  body.crm .grid.is-cards .grid-tools{padding:0 0 10px}
+  body.crm .grid.is-cards .grid-scroll{overflow:visible;max-height:none;border:0;background:transparent}
+  body.crm .grid.is-cards :is(.g-table,thead,tbody,tfoot){display:block;width:100%;min-width:0}
+  body.crm .grid.is-cards colgroup{display:none}
+  body.crm .grid.is-cards thead tr{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+  body.crm .grid.is-cards thead tr::-webkit-scrollbar{display:none}
+  body.crm .grid.is-cards thead th{position:relative;left:auto;flex:none;display:flex;align-items:center;height:auto;padding:0 2px 0 0;border:1px solid var(--ctrl-line);border-radius:999px;background:var(--card);overflow:visible}
+  body.crm .grid.is-cards thead th[aria-sort=ascending],body.crm .grid.is-cards thead th[aria-sort=descending]{border-color:var(--accent);background:var(--tint-accent)}
+  body.crm .grid.is-cards .g-th{width:auto;height:42px;padding:0 4px 0 14px;font-size:.8125rem}
+  body.crm .grid.is-cards .g-filter{position:static;width:40px;height:40px;border-radius:999px}
+  body.crm .grid.is-cards .g-resize{display:none}
+  body.crm .grid.is-cards tbody tr{display:flex;flex-wrap:wrap;align-items:stretch;margin:0 0 10px;padding:6px;background:var(--card);border:1px solid var(--card-line);border-radius:14px;box-shadow:var(--shadow-1)}
+  body.crm .grid.is-cards tbody tr.is-overdue{box-shadow:inset 4px 0 0 var(--c-danger-line),var(--shadow-1)}
+  body.crm .grid.is-cards :is(tbody,tfoot) :is(th,td){position:relative;left:auto;display:flex;flex-direction:column;justify-content:center;gap:1px;height:auto;min-height:48px;padding:6px 8px;border:0;border-radius:8px;background:transparent;white-space:normal;overflow:hidden;font-size:.875rem;box-shadow:none;font-family:var(--font)}
+  body.crm .grid.is-cards :is(tbody,tfoot) :is(th,td)::before{content:attr(data-label);font-size:.6875rem;font-weight:600;letter-spacing:.03em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.crm .grid.is-cards tbody td{flex:1 1 30%;min-width:96px}
+  body.crm .grid.is-cards tbody th{flex:1 1 100%;min-height:36px;padding-bottom:0;font-family:var(--mono);font-size:.75rem}
+  body.crm .grid.is-cards tbody .g-title{flex:1 1 100%;min-height:40px;padding-top:0;font-size:1rem}
+  /* Blank cells gather at the foot of the card as small "+ field" chips: still a tap away, without the bulk. */
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor)){order:9;flex:0 0 auto;min-width:0;flex-direction:row;align-items:center;min-height:36px;margin:4px 3px 0;padding:0 12px;border:1px dashed var(--ctrl-line);border-radius:999px;font-size:.75rem}
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor))::before{content:"+ " attr(data-label);font-size:.75rem;letter-spacing:0;color:var(--ink-2)}
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor))>.g-empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .grid.is-cards tbody td:has(.g-editor){order:9;flex:1 1 100%}
+  body.crm .grid.is-cards tbody td.is-ro:has(>.g-empty){display:none}
+  body.crm .grid.is-cards tbody .g-title a{font-weight:700}
+  body.crm .grid.is-cards tbody th::before,body.crm .grid.is-cards tbody .g-title::before{display:none}
+  body.crm .grid.is-cards .num{text-align:left}
+  body.crm .grid.is-cards tbody tr:hover>*{background-color:transparent}
+  body.crm .grid.is-cards tbody tr>.is-sel{background-color:var(--c2-sel)}
+  body.crm .grid.is-cards tbody .is-active{box-shadow:inset 0 0 0 2px var(--c-info-line)}
+  /* Until the person taps into the sheet, the remembered cursor stays quiet. */
+  body.crm .grid.is-cards:not(:focus-within) tbody .is-active{box-shadow:none}
+  body.crm .grid.is-cards:not(:focus-within) tbody tr>.is-sel{background-color:transparent}
+  body.crm .grid.is-cards tfoot tr{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));padding:6px;border-radius:14px;background:var(--c2-soft)}
+  body.crm .grid.is-cards tfoot td{border:0}
+  body.crm .grid.is-cards tfoot td:empty{display:none}
+  body.crm .grid.is-cards tfoot td:first-child{grid-column:1/-1;min-height:32px;font-weight:700}
+  body.crm .grid.is-cards tfoot td:first-child::before{display:none}
+  body.crm .grid.is-cards .g-none{padding:20px;border:1.5px dashed var(--ctrl-line);border-radius:14px;text-align:center}
+  body.crm .grid.is-cards .grid-status{padding:0}
+}
+/* --- Calendar: quiet weekday header, the day as a number (today in brick), events as soft rounded chips. --- */
+body.crm .cal-tools{gap:8px;align-items:center}
+body.crm .cal-tools select{min-height:36px;border-radius:999px;font-weight:600;font-size:.8125rem;padding-left:14px}
+body.crm .cal-legend{gap:6px 14px;margin:12px 0 10px;font-size:.75rem}
+body.crm .cal-legend li::before{width:10px;height:10px;border:0;border-radius:999px;background:var(--k-line)}
+body.crm .cal-legend li.is-clash::before{background:transparent;box-shadow:inset 0 0 0 2px var(--c-danger-line)}
+body.crm .cal{border-top:1px solid var(--card-line);border-left:1px solid var(--card-line)}
+body.crm .cal-h{padding:10px 10px 8px;border:0;border-bottom:1px solid var(--card-line);background:var(--card);font-size:.6875rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+body.crm .cal-d{gap:6px;padding:8px;border-right:1px solid var(--card-line);border-bottom:1px solid var(--card-line);background:var(--card)}
+body.crm .cal-d.is-weekend{background:color-mix(in srgb,var(--c2-soft) 55%,var(--card))}
+body.crm .cal-d.is-out{background:var(--c2-soft)}
+body.crm .cal-d.is-out .cal-dn{color:var(--ink-2);font-weight:500}
+body.crm .cal-d:nth-child(7n+7){border-right:0}
+body.crm .cal-n{display:flex;align-items:center;gap:6px;color:var(--ink-2);font-size:.75rem}
+body.crm .cal-dn{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 4px;border-radius:999px;font-size:.875rem;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+body.crm .cal-wd{display:none}
+body.crm .cal-d.is-today{background:color-mix(in srgb,var(--tint-accent) 45%,var(--card))}
+body.crm .cal-d.is-today .cal-n{padding:0;background:none;color:var(--accent)}
+body.crm .cal-d.is-today .cal-dn{background:var(--accent);color:#fff}
+html[data-theme=dark] body.crm .cal-d.is-today .cal-dn{color:#1c1b1a}
+body.crm .cal-es{display:grid;gap:4px;min-width:0}
+body.crm .cal-e{gap:1px;padding:6px 8px 6px 10px;border:0;border-radius:8px;background:var(--k-bg,var(--c-neutral-bg));box-shadow:inset 3px 0 0 var(--k-line,var(--c-neutral-line));font-size:.75rem;line-height:1.3}
+body.crm .cal-e:hover{box-shadow:inset 3px 0 0 var(--k-line),0 0 0 1px var(--k-line);color:var(--ink)}
+body.crm .cal-e:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px}
+body.crm .cal-e .cal-k{font-size:.6875rem;font-weight:700;letter-spacing:.02em}
+body.crm .cal-p{font-weight:600;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.crm .cal-w{font-size:.6875rem}
+body.crm .cal-e.is-client{background:var(--card);box-shadow:inset 0 0 0 1px var(--k-line),inset 3px 0 0 var(--k-line);opacity:.85}
+body.crm .cal-e.is-clash{outline:0;box-shadow:inset 3px 0 0 var(--c-danger-line),inset 0 0 0 2px var(--c-danger-line)}
+@media (max-width:767px){
+  /* A phone reads the week as an agenda: the date in a column on the left, the day's work on the right. */
+  body.crm .cal-tools{flex-wrap:wrap}
+  body.crm .cal-tools select{flex:1 1 0;min-width:0;min-height:44px}
+  body.crm .cal-tools .g-tool{flex:none}
+  body.crm .cal{border:1px solid var(--card-line)}
+  body.crm .cal-d{display:grid;grid-template-columns:52px 1fr;align-items:start;gap:10px;padding:12px;border-right:0}
+  body.crm .cal-d:not(:has(.cal-e)):not(.is-today){display:none}
+  body.crm .cal-d.is-weekend,body.crm .cal-d.is-out{background:var(--card)}
+  body.crm .cal-d:last-child{border-bottom:0}
+  body.crm .cal-n{flex-direction:column;align-items:center;gap:0}
+  body.crm .cal-dn{min-width:40px;height:40px;font-size:1.125rem}
+  body.crm .cal-wd{display:block;font-size:.6875rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:center;white-space:nowrap}
+  body.crm .cal-d.is-today .cal-wd{color:var(--accent)}
+  body.crm .cal-e{padding:10px 12px 10px 14px;font-size:.8125rem;min-height:44px}
+  body.crm .cal-e .cal-k{font-size:.75rem}
+}
+
+/* --- Timeline: one card, quiet week heads, rounded bars, today as a brick line. --- */
+body.crm .tl-scroll{border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);box-shadow:var(--shadow-1)}
+body.crm .tl-head,body.crm .tl-row{min-height:40px;border-bottom:1px solid var(--card-line)}
+body.crm .tl-row:last-child{border-bottom:0}
+body.crm .tl-row:hover{background:var(--ctrl-hover)}
+body.crm .tl-head{background:var(--c2-soft);font-size:.6875rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+body.crm .tl-w{border-left-color:var(--card-line)}
+body.crm .tl-name{position:sticky;left:0;z-index:2;background:inherit;font-weight:600;font-size:.8125rem}
+body.crm .tl-row .tl-name{background:var(--card)}
+body.crm .tl-name:hover{color:var(--accent)}
+body.crm .tl-bar{height:26px;line-height:26px;margin:0 2px;padding:0 8px;border:0;border-radius:999px;box-shadow:inset 3px 0 0 var(--k-line,var(--c-neutral-line));font-size:.6875rem;font-weight:600;color:var(--k-fg,var(--ink));min-width:max-content;position:relative;z-index:1}
+body.crm .tl-w,body.crm .tl-head .tl-name{grid-row:1}
+body.crm .tl-bar:hover{box-shadow:inset 0 0 0 1px var(--k-line)}
+body.crm .tl-today{width:2px;border-radius:2px}
+@media (max-width:767px){body.crm .tl-head,body.crm .tl-row{grid-template-columns:140px repeat(var(--tl-days),minmax(10px,1fr))}}
+/* --- Dashboard: tiles with a quiet label, a large figure and a dot for its tone; columns for money by month. --- */
+body.crm .dash-tiles{gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+body.crm .dash-tile{gap:4px;padding:14px 16px;border-top:1px solid var(--card-line);align-content:start;position:relative;transition:border-color .15s,box-shadow .15s}
+body.crm .dash-tile .stat-dt{display:flex;align-items:center;gap:6px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .dash-tile[class*=tone-] .stat-dt::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--dot,var(--muted));flex:none}
+body.crm .dash-tile.tone-ok{--dot:var(--c-ok-line)}body.crm .dash-tile.tone-info{--dot:var(--c-info-line)}body.crm .dash-tile.tone-warn{--dot:var(--c-warn-line)}body.crm .dash-tile.tone-danger{--dot:var(--c-danger-line)}
+body.crm .dash-v{font-size:1.75rem;font-weight:700;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+body.crm .dash-tile .note{font-size:.75rem;color:var(--muted);margin:0}
+body.crm .dash-tile.is-link::after{content:"";position:absolute;top:16px;right:14px;width:7px;height:7px;border-top:1.6px solid var(--muted);border-right:1.6px solid var(--muted);transform:rotate(45deg)}
+body.crm .dash-tile.is-link:hover{border-color:var(--ctrl-line);box-shadow:0 4px 14px rgba(28,27,26,.10)}
+body.crm .dash-tile.is-link:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px;border-color:var(--accent)}
+body.crm .dash-grid{gap:16px;margin-top:16px}
+body.crm .dash-grid>.ctl{padding:18px;margin:0;align-content:start;align-self:stretch}
+body.crm .dash-grid>.ctl>.note{margin:12px 0 0;font-size:.75rem;color:var(--muted)}
+body.crm .dash-grid>.ctl:not(.dash-wide)>.hint{margin:0;padding:14px 16px;border:1px dashed var(--ctrl-line);border-radius:10px;color:var(--ink-2)}
+body.crm .dash-grid .panel-h{margin-bottom:14px}
+body.crm .dash-bars{gap:10px}
+body.crm .dash-bars li{grid-template-columns:minmax(80px,32%) 1fr auto;gap:10px;font-size:.8125rem}
+body.crm .dash-bar{height:8px;border-radius:999px;background:var(--track);overflow:hidden}
+body.crm .dash-bar span{border-radius:999px}
+body.crm .dash-bn{font-weight:700}
+/* The funnel: each step a bar from the left, the share that went on under it. */
+body.crm .dash-funnel{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+body.crm .dash-funnel li{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:baseline}
+body.crm .dash-fl{grid-row:1;grid-column:1;font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+body.crm .dash-fn{grid-row:1;grid-column:2;font-size:1.125rem;font-weight:700;font-variant-numeric:tabular-nums}
+body.crm .dash-fb{grid-row:2;grid-column:1/-1;height:12px;border-radius:999px;background:var(--track);overflow:hidden}
+body.crm .dash-fb span{display:block;height:100%;border-radius:999px;background:var(--c-info-line)}
+body.crm .dash-funnel li:last-child .dash-fb span{background:var(--c-ok-line)}
+body.crm .dash-fc{grid-row:1;grid-column:1;justify-self:end;font-size:.6875rem;font-weight:600;color:var(--muted)}
+/* Columns: value on top, a rounded column, the month below; a zero month is a thin line. */
+body.crm .dash-cols{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;align-items:end;min-height:180px}
+body.crm .dash-cols li{display:grid;grid-template-rows:auto 130px auto;gap:6px;justify-items:center;min-width:0}
+body.crm .dash-cv{font-size:.6875rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body.crm .dash-cols li.is-zero .dash-cv{color:var(--muted);font-weight:500}
+body.crm .dash-col{display:flex;align-items:flex-end;width:100%;max-width:44px;height:100%;border-bottom:1px solid var(--ctrl-line)}
+body.crm .dash-col span{display:block;width:100%;min-height:2px;border-radius:8px;background:var(--c-info-line)}
+body.crm .bars-ok .dash-col span{background:var(--c-ok-line)}
+body.crm .dash-cl{font-size:.6875rem;color:var(--ink-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* Tables of figures: proportional digits that line up, a quiet head, rows split by thin lines. */
+body.crm .dash-table{font-size:.8125rem;font-variant-numeric:tabular-nums}
+body.crm .dash-table :is(th,td){padding:10px 12px;border-top:1px solid var(--card-line);font-family:var(--font)}
+body.crm .dash-table thead th{border-top:0;font-size:.6875rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+body.crm .dash-table .num{text-align:right}
+body.crm .dash-table tbody tr:hover{background:var(--ctrl-hover)}
+body.crm .dash-table tfoot :is(th,td){border-top:1px solid var(--ctrl-line);font-weight:700}
+body.crm .dash-pipe-t th[scope=row] a{text-decoration:none;font-weight:600;color:var(--ink)}
+body.crm .dash-pipe-t th[scope=row] a:hover{color:var(--accent)}
+body.crm .dash-mini{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:76px}
+body.crm .dash-mini::before{content:"";width:calc(var(--w) * .44);max-width:44px;height:6px;border-radius:999px;background:var(--c-info-line);opacity:.8}
+@media (max-width:767px){
+  body.crm .dash-tiles{grid-template-columns:1fr 1fr;gap:8px}
+  body.crm .dash-tile{padding:12px 14px}
+  body.crm .dash-v{font-size:1.375rem}
+  body.crm .dash-grid{grid-template-columns:1fr}
+  body.crm .dash-cols{gap:4px}
+  body.crm .dash-cols li{grid-template-rows:auto 110px auto}
+}
+@media (max-width:600px){
+  /* A table of figures on a phone: each row a compact block, its figures three to a line, label over value. */
+  body.crm .dash-table.has-labels:not(.co-table) tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;padding:12px 14px;border-bottom:1px solid var(--card-line)}
+  body.crm .dash-table.has-labels:not(.co-table) tbody tr:last-child{border-bottom:0}
+  body.crm .dash-table.has-labels:not(.co-table) tbody :is(th,td){display:flex;flex-direction:column;gap:1px;padding:0;border:0;text-align:left;justify-content:flex-start}
+  body.crm .dash-table.has-labels:not(.co-table) tbody th{grid-column:1/-1;font-size:.875rem}
+  body.crm .dash-table.has-labels:not(.co-table) tbody th::before{display:none}
+  body.crm .dash-table.has-labels:not(.co-table) tbody td[data-label]::before{font-size:.6875rem;font-weight:600;color:var(--muted)}
+  body.crm .dash-table.has-labels:not(.co-table) .dash-mini{justify-content:flex-start;min-width:0}
+  body.crm .dash-table.has-labels:not(.co-table) .dash-mini::before{display:none}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot{display:block}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot tr{display:flex;justify-content:space-between;padding:12px 14px}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot td:empty{display:none}
+  body.crm .site-ops .dash-table.has-labels tbody tr{grid-template-columns:auto 1fr auto auto;align-items:center;padding:8px 0}
+  body.crm .site-ops .dash-table.has-labels tbody th{grid-column:auto}
+  body.crm .site-ops .dash-table.has-labels tbody td::before{display:none}
+  body.crm .co-table.has-labels tbody :is(th,td)::before{display:none}
+  body.crm .co-table.has-labels tbody :is(th,td){display:block}
+}
+
+/* --- Companies: rows with an initials circle and the kind as a pill; the add form on one line. --- */
+body.crm .co-new{max-width:none;padding:14px 16px}
+body.crm .co-new .panel-h{font-size:.9375rem;margin-bottom:8px}
+body.crm .co-new-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+body.crm .co-new-row .field{margin:0}
+body.crm .co-new-row .btn{min-height:38px;border-radius:999px;padding:0 18px}
+body.crm .co-table{border:1px solid var(--card-line);box-shadow:var(--shadow-1)}
+body.crm .co-table th[scope=row]{font-family:var(--font)}
+body.crm .co-name{display:inline-flex;align-items:center;gap:10px;font-weight:600;color:var(--ink);text-decoration:none}
+body.crm .co-name:hover span{color:var(--accent);text-decoration:underline}
+body.crm .co-av{width:32px;height:32px;font-size:11px;flex:none}
+body.crm .co-av-l{width:52px;height:52px;font-size:17px;border-radius:14px}
+body.crm .co-kind{background:var(--track);color:var(--ink-2)}
+body.crm .co-contact{color:var(--ink-2)}
+body.crm .co-head{justify-content:flex-start;align-items:center;gap:14px}
+body.crm .co-person{align-items:center;gap:12px}
+body.crm .co-person>span:nth-child(2){flex:1;min-width:0}
+body.crm .co-person>span:nth-child(2) .note{display:block;margin-top:2px}
+body.crm [data-person-add]{display:grid;gap:10px;margin-top:12px}
+body.crm [data-person-add] .btn{justify-self:start;border-radius:999px}
+body.crm .co-dupes .dupe{border-top-color:var(--card-line);padding:10px 0}
+@media (max-width:767px){
+  body.crm .co-new-row{grid-template-columns:1fr 1fr}
+  body.crm .co-new-row .field:first-child{grid-column:1/-1}
+  body.crm .co-new-row .btn{min-height:44px}
+  /* The list as cards on a phone: the name with its circle, kind and count under it. */
+  body.crm .co-table,body.crm .co-table tbody{display:block}
+  body.crm .co-table thead{display:none}
+  body.crm .co-table tr{display:grid;grid-template-columns:auto 1fr auto;column-gap:12px;padding:12px 14px;border-top:1px solid var(--card-line)}
+  body.crm .co-table tr:first-child{border-top:0}
+  body.crm .co-table tbody tr{border-bottom:0}
+  body.crm .co-table :is(th,td){padding:0;border:0}
+  body.crm .co-table th[scope=row]{grid-column:1/3}
+  body.crm .co-table .co-name{min-height:44px}
+  body.crm .co-table .co-n{grid-column:3;grid-row:1;align-self:center;color:var(--muted)}
+  body.crm .co-table .co-kind-c{grid-column:2/4;padding-left:0}
+  body.crm .co-table .co-contact{grid-column:2/4;font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.crm .co-table .co-kind-c,body.crm .co-table .co-contact{margin-left:42px;grid-column:1/4}
+}
+
+/* --- Mail: one card of rows as in a mail client; the sender's circle, a line of the text, unread in bold. --- */
+body.crm .mail-list{gap:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overflow:hidden}
+body.crm .mail-list>.mail,body.crm .mail-list>.mail-thread{border:0;border-radius:0;box-shadow:none;background:transparent}
+body.crm .mail-list>*+*{border-top:1px solid var(--card-line)}
+body.crm .mail{border-left:0}
+body.crm .mail summary{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"av who when" "av subj subj" "av snip snip";gap:2px 12px;align-items:center;padding:12px 16px;list-style:none;position:relative}
+body.crm .mail summary::-webkit-details-marker{display:none}
+body.crm .mail summary:hover{background:var(--ctrl-hover)}
+body.crm .mail summary:focus-visible{outline:3px solid var(--tint-accent);outline-offset:-3px}
+body.crm .mail-av{grid-area:av;align-self:start;width:40px;height:40px;font-size:13px}
+body.crm .mail-dir{position:absolute;left:44px;top:38px;display:grid;place-items:center;width:18px;height:18px;border-radius:999px;background:var(--card);box-shadow:0 0 0 1px var(--card-line);font-size:11px;line-height:1;color:var(--ink-2)}
+body.crm .mail-who{grid-area:who;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mail-who strong{color:var(--ink);font-weight:600}
+body.crm .mail-addr{color:var(--muted)}
+body.crm .mail-when{grid-area:when;grid-column:auto;grid-row:auto;font-size:.75rem;color:var(--muted);white-space:nowrap}
+body.crm .mail-subj{grid-area:subj;font-size:.875rem;font-weight:500;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mail-snip{grid-area:snip;font-size:.8125rem;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mail.is-waiting>summary .mail-who strong,body.crm .mail.is-waiting>summary .mail-subj{font-weight:700}
+body.crm .mail.is-waiting>summary::before{content:"";position:absolute;left:5px;top:50%;width:7px;height:7px;margin-top:-3px;border-radius:999px;background:var(--c-info-line)}
+body.crm .mail[open]>summary{background:var(--c2-soft)}
+body.crm .mail[open]>summary .mail-snip{display:none}
+body.crm .mail-body{padding:12px 16px 16px 68px;gap:10px}
+body.crm .mail-text{border-top:0;padding:0;font-size:.875rem;line-height:1.55;color:var(--ink)}
+body.crm .mail-body>.btn{justify-self:start;border-radius:999px}
+body.crm .mail-assign{gap:8px}
+body.crm .mail-assign .btn{border-radius:999px;box-shadow:none}
+body.crm .mail-thread{padding:0;gap:0}
+body.crm .mail-thread.is-waiting{box-shadow:inset 3px 0 0 var(--c-info-line)}
+body.crm .mail-thread-h{margin:0;padding:12px 16px 4px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mail-thread>.mail{border:0;box-shadow:none;border-radius:0;margin-left:0}
+body.crm .mail-thread>.mail summary{padding-left:28px}
+body.crm .mail-thread>.mail .mail-dir{left:56px}
+body.crm .mail-panel .mail-list{margin-bottom:8px}
+body.crm .mail-side .ctl{padding:16px}
+@media (min-width:1100px){
+  body.crm .mail-view{display:grid;grid-template-columns:minmax(0,1fr) 360px;column-gap:24px;align-items:start}
+  body.crm .mail-view>*{grid-column:1/-1}
+  body.crm .mail-view>.mail-list,body.crm .mail-view>.callout{grid-column:1}
+  body.crm .mail-view>.mail-side{grid-column:2;grid-row:span 2;margin-top:0;grid-template-columns:1fr}
+}
+@media (max-width:767px){
+  body.crm .mail summary{grid-template-columns:36px minmax(0,1fr) auto;padding:12px}
+  body.crm .mail-av{width:36px;height:36px;font-size:12px}
+  body.crm .mail-dir{left:36px;top:34px}
+  body.crm .mail-thread>.mail .mail-dir{left:52px}
+  body.crm .mail-addr{display:none}
+  body.crm .mail-body{padding:12px}
+  body.crm .mail-view{margin:0}
+}
+
+/* --- On site: a card per visit with the kind as a pill, the job as a title, actions as round pills. --- */
+body.crm .site-card{padding:16px}
+body.crm .site>.hint{margin:0 0 16px;color:var(--ink-2)}
+body.crm .site-card>.hint{margin:0;font-size:.8125rem;color:var(--muted)}
+body.crm .site-when{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .site-when .tag{font-size:.75rem}
+body.crm .site-h{font-size:1.0625rem;font-weight:700;letter-spacing:-.01em;margin:6px 0 12px}
+body.crm .site-h a{text-decoration:none;color:var(--ink)}
+body.crm .site-h a:hover{color:var(--accent)}
+body.crm .site-acts{gap:8px}
+body.crm .site-acts .btn{border-radius:999px;min-height:40px;padding:0 16px;box-shadow:none}
+body.crm .site-acts .btn .ico{width:18px;height:18px}
+body.crm .site-ops{margin:0 0 12px;border-radius:10px;background:var(--c2-soft);padding:4px 12px}
+body.crm .site-ops summary{min-height:40px;display:flex;align-items:center;font-weight:600;color:var(--ink-2);cursor:pointer}
+body.crm .site-ops .dash-table{background:transparent}
+body.crm .site-ops .dash-table :is(th,td){padding:8px 6px}
+body.crm .ho-form fieldset{margin-bottom:18px}
+body.crm .ho-form .task-cl-list{list-style:none;padding:0;margin:0;display:grid;gap:0;border:1px solid var(--card-line);border-radius:var(--r-m);overflow:hidden}
+body.crm .ho-form .task-cl-list li+li{border-top:1px solid var(--card-line)}
+body.crm .ho-form .task-cl-list label{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 14px;cursor:pointer}
+body.crm .ho-form .task-cl-list label:hover{background:var(--ctrl-hover)}
+body.crm .ho-form .task-cl-list input{width:20px;height:20px;flex:none}
+body.crm .ho-form .task-cl-list label:has(input:checked){background:color-mix(in srgb,var(--c-ok-bg) 70%,var(--card))}
+body.crm .ho-sig{border:1.5px dashed var(--ctrl-line);border-radius:var(--r-m)}
+@media (max-width:767px){body.crm .site-acts .btn{min-height:44px}body.crm .site-card{padding:14px}}
+
+/* --- Enquiries: one card of rows, the new ones marked by a dot, the name first. --- */
+body.crm .enq-list{gap:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overflow:hidden}
+body.crm .enq-list>.enq{border:0;border-radius:0;box-shadow:none;background:transparent}
+body.crm .enq-list>.enq+.enq{border-top:1px solid var(--card-line)}
+body.crm .enq.is-new{border-left:0}
+body.crm .enq summary{padding:12px 16px;gap:2px 12px;position:relative;list-style:none}
+body.crm .enq summary::-webkit-details-marker{display:none}
+body.crm .enq summary:hover{background:var(--ctrl-hover)}
+body.crm .enq summary:focus-visible{outline:3px solid var(--tint-accent);outline-offset:-3px}
+body.crm .enq.is-new>summary::before{content:"";position:absolute;left:5px;top:20px;width:7px;height:7px;border-radius:999px;background:var(--c-info-line)}
+body.crm .enq-ref{font-family:var(--mono);font-size:.6875rem;color:var(--muted)}
+body.crm .enq-name{font-size:.9375rem}
+body.crm .enq[open]>summary{background:var(--c2-soft)}
+body.crm .enq-body{padding:14px 16px 16px}
+/* ==================== END CRM UI 2 — C ==================== */

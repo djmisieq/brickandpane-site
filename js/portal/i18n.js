@@ -1463,6 +1463,12 @@ const PL_B = {
   'More actions': 'Więcej działań',
 };
 Object.assign(PL, PL_B);
+// CRM UI 2 — agent C (data views).
+const PL_C = {
+  "Rows as cards": "Wiersze jako karty",
+  "{pct}% went on": "{pct}% przeszło dalej",
+};
+Object.assign(PL, PL_C);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;

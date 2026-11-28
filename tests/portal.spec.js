@@ -1899,3 +1899,60 @@ test('quote editor: the steps are numbered pills and the open step is in view; t
   await expect(page.locator('.q-card[data-v="home"]')).toHaveAttribute('aria-pressed', 'false');
 });
 // ==================== END tests B
+// ==================== CRM UI 2 — tests of agent C
+test('sheet on a phone: rows read as cards with labels, a second tap edits, and the table is one tap away', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) > 767, 'cards are the phone layout');
+  await staffOn(page, '#/list');
+  const row = page.locator('.g-table tbody tr', { hasText: 'Garden room' });
+  await expect(page.locator('.grid')).toHaveClass(/is-cards/);
+  await expect(row).toHaveCSS('display', 'flex');
+  await expect(row.locator('td[id$="-client"]')).toHaveAttribute('data-label', 'Client');
+  const p = row.locator('td[id$="-probability"]');
+  await p.tap();
+  await p.tap();
+  await expect(p.locator('.g-editor')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-g-mode]').click();
+  await expect(page.locator('.grid')).not.toHaveClass(/is-cards/);
+  await expect(page.locator('[data-g-mode]')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('.grid')).not.toHaveClass(/is-cards/); // kept in this browser
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
+test('sheet tools are pills with an icon and a name; on a computer the card switch is hidden', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) < 768, 'computer layout');
+  await staffOn(page, '#/list');
+  for (const s of ['[data-sheet-save]', '[data-sheet-bulk]', '[data-g-cols]']) {
+    await expect(page.locator(s).locator('svg')).toHaveCount(1);
+    await expect(page.locator(s).locator('.g-bt')).toBeVisible();
+  }
+  await expect(page.locator('[data-g-mode]')).toBeHidden();
+  await expect(page.locator('.grid')).not.toHaveCSS('display', 'block');
+});
+
+test('calendar: each day shows its number, today is marked, and the full date is there for screen readers', async ({ page }) => {
+  await staffOn(page, '#/calendar');
+  const today = page.locator('.cal-d.is-today');
+  await expect(today.locator('.cal-dn')).toHaveText(String(new Date().getDate()));
+  await expect(today.locator('.cal-n .visually-hidden')).not.toBeEmpty();
+  await expect(page.locator('[data-cal-ics] .g-bt')).toHaveText('Download .ics');
+});
+
+test('dashboard: money by month as columns, the funnel with the share that went on', async ({ page }) => {
+  await staffOn(page, '#/owner');
+  await expect(page.locator('.dash-funnel li')).toHaveCount(3);
+  await expect(page.locator('.dash-funnel')).toContainText('went on');
+  await expect(page.locator('.dash-pipe .dash-cols li').first()).toBeVisible();
+  await expect(page.locator('.dash-pipe .dash-cols')).toContainText('£');
+});
+
+test('mail reads like a mail client: the sender’s initials, the subject and a line of the text', async ({ page }) => {
+  await staffOn(page, '#/mail');
+  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
+  await expect(m.locator('.mail-av')).toHaveText(/^[A-Z]{1,2}$/);
+  await expect(m.locator('.mail-snip')).not.toBeEmpty();
+  await m.locator('summary').click();
+  await expect(m.locator('.mail-text')).toBeVisible();
+});
+// ==================== END tests C

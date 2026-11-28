@@ -7,6 +7,15 @@
 import { esc, fmtMoney, fmtDay, toast, $, $$ } from './core.js';
 import { tr, LANG, locale } from './i18n.js';
 
+// Small line icons for the sheet's tools (CRM UI 2): drawn here, aria-hidden; the label beside them is what is read.
+const ico = (d) => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const GICON = {
+  cols: ico('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>'),
+  cards: ico('<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/>'),
+  save: ico('<path d="M6 4h9l3 3v13H6z"/><path d="M9 4v5h6M9 20v-6h6v6"/>'),
+  trash: ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  edit: ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>'),
+};
 const STATES = new Map(); // grid id → selection, scroll, pending values, undo; survives a live redraw
 let busy = false;
 export const gridBusy = () => busy;
@@ -137,21 +146,23 @@ export function grid(host, opt) {
     layout();
     const sortMark = (c) => { const i = st.sort.findIndex((s) => s.f === c.field); return i < 0 ? '' : `<span class="g-sort">${st.sort[i].dir > 0 ? '▲' : '▼'}${st.sort.length > 1 ? i + 1 : ''}</span>`; };
     const filtered = Object.keys(st.filters).length;
-    host.innerHTML = `<div class="grid" data-grid="${esc(opt.id)}">
+    // On a phone the rows read as cards (CRM UI 2), unless the person switches back to the table; kept per sheet.
+    const cards = p.mode !== 'table';
+    host.innerHTML = `<div class="grid${cards ? ' is-cards' : ''}" data-grid="${esc(opt.id)}">
       <div class="grid-tools">
         <span class="grid-count">${esc(tr('{n} of {all} rows', { n: rows.length, all: all.length }))}</span>
         ${filtered ? `<span class="grid-chips">${Object.keys(st.filters).map((f) => `<button type="button" class="tag g-chip" data-g-unfilter="${esc(f)}" aria-label="${esc(tr('Remove the filter on {col}', { col: opt.columns.find((c) => c.field === f)?.label || f }))}">${esc(opt.columns.find((c) => c.field === f)?.label || f)} ×</button>`).join('')}<button type="button" class="linkish" data-g-unfilter="*">${tr('Clear all filters')}</button></span>` : ''}
-        <span class="grid-tools-r">${opt.tools || ''}<button type="button" class="btn btn-sm btn-ghost" data-g-cols aria-haspopup="dialog">${tr('Columns')}</button></span>
+        <span class="grid-tools-r">${opt.tools || ''}<button type="button" class="btn btn-sm btn-ghost g-tool" data-g-cols aria-haspopup="dialog" title="${esc(tr('Columns'))}">${GICON.cols}<span class="g-bt">${tr('Columns')}</span></button><button type="button" class="btn btn-sm btn-ghost g-tool g-mode" data-g-mode aria-pressed="${cards}" title="${esc(tr('Rows as cards'))}">${GICON.cards}<span class="g-bt">${tr('Rows as cards')}</span></button></span>
       </div>
       <div class="grid-scroll"><table class="g-table" role="grid" aria-label="${esc(opt.label || '')}" aria-rowcount="${rows.length + 1}" aria-colcount="${cols.length}" aria-multiselectable="true">
         <colgroup>${cols.map((c) => `<col style="width:${p.w?.[c.field] || c.width || 140}px">`).join('')}</colgroup>
-        <thead><tr aria-rowindex="1">${cols.map((c, i) => `<th role="columnheader" scope="col" aria-colindex="${i + 1}" data-f="${esc(c.field)}" aria-sort="${st.sort[0]?.f === c.field ? (st.sort[0].dir > 0 ? 'ascending' : 'descending') : 'none'}" class="${isNum(c) ? 'num' : ''}">
+        <thead role="rowgroup"><tr role="row" aria-rowindex="1">${cols.map((c, i) => `<th role="columnheader" scope="col" aria-colindex="${i + 1}" data-f="${esc(c.field)}" aria-sort="${st.sort[0]?.f === c.field ? (st.sort[0].dir > 0 ? 'ascending' : 'descending') : 'none'}" class="${isNum(c) ? 'num' : ''}">
           <button type="button" class="g-th" data-g-sort="${esc(c.field)}" title="${esc(tr('Sort. Shift+click adds a level.'))}">${esc(c.label)}${sortMark(c)}</button><button type="button" class="g-filter${st.filters[c.field] ? ' is-on' : ''}" data-g-filter="${esc(c.field)}" aria-label="${esc(tr('Filter {col}', { col: c.label }))}">▾</button><span class="g-resize" data-g-resize="${esc(c.field)}" aria-hidden="true"></span></th>`).join('')}</tr></thead>
-        <tbody>${rows.map((row, r) => `<tr aria-rowindex="${r + 2}" data-r="${r}" class="${opt.rowClass?.(row) || ''}">${cols.map((c, i) => {
+        <tbody role="rowgroup">${rows.map((row, r) => `<tr role="row" aria-rowindex="${r + 2}" data-r="${r}" class="${opt.rowClass?.(row) || ''}">${cols.map((c, i) => {
           const tag = i === 0 ? 'th' : 'td';
-          return `<${tag} role="${i === 0 ? 'rowheader' : 'gridcell'}" id="g-${esc(opt.id)}-${esc(opt.rowId(row))}-${esc(c.field)}" aria-colindex="${i + 1}" tabindex="-1" aria-selected="false"${c.editable === false || c.type === 'action' ? ' aria-readonly="true"' : ''} class="${isNum(c) ? 'num' : ''}${c.editable === false ? ' is-ro' : ''}${opt.cellClass ? ` ${opt.cellClass(row, c, raw(row, c)) || ''}` : ''}">${c.href ? `<a href="${esc(c.href(row))}" tabindex="-1">${show(row, c)}</a>` : show(row, c)}</${tag}>`;
+          return `<${tag} role="${i === 0 ? 'rowheader' : 'gridcell'}" id="g-${esc(opt.id)}-${esc(opt.rowId(row))}-${esc(c.field)}" aria-colindex="${i + 1}" data-label="${esc(c.label)}" tabindex="-1" aria-selected="false"${c.editable === false || c.type === 'action' ? ' aria-readonly="true"' : ''} class="${isNum(c) ? 'num' : ''}${c.field === opt.titleField ? ' g-title' : ''}${c.editable === false ? ' is-ro' : ''}${opt.cellClass ? ` ${opt.cellClass(row, c, raw(row, c)) || ''}` : ''}">${c.href ? `<a href="${esc(c.href(row))}" tabindex="-1">${show(row, c)}</a>` : show(row, c)}</${tag}>`;
         }).join('')}</tr>`).join('')}</tbody>
-        <tfoot><tr class="g-total">${cols.map((c, i) => `<td class="${isNum(c) ? 'num' : ''}">${i === 0 ? esc(tr('Total')) : esc(fmtTotal(c, total(c)))}</td>`).join('')}</tr></tfoot>
+        <tfoot role="rowgroup"><tr role="row" class="g-total">${cols.map((c, i) => `<td role="gridcell" data-label="${esc(c.label)}" class="${isNum(c) ? 'num' : ''}">${i === 0 ? esc(tr('Total')) : esc(fmtTotal(c, total(c)))}</td>`).join('')}</tr></tfoot>
       </table>${rows.length ? '' : `<p class="note g-none">${tr(all.length ? 'No row matches the filters.' : 'Nothing here yet.')}</p>`}</div>
       <div class="grid-status" aria-live="polite"></div></div>`;
     const sc = $('.grid-scroll', host); [sc.scrollTop, sc.scrollLeft] = st.scroll;
@@ -407,13 +418,16 @@ export function grid(host, opt) {
   function bind() {
     const t = $('table', host); if (!t) return;
     t.addEventListener('keydown', onKey);
-    t.addEventListener('dblclick', (e) => { if (e.target.closest('tbody td, tbody th')) { e.preventDefault(); edit(); } });
+    t.addEventListener('dblclick', (e) => { if (!editor && e.target.closest('tbody td, tbody th')) { e.preventDefault(); edit(); } });
     t.addEventListener('pointerdown', (e) => {
       const cell = e.target.closest('tbody td, tbody th'); if (!cell || e.target.closest('.g-editor')) return;
       if (e.target.closest('a') && !e.shiftKey) { e.preventDefault(); }
       if (editor && !commit(0, 0, false)) { e.preventDefault(); return; } // a refused value keeps you in its cell
       const r = Number(cell.parentElement.dataset.r), c = cell.cellIndex;
+      // On a touch screen a second tap on the chosen cell opens it (there is no Enter key to press).
+      const again = e.pointerType === 'touch' && !e.shiftKey && !e.target.closest('a') && st.sel?.r === r && st.sel?.c === c && st.anchor?.r === r && st.anchor?.c === c && document.activeElement === cell;
       st.sel = { r, c }; if (!e.shiftKey) st.anchor = { r, c }; paint(false); cell.focus({ preventScroll: true });
+      if (again) { e.preventDefault(); edit(); return; }
       if (e.pointerType === 'touch') return;
       busy = true;
       const mv = (ev) => { const x = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('tbody td, tbody th'); if (x && t.contains(x)) { st.sel = { r: Number(x.parentElement.dataset.r), c: x.cellIndex }; paint(false); } };
@@ -431,6 +445,7 @@ export function grid(host, opt) {
     $$('[data-g-filter]', host).forEach((b) => b.addEventListener('click', () => filterPop(b.dataset.gFilter, b)));
     $$('[data-g-unfilter]', host).forEach((b) => b.addEventListener('click', () => { if (b.dataset.gUnfilter === '*') st.filters = {}; else delete st.filters[b.dataset.gUnfilter]; changed(); }));
     $('[data-g-cols]', host)?.addEventListener('click', (e) => colsPop(e.currentTarget));
+    $('[data-g-mode]', host)?.addEventListener('click', () => { p.mode = p.mode === 'table' ? 'cards' : 'table'; keep(opt.id, p); draw(); $('[data-g-mode]', host)?.focus(); });
     $$('[data-g-resize]', host).forEach((h) => h.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation(); busy = true;
       const f = h.dataset.gResize, colEl = $$('col', host)[cols.findIndex((c) => c.field === f)], x0 = e.clientX, w0 = colEl.getBoundingClientRect().width || 140;
