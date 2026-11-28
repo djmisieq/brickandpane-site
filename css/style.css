@@ -2870,10 +2870,10 @@ body.crm .col-sum{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:2px 10px;padding
 body.crm .col-late{color:var(--c-danger-fg)}
 body.crm .board{scrollbar-width:thin;scrollbar-color:var(--ctrl-line) transparent}
 @media (min-width:1100px) and (hover:hover) and (pointer:fine){
-  body.crm .board .col.col-empty{width:46px;padding:0 0 10px;transition:width .18s var(--ease,ease)}
+  body.crm .board .col.col-empty{width:46px;padding:0 0 10px;opacity:1;transition:width .18s var(--ease,ease)}
   body.crm .board .col.col-empty .col-h{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:10px;margin:0;padding:14px 0 12px;border-radius:14px;min-height:180px}
   body.crm .board .col.col-empty .col-t{writing-mode:vertical-rl;white-space:nowrap;overflow:visible;font-size:.75rem;color:var(--ink-2)}
-  body.crm .board .col.col-empty .col-n{order:-1;box-shadow:none;background:transparent;color:var(--muted)}
+  body.crm .board .col.col-empty .col-n{order:-1;box-shadow:none;background:transparent;color:var(--ink-2)}
   body.crm .board .col.col-empty .col-wait{writing-mode:horizontal-tb}
   body.crm .board .col.col-empty::after{display:none}
   body.crm #app.is-dragging .board .col.col-empty{width:200px;padding:0 8px 10px}
