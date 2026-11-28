@@ -2989,7 +2989,7 @@ body.crm .co-head{flex-wrap:wrap}
 body.crm .co-head-t{flex:1 1 320px;min-width:0}
 body.crm .co-head-t .note{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 0}
 body.crm .co-reach{color:var(--ink-2)}
-body.crm .co-stats{margin:0}
+body.crm .co-stats{display:flex;flex-wrap:wrap;gap:10px;margin:0;align-self:center}
 body.crm .co-stats .stat{min-width:96px}
 @media (max-width:767px){body.crm .co-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:8px}body.crm .co-stats .stat{min-width:0;padding:10px 12px}}
 
