@@ -1469,6 +1469,11 @@ const PL_C = {
   "{pct}% went on": "{pct}% przeszło dalej",
 };
 Object.assign(PL, PL_C);
+// CRM UI 3 — agent D (consistency: skeletons, dialogs, toasts).
+const PL_D = {
+  'Loading…': 'Wczytuję…',
+};
+Object.assign(PL, PL_D);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;
