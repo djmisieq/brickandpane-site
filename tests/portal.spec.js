@@ -1284,6 +1284,7 @@ test('the team: a project handed to a colleague tells them; My work shows their 
   await page.locator('#mw-who').selectOption({ label: 'Kate Nowak' });
   await expect(page.locator('h1')).toContainText('Kate Nowak');
   await expect(page.locator('#my-work')).toContainText('Book the survey with the client');
+  await page.locator('[data-handover-fold] summary').click(); // folded away until needed (CRM UI 2)
   await page.locator('#ho-to').selectOption({ label: 'Tom Reid' });
   await page.locator('[data-handover] input[name="sure"]').check();
   await page.locator('[data-handover] button[type="submit"]').click();
@@ -1774,3 +1775,63 @@ test('handover record: name, a date the person enters and a finger signature; sn
   await page.locator('[data-tab="activity"]').click();
   await expect(page.locator('body')).toContainText('Scratch on the outer pane (TEST)');
 });
+
+// ==================== CRM UI 2 — tests of agent A (shell: app bar, menus, dialogs, Today, My work)
+test('UI2 A: + New opens a dialog with a labelled close icon; on a phone it is a bottom sheet with the action at the bottom', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  await expect(page.locator('[data-crm-new]')).toHaveAttribute('aria-label', 'New');
+  await page.locator('[data-crm-new]').click();
+  const d = page.locator('dialog.qd-new');
+  await expect(d).toBeVisible();
+  await expect(d.locator('.qd-x')).toHaveAttribute('aria-label', 'Close');
+  await page.waitForTimeout(350); // the sheet slides in
+  const vp = page.viewportSize();
+  const box = await d.boundingBox();
+  if (vp.width < 768) {
+    expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(vp.height - 2); // sits on the bottom edge
+    expect(Math.round(box.width)).toBe(vp.width);
+    await expect(d.locator('[data-new="project"] button[type="submit"]')).toBeInViewport();
+  } else {
+    expect(box.x).toBeGreaterThan(50); // centred, not pinned to the top left
+  }
+  await d.locator('.qd-x').click();
+  await expect(d).toHaveCount(0);
+});
+
+test('UI2 A: the user menu lists the theme and sign out, and closes on Escape', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await page.locator('.usermenu summary').click();
+  await expect(page.locator('.usermenu-panel .um-acts [data-theme-toggle]')).toBeVisible();
+  await expect(page.locator('.usermenu-panel [data-signout]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.usermenu-panel')).toBeHidden();
+});
+
+test('UI2 A: My work folds empty lists into one line and hides the hand-over until opened', async ({ page }) => {
+  await staffOn(page, '#/my');
+  await expect(page.locator('h1')).toHaveText('My work');
+  await expect(page.locator('#mw-late')).toHaveClass(/is-empty/);
+  await expect(page.locator('#ho-to')).toBeHidden();
+  await page.locator('[data-handover-fold] summary').click();
+  await expect(page.locator('#ho-to')).toBeVisible();
+  await page.locator('#qt-mw').fill('Ring the glazier (TEST)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#mw-today')).toContainText('Ring the glazier (TEST)');
+  await expect(page.locator('#mw-today')).not.toHaveClass(/is-empty/);
+  await expect(page.locator('#ho-to')).toBeVisible(); // the open hand-over survives the live redraw
+});
+
+test('UI2 A: on a phone "More" reports that it is open and Escape closes it', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const more = page.locator('.side-nav [data-more]');
+  test.skip(!(await more.isVisible()), 'the side menu shows every place on wider screens');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.side-nav a[href="#/companies"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+});
+// ==================== END tests A

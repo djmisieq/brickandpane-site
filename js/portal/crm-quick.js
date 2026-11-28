@@ -18,9 +18,19 @@ export function dialog(cls, html) {
   d.addEventListener('close', () => { d.remove(); back?.focus?.(); });
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); // a click on the backdrop
   d.showModal();
+  sheetDrag(d);
   return d;
 }
-export const head = (title) => `<div class="qd-head"><h2 class="qd-h">${title}</h2><button type="button" class="qd-x" data-close aria-label="${esc(tr('Close'))}">×</button></div>`;
+// CRM UI 2: on a phone the dialog is a bottom sheet; pulling its header down past 90 px closes it, like any app sheet.
+function sheetDrag(d) {
+  const grip = $('.qd-head', d);
+  if (!grip || !matchMedia('(max-width:767px)').matches) return;
+  let y0 = null, dy = 0;
+  grip.addEventListener('touchstart', (e) => { if (e.target.closest('button, a, input, select, textarea')) return; y0 = e.touches[0].clientY; dy = 0; d.style.transition = 'none'; }, { passive: true });
+  grip.addEventListener('touchmove', (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); d.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  grip.addEventListener('touchend', () => { if (y0 == null) return; y0 = null; d.style.transition = ''; d.style.transform = ''; if (dy > 90) d.close(); });
+}
+export const head = (title) => `<div class="qd-head"><span class="qd-grip" aria-hidden="true"></span><h2 class="qd-h">${title}</h2><button type="button" class="qd-x" data-close aria-label="${esc(tr('Close'))}">${ICON.close}</button></div>`;
 export const bindClose = (d) => $$('[data-close]', d).forEach((b) => b.addEventListener('click', () => d.close()));
 
 // ---------- moving a stage ----------
@@ -98,11 +108,14 @@ export function newDialog(user, kind = 'project') {
 
 // ---------- Ctrl+K: find anything, go anywhere ----------
 const PLACES = [['#/today', 'Today'], ['#/my', 'My work'], ['#/board', 'Projects'], ['#/list', 'Projects: list'], ['#/enquiries', 'Enquiries'], ['#/calendar', 'Calendar'], ['#/mail', 'Email'], ['#/companies', 'Companies'], ['#/quotes', 'Quotes'], ['#/owner', 'Dashboard'], ['#/playbook', 'Stage tasks']];
+// CRM UI 2: each row of the palette shows what it is at a glance.
+const PAL_ICON = { action: ICON.plus, place: ICON.arrow, project: ICON.board, enquiry: ICON.enquiries, company: ICON.companies, person: ICON.person, deep: ICON.search };
 export async function palette(user) {
   if ($('dialog.qd-pal')) return;
   const d = dialog('qd-pal', `<form class="pal" role="search" data-pal><label class="visually-hidden" for="pal-q">${tr('Find or go to')}</label>
     <span class="pal-ico">${ICON.search}</span><input id="pal-q" type="search" autocomplete="off" placeholder="${esc(tr('Find a project, enquiry, company or person… or type a command'))}" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
-    <kbd class="pal-k">Esc</kbd></form><ul class="pal-list" id="pal-list" role="listbox"></ul>`);
+    <kbd class="pal-k">Esc</kbd><button type="button" class="pal-x" data-close aria-label="${esc(tr('Close'))}">${ICON.close}</button></form><ul class="pal-list" id="pal-list" role="listbox"></ul>`);
+  bindClose(d);
   const q = $('#pal-q', d), list = $('#pal-list', d);
   q.focus();
   const [projects, reqs, cos, ppl] = await Promise.all([store.listProjects().catch(() => []), store.listRequests ? store.listRequests().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : []]);
@@ -144,7 +157,7 @@ export async function palette(user) {
       ? [...items.filter((x) => { const h = fold(`${x.label} ${x.sub} ${x.hay || ''}`); return words.every((w) => h.includes(w)); }).slice(0, 10), ...deep].slice(0, 18)
       : [...recent.map((h) => items.find((x) => x.href === h)).filter(Boolean).slice(0, 5), ...items.filter((x) => x.kind === 'action' || x.kind === 'place')].slice(0, 14);
     at = Math.min(at, Math.max(0, shown.length - 1));
-    list.innerHTML = shown.length ? shown.map((x, i) => `<li role="option" id="pal-${i}" aria-selected="${i === at}" class="pal-i pal-${x.kind}${i === at ? ' is-on' : ''}" data-i="${i}"><span class="pal-t">${esc(x.label)}</span><span class="pal-s">${esc(x.sub || '')}</span></li>`).join('') : `<li class="pal-none">${tr('Nothing found.')}</li>`;
+    list.innerHTML = shown.length ? shown.map((x, i) => `<li role="option" id="pal-${i}" aria-selected="${i === at}" class="pal-i pal-${x.kind}${i === at ? ' is-on' : ''}" data-i="${i}"><span class="pal-ic">${PAL_ICON[x.kind] || ''}</span><span class="pal-t">${esc(x.label)}</span><span class="pal-s">${esc(x.sub || '')}</span></li>`).join('') : `<li class="pal-none">${tr('Nothing found.')}</li>`;
     q.setAttribute('aria-activedescendant', shown.length ? `pal-${at}` : '');
     $('.pal-i.is-on', list)?.scrollIntoView({ block: 'nearest' });
   };

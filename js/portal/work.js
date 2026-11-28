@@ -11,6 +11,7 @@ import { tr } from './i18n.js';
 import { loadTasks, item as taskItem, bindTasks, taskLate } from './tasks.js';
 import { names } from './linker.js';
 import { BOOKING_KINDS, WAITING, t } from './project.js';
+import { ICON } from './icons.js';
 
 const DAY = 86400e3;
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -19,7 +20,7 @@ const plus = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.ge
 const monday = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); };
 
 // ---------- My work ----------
-let whose = null;
+let whose = null, handoverOpen = false; // CRM UI 2: the folded hand-over stays open through a live redraw
 export async function myWorkView(app, nav, user) {
   document.title = `${tr('My work')} | CRM`;
   whose ||= user.id;
@@ -48,25 +49,26 @@ export async function myWorkView(app, nav, user) {
   app.innerHTML = `<div class="container-wide section-tight" id="my-work">
     <div class="dash-head"><div><span class="eyebrow">${esc(fmtDay(new Date().toISOString()))}</span><h1 class="app-h1">${mine ? tr('My work') : tr('Work of {name}', { name: esc(me.full_name || '') })}</h1></div>
       <dl class="stats"><div class="stat ${buckets[0][2].length ? 'is-you' : ''}"><dt>${tr('Late')}</dt><dd>${buckets[0][2].length}</dd></div><div class="stat"><dt>${tr('Today')}</dt><dd>${buckets[1][2].length}</dd></div><div class="stat ${chase.length ? 'is-you' : ''}"><dt>${tr('Chase today')}</dt><dd>${chase.length}</dd></div><div class="stat"><dt>${tr('Projects')}</dt><dd>${myProjects.length}</dd></div></dl></div>
-    <div class="board-tools">${nav}
+    <div class="board-tools mw-tools">${nav}
       <label class="visually-hidden" for="mw-who">${tr('Whose work')}</label><select id="mw-who" data-mw-who>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === whose ? 'selected' : ''}>${esc(s.id === user.id ? tr('Me ({name})', { name: s.full_name }) : s.full_name)}</option>`).join('')}</select>
-      <a class="btn btn-sm btn-ghost" href="#/playbook">${tr('Stage playbook')}</a></div>
+      <a class="btn btn-sm btn-text" href="#/playbook">${ICON.book}<span>${tr('Stage playbook')}</span></a></div>
     <div class="work-grid">
       <div data-tasks data-project="" data-request="">
-        <form class="quick-task" data-quick-task novalidate><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" placeholder="${esc(tr('+ Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
-        ${buckets.map(([id, name, arr]) => `<section class="today-sec" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
-        <section class="today-sec" id="mw-given"><h2 class="panel-h">${tr('Given to others')} <span class="today-n">${given.length}</span></h2>${list(given, 'Nothing given to others.')}</section>
+        <form class="quick-task" data-quick-task novalidate><span class="qt-ic" aria-hidden="true">${ICON.plus}</span><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
+        ${buckets.map(([id, name, arr]) => `<section class="today-sec${arr.length ? '' : ' is-empty'}" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
+        <section class="today-sec${given.length ? '' : ' is-empty'}" id="mw-given"><h2 class="panel-h">${tr('Given to others')} <span class="today-n">${given.length}</span></h2>${list(given, 'Nothing given to others.')}</section>
       </div>
       <div>
         ${mentions.length ? `<section class="today-sec" id="mw-mentions"><h2 class="panel-h">${tr('For you')} <span class="today-n">${mentions.length}</span></h2><ul class="today-list">${mentions.map((n) => `<li><a class="today-row" href="${n.project_id ? `#/p/${esc(n.project_id)}` : '#/my'}" data-note="${esc(n.id)}"><span class="today-t">${esc(n.title)}</span><span class="today-s">${esc(n.body || '')}</span></a></li>`).join('')}</ul></section>` : ''}
-        <section class="today-sec" id="mw-chase"><h2 class="panel-h">${tr('Chase today')} <span class="today-n">${chase.length}</span></h2>${chase.length ? `<ul class="today-list">${chase.map((p) => prow(p, `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`)).join('')}</ul>` : `<p class="note">${tr('Nobody to chase today.')}</p>`}</section>
+        <section class="today-sec${chase.length ? '' : ' is-empty'}" id="mw-chase"><h2 class="panel-h">${tr('Chase today')} <span class="today-n">${chase.length}</span></h2>${chase.length ? `<ul class="today-list">${chase.map((p) => prow(p, `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`)).join('')}</ul>` : `<p class="note">${tr('Nobody to chase today.')}</p>`}</section>
         <section class="today-sec" id="mw-week"><h2 class="panel-h">${tr('Calendar, next 7 days')} <span class="today-n">${myBookings.length}</span></h2>${myBookings.length ? `<ul class="today-list">${myBookings.map((b) => { const p = pOf(b.project_id); return `<li><a class="today-row" href="#/p/${esc(b.project_id)}"><span class="today-t">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))} · ${esc(fmtDay(b.starts_on))}</span><span class="today-s">${esc(p ? `${p.ref} · ${p.name}` : '')}${b.crew_company_id ? ` · ${esc(nameOf(b.crew_company_id))}` : ''}</span></a></li>`; }).join('')}</ul>` : `<p class="note">${tr('Nothing booked.')} <a href="#/calendar">${tr('Open the calendar')}</a></p>`}</section>
         <section class="today-sec"><h2 class="panel-h">${tr('Projects I look after')} <span class="today-n">${myProjects.length}</span></h2>${myProjects.length ? `<ul class="today-list">${myProjects.map((p) => prow(p, `${stageBadge(p.stage, 'staff')}${p.internal?.waiting_on ? ` <span class="tag tag-wait">${esc(tr(WAITING[p.internal.waiting_on]))}</span>` : ''}`)).join('')}</ul>` : `<p class="note">${tr('No open projects.')}</p>`}${waiting.length ? `<p class="note">${tr('{n} waiting on others.', { n: waiting.length })}</p>` : ''}</section>
-        <form class="ctl" data-handover novalidate><h2 class="panel-h">${tr('Hand over (holiday, sick leave)')}</h2>
+        <details class="ctl ho-fold" data-handover-fold ${handoverOpen ? 'open' : ''}><summary class="panel-h">${ICON.swap}<span>${tr('Hand over (holiday, sick leave)')}</span></summary>
+        <form data-handover novalidate>
           <p class="hint">${tr('Gives every open task and every open project of {name} to someone else. Each one is logged and the new person is told.', { name: esc(me.full_name || '') })}</p>
           <div class="field"><label for="ho-to">${tr('To')}</label><select id="ho-to" name="to"><option value="">${tr('Choose…')}</option>${staff.filter((s) => s.id !== whose).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></div>
           <label class="consent"><input type="checkbox" name="sure"> <span>${tr('Hand over {t} tasks and {p} projects', { t: open.length, p: myProjects.length })}</span></label>
-          <button class="btn btn-sm btn-ghost" type="submit">${tr('Hand over')}</button></form>
+          <button class="btn btn-sm btn-ghost" type="submit">${tr('Hand over')}</button></form></details>
       </div>
     </div></div>`;
   bindTasks(app, user);
@@ -78,6 +80,7 @@ export async function myWorkView(app, nav, user) {
   });
   $('[data-mw-who]', app).addEventListener('change', (e) => { whose = e.target.value; myWorkView(app, nav, user); });
   $$('[data-note]', app).forEach((a) => a.addEventListener('click', () => store.markRead([a.dataset.note])));
+  $('[data-handover-fold]', app)?.addEventListener('toggle', (e) => { handoverOpen = e.currentTarget.open; });
   $('[data-handover]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.to.value) { f.to.focus(); toast(tr('Choose who takes it over.')); return; }
