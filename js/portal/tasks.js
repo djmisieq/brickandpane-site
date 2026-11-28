@@ -5,6 +5,7 @@ import { store } from './store.js';
 import { esc, fmtDay, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { linker, bindLinkers, picked } from './linker.js';
+import { invalid, closeSheet } from './flows.js';
 
 const KINDS = { task: 'Task', call: 'Call', email: 'Email', visit: 'Visit' };
 // Tasks made by an automation rule (0051) have English titles from the database: the Polish CRM reads them in Polish.
@@ -55,7 +56,7 @@ export function tasksBox(list, staff, user, where, uid = 'tk') {
     ${open.length ? `<ul class="task-list">${open.map((t) => item(t, staff)).join('')}</ul>` : `<p class="hint">${tr('No open tasks.')}</p>`}
     ${done.length ? `<details class="task-done"><summary class="note">${tr('Done recently')} (${done.length})</summary><ul class="task-list">${done.map((t) => item(t, staff)).join('')}</ul></details>` : ''}
     <form class="task-form" data-task-add novalidate>
-      <div class="field"><label for="${uid}-title">${tr('New task')}</label><input id="${uid}-title" name="title" maxlength="300" placeholder="${esc(tr('e.g. Send the revised drawings'))}"></div>
+      <div class="field"><label for="${uid}-title">${tr('New task')}</label><input id="${uid}-title" name="title" maxlength="300" enterkeyhint="done" autocomplete="off" placeholder="${esc(tr('e.g. Send the revised drawings'))}"></div>
       <div class="field-row">
         <div class="field"><label for="${uid}-due">${tr('By')}</label><input id="${uid}-due" name="due_on" type="date" value="${nextWorkday()}"></div>
         <div class="field"><label for="${uid}-who">${tr('Who')}</label><select id="${uid}-who" name="assignee_id">${staffOpts(user.id)}</select></div>
@@ -67,13 +68,13 @@ export function tasksBox(list, staff, user, where, uid = 'tk') {
       <div class="field-row">
         <div class="field"><label for="${uid}-kind">${tr('How')}</label><select id="${uid}-kind" name="kind"><option value="call">${tr('Call')}</option><option value="email">${tr('Email')}</option><option value="visit">${tr('Visit')}</option></select></div>
       </div>
-      <div class="field"><label for="${uid}-note">${tr('What was said')}</label><textarea id="${uid}-note" name="note" rows="2" maxlength="4000"></textarea></div>
+      <div class="field"><label for="${uid}-note">${tr('What was said')}</label><textarea id="${uid}-note" name="note" rows="3" maxlength="4000" placeholder="${esc(tr('e.g. Happy with the frames, wants the drawings by Friday'))}"></textarea></div>
       <label class="consent"><input type="checkbox" name="plan" checked> <span>${tr('Plan the next contact')}</span></label>
-      <div class="field-row">
-        <div class="field"><label for="${uid}-next">${tr('Next contact')}</label><input id="${uid}-next" name="next_title" maxlength="300" value="${esc(tr('Follow up'))}"></div>
+      <div class="field-row" data-plan-fields>
+        <div class="field"><label for="${uid}-next">${tr('Next contact')}</label><input id="${uid}-next" name="next_title" maxlength="300" enterkeyhint="done" autocomplete="off" value="${esc(tr('Follow up'))}"></div>
         <div class="field"><label for="${uid}-ndue">${tr('On')}</label><input id="${uid}-ndue" name="next_due" type="date" value="${isoDay(3)}"></div>
       </div>
-      <button class="btn btn-sm btn-ghost" type="submit">${tr('Save the conversation')}</button>
+      <button class="btn btn-sm" type="submit">${tr('Save the conversation')}</button>
     </form>
   </div>`;
 }
@@ -98,11 +99,20 @@ export function bindTaskEdits(root) {
   bindLinkers(root);
   bindChecklists(root);
   $$('[data-task-edit]', root).forEach((f) => { if (f.dataset.bound) return; f.dataset.bound = '1'; f.addEventListener('submit', async (e) => {
-    e.preventDefault(); const title = f.title.value.trim(); if (!title) { f.title.focus(); toast(tr('Write what needs doing.')); return; }
+    e.preventDefault(); const title = f.title.value.trim(); if (!title) return invalid(f.title, tr('Write what needs doing.'));
     const to = picked(f, 'project'), patch = { title, due_on: f.due_on.value || null, assignee_id: f.assignee_id.value || null };
     if (to) Object.assign(patch, { project_id: to.id, request_id: null });
-    try { await store.updateTask(f.closest('[data-task]').dataset.task, patch); toast(tr(to ? 'Task moved to the other project.' : 'Task saved.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.updateTask(f.closest('[data-task]').dataset.task, patch); toast(tr(to ? 'Task moved to the other project.' : 'Task saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }); });
+}
+
+// Ticking a task off says so, with a way back for a few seconds (a tap on the wrong row on site is easy).
+export async function tickTask(c) {
+  const id = c.closest('[data-task]')?.dataset.task, on = c.checked; if (!id) return;
+  try {
+    await store.setTaskDone(id, on);
+    if (on) toast(tr('Task done.'), { undo: () => store.setTaskDone(id, false).catch((err) => toast(tr(err.message), { tone: 'error' })) });
+  } catch (err) { c.checked = !on; toast(tr(err.message), { tone: 'error' }); }
 }
 
 export function bindTasks(root, user) {
@@ -112,22 +122,24 @@ export function bindTasks(root, user) {
     const add = $('[data-task-add]', box), log = $('[data-task-log]', box);
     add?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const title = add.title.value.trim(); if (!title) { add.title.focus(); toast(tr('Write what needs doing.')); return; }
-      try { await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: add.assignee_id.value || null }); toast(tr('Task added.')); } catch (err) { toast(tr(err.message)); }
+      const title = add.title.value.trim(); if (!title) return invalid(add.title, tr('Write what needs doing.'));
+      const btn = $('button[type="submit"]', add); if (btn.disabled) return; btn.disabled = true;
+      try { await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: add.assignee_id.value || null }); closeSheet(); toast(tr('Task added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
     });
     log?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const note = log.note.value.trim(); if (!note) { log.note.focus(); toast(tr('Write what was said.')); return; }
+      const note = log.note.value.trim(); if (!note) return invalid(log.note, tr('Write what was said.'));
+      if (log.plan.checked && !log.next_due.value) return invalid(log.next_due, tr('Choose the day of the next contact.'));
       const kind = log.kind.value;
+      const btn = $('button[type="submit"]', log); if (btn.disabled) return; btn.disabled = true;
       try {
         await store.addTask({ ...where, kind, title: tr(`${KINDS[kind]} logged`), note, done: true, assignee_id: user.id });
         if (log.plan.checked) await store.addTask({ ...where, kind: 'task', title: log.next_title.value.trim() || tr('Follow up'), due_on: log.next_due.value || null, assignee_id: user.id });
-        toast(tr(log.plan.checked ? 'Saved, next contact planned.' : 'Conversation saved.'));
-      } catch (err) { toast(tr(err.message)); }
+        closeSheet(); toast(tr(log.plan.checked ? 'Saved, next contact planned.' : 'Conversation saved.'), { tone: 'ok' });
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
     });
-    $$('[data-task-done]', box).forEach((c) => c.addEventListener('change', async () => {
-      try { await store.setTaskDone(c.closest('[data-task]').dataset.task, c.checked); } catch (err) { c.checked = !c.checked; toast(tr(err.message)); }
-    }));
+    if (log) { const sync = () => $$('[data-plan-fields] input', log).forEach((i) => { i.disabled = !log.plan.checked; }); log.plan.addEventListener('change', sync); sync(); }
+    $$('[data-task-done]', box).forEach((c) => c.addEventListener('change', () => tickTask(c)));
     $$('[data-task-del]', box).forEach((b) => b.addEventListener('click', async () => {
       const row = b.closest('[data-task]'); softDelete(row, tr('Task deleted.'), () => store.deleteTask(row.dataset.task));
     }));

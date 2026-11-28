@@ -1,0 +1,105 @@
+// CRM UI 3 — E (flows and forms, 28.11.2026). Used by the CRM and by the shared panels (ui.js) the client portal uses too.
+// Two things every form on the project card needs on a phone:
+// 1) an error said where it happened: the field is marked (aria-invalid), the reason is written under it and the
+//    cursor goes there; the same words go to the toast, which a screen reader announces;
+// 2) a form opened from a quick action as a bottom sheet in place: the form stays where it is in the page (so a live
+//    redraw keeps what was typed, and every selector keeps working), it is lifted over the page with a backdrop, the
+//    rest of the page is inert, and its save button stays on the bottom edge.
+import { $, $$, toast, esc } from './core.js';
+import { tr } from './i18n.js';
+import { ICON } from './icons.js';
+
+export const isPhone = () => matchMedia('(max-width:767px)').matches;
+
+// ---------- errors at the field ----------
+const errId = (el) => `${el.id || el.name || 'f'}-err`;
+export function clearInvalid(el) {
+  if (!el) return;
+  el.removeAttribute('aria-invalid');
+  const id = errId(el);
+  document.getElementById(id)?.remove();
+  const by = (el.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== id);
+  if (by.length) el.setAttribute('aria-describedby', by.join(' ')); else el.removeAttribute('aria-describedby');
+}
+// Marks the field, writes why under it, puts the cursor there and says it in the toast. Returns false, so a handler
+// can `return invalid(...)`.
+export function invalid(el, msg, { quiet = false } = {}) {
+  if (!el) { toast(msg, { tone: 'error' }); return false; }
+  clearInvalid(el);
+  el.setAttribute('aria-invalid', 'true');
+  const id = errId(el), p = document.createElement('span');
+  p.className = 'field-err'; p.id = id; p.textContent = msg;
+  const host = el.closest('.field, .linker, label.consent, .q-field') || el;
+  if (host === el || host.tagName === 'LABEL') host.after(p); else host.append(p);
+  el.setAttribute('aria-describedby', [el.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
+  if (!el.dataset.errBound) {
+    el.dataset.errBound = '1';
+    const off = () => clearInvalid(el);
+    el.addEventListener('input', off); el.addEventListener('change', off);
+  }
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (!quiet) toast(msg);
+  return false;
+}
+export const clearForm = (form) => $$('[aria-invalid="true"]', form).forEach(clearInvalid);
+
+// ---------- bottom sheet in place ----------
+let cur = null; // { form, head, bg, inerted, back, key, onEsc }
+export const sheetKey = () => cur?.key || null;
+
+function undo() {
+  if (!cur) return;
+  const { form, head, bg, inerted, onEsc } = cur;
+  form.classList.remove('e-sheet'); form.removeAttribute('role'); form.removeAttribute('aria-modal'); form.removeAttribute('aria-labelledby');
+  head.remove(); bg.remove(); inerted.forEach((el) => { el.inert = false; });
+  document.body.classList.remove('e-sheet-open');
+  document.removeEventListener('keydown', onEsc, true);
+  cur = null;
+}
+// Closes the sheet and gives back its key. keep: a redraw is about to open it again, so the focus is left alone.
+export function closeSheet({ keep = false } = {}) {
+  if (!cur) return null;
+  const back = cur.back, key = cur.key, alive = cur.form.isConnected;
+  undo();
+  if (!keep && alive && back?.isConnected) back.focus({ preventScroll: true });
+  return key;
+}
+// Opens `form` as a sheet titled `title`; focus goes to `focusSel` inside it. On a computer it does nothing and
+// returns false (the form is in view already, on the side).
+export function openSheet(form, { title, key, focus: focusSel } = {}) {
+  if (!form || !isPhone()) return false;
+  if (cur) undo();
+  const back = document.activeElement;
+  const hid = `e-sheet-h-${key || 'x'}`;
+  const head = document.createElement('div');
+  head.className = 'e-sheet-head';
+  head.innerHTML = `<span class="qd-grip" aria-hidden="true"></span><h2 class="qd-h" id="${esc(hid)}">${esc(title || '')}</h2><button type="button" class="qd-x" data-sheet-x aria-label="${esc(tr('Close'))}">${ICON.close || '×'}</button>`;
+  form.prepend(head);
+  form.classList.add('e-sheet');
+  form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true'); form.setAttribute('aria-labelledby', hid);
+  const bg = document.createElement('div'); bg.className = 'e-sheet-bg'; bg.setAttribute('aria-hidden', 'true');
+  document.body.append(bg);
+  // Everything but the sheet is out of reach: each sibling on the way up from the form to <body>.
+  const inerted = [];
+  for (let el = form; el && el !== document.body; el = el.parentElement) {
+    [...(el.parentElement?.children || [])].forEach((s) => { if (s !== el && s !== bg && !s.inert && s.tagName !== 'SCRIPT') { s.inert = true; inerted.push(s); } });
+  }
+  document.body.classList.add('e-sheet-open');
+  const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); } };
+  document.addEventListener('keydown', onEsc, true);
+  cur = { form, head, bg, inerted, back, key, onEsc };
+  bg.addEventListener('click', () => closeSheet());
+  $('[data-sheet-x]', head).addEventListener('click', () => closeSheet());
+  // Pulled down by its header past 90 px, it closes, like the CRM's other sheets.
+  let y0 = null, dy = 0;
+  head.addEventListener('touchstart', (e) => { if (e.target.closest('button')) return; y0 = e.touches[0].clientY; dy = 0; form.style.transition = 'none'; }, { passive: true });
+  head.addEventListener('touchmove', (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); form.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  head.addEventListener('touchend', () => { if (y0 == null) return; y0 = null; form.style.transition = ''; form.style.transform = ''; if (dy > 90) closeSheet(); });
+  form.scrollTop = 0;
+  const f = focusSel && $(focusSel, form);
+  (f || $('input:not([type=hidden]), select, textarea', form))?.focus({ preventScroll: true });
+  return true;
+}
+// Leaving the page closes the sheet (its backdrop lives on <body>).
+addEventListener('hashchange', () => closeSheet());

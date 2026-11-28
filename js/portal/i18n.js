@@ -1469,6 +1469,27 @@ const PL_C = {
   "{pct}% went on": "{pct}% przeszło dalej",
 };
 Object.assign(PL, PL_C);
+// CRM UI 3 — agent E (flows and forms: errors at the field, sheets, success and undo).
+const PL_E = {
+  "Write the update first.": "Najpierw napisz aktualizację.",
+  "Choose the file first.": "Najpierw wybierz plik.",
+  "Name the instalment, e.g. Deposit.": "Nazwij ratę, np. Zaliczka.",
+  "A percentage from 0 to 100.": "Procent od 0 do 100.",
+  "e.g. Happy with the frames, wants the drawings by Friday": "np. Ramy mu pasują, rysunki chce do piątku",
+  "Choose the day of the next contact.": "Wybierz dzień następnego kontaktu.",
+  "Task done.": "Zadanie zrobione.",
+  "The day the client signs, entered by you.": "Dzień, w którym klient podpisuje; wpisujesz go sam.",
+  "Supplier quote accepted.": "Oferta dostawcy przyjęta.",
+  "Supplier quote rejected.": "Oferta dostawcy odrzucona.",
+  "Say what should change.": "Napisz, co ma się zmienić.",
+  "Say what it does to U-value, security, weather, cost and programme.": "Napisz, jak to wpływa na Uw, bezpieczeństwo, szczelność, koszt i harmonogram.",
+  "Write why the payment is undone.": "Napisz, dlaczego cofasz wpłatę.",
+  "Write the note first.": "Najpierw napisz notatkę.",
+  "Write the message first.": "Najpierw napisz wiadomość.",
+  "Internal note saved. Only the team sees it.": "Notatka wewnętrzna zapisana. Widzi ją tylko zespół.",
+  "Sent to the client.": "Wysłano do klienta.",
+};
+Object.assign(PL, PL_E);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;

@@ -20,6 +20,7 @@ import { projectFieldsBox, bindProjectFields } from './u3.js';
 import { openingsSheet } from './sheets.js';
 import { parseTSV } from './grid.js';
 import { dialog, head, bindClose } from './crm-quick.js';
+import { isPhone, invalid, clearForm, openSheet, closeSheet } from './flows.js';
 
 // The openings schedule as a sheet (Excel audit 28.11.2026), plus a paste box for a whole schedule with headers.
 const COLS_OF = { ref: /^(ref|mark|no|nr|item|pozycja|oznaczenie)/i, system: /^(type|system|product|produkt|rodzaj)/i, material: /^(material|materiał|frame)/i, width_mm: /^(w|width|szer)/i, height_mm: /^(h|height|wys)/i, config: /^(layout|config|układ|konfig)/i, glazing: /^(glaz|glass|szyb|szkl)/i, qty: /^(qty|quantity|ilo|szt|no\.? off)/i, notes: /^(note|notes|uwag|comment|remarks)/i };
@@ -208,7 +209,7 @@ function activityPanel(items) {
   // messages from the Messages tab, on purpose a separate step).
   return `<div class="activity" data-activity>
     <form class="feed-compose" data-quick-note novalidate><label class="visually-hidden" for="qn-body">${tr('Write an update for the team')}</label>
-      <textarea id="qn-body" name="body" rows="2" maxlength="8000" placeholder="${esc(tr('Write an update for the team… (@Name tells a colleague)'))}"></textarea>
+      <textarea id="qn-body" name="body" rows="2" maxlength="8000" enterkeyhint="send" placeholder="${esc(tr('Write an update for the team… (@Name tells a colleague)'))}"></textarea>
       <div class="feed-compose-acts"><span class="tag tag-internal">${tr('team only')}</span><button class="btn btn-sm" type="submit">${tr('Add update')}</button></div></form>
     <div class="seg seg-wrap feed-filter" role="group" aria-label="${tr('Show')}">${Object.entries(FILTERS).map(([k, v]) => `<button type="button" data-feed="${k}" aria-pressed="${feedFilter === k}" class="${feedFilter === k ? 'is-on' : ''}">${esc(tr(v))}</button>`).join('')}</div>
     ${shown.length ? `<ol class="feed">${shown.slice(0, 200).map((x) => `<li class="feed-i feed-${x.kind}${x.internal ? ' is-internal' : ''}" ${x.extra}>
@@ -251,6 +252,7 @@ const QUICK = [['note', '+ Note'], ['task', '+ Task'], ['call', '+ Log a call'],
 // ---------- the card ----------
 export async function projectView(app, id, ctx) {
   const { user, listRequests, REQ_TOPICS, bindReqFiles } = ctx;
+  const again = closeSheet({ keep: true }); // a live redraw: the sheet that was open opens again on the new page
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
   const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
     loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
@@ -282,6 +284,9 @@ export async function projectView(app, id, ctx) {
     : activityPanel(items);
   const fold = (key, title, body, open = false) => `<details class="ctl fold" data-fold="${key}" ${openFolds.has(key) || open ? 'open' : ''}><summary class="panel-h">${title}</summary>${body}</details>`;
   const coName = (cid) => nameOf(cid);
+  // CRM UI 3 — E: on a phone the tasks (the day's work) come first, before the status and the feed.
+  const phone = isPhone();
+  const tasksFold = fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks);
   app.innerHTML = `
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
@@ -304,6 +309,7 @@ export async function projectView(app, id, ctx) {
       <div class="quick-bar" role="toolbar" aria-label="${tr('Quick actions')}">${QUICK.map(([k, v]) => `<button type="button" class="qa" data-quick="${k}">${QUICK_ICON[k] || ''}<span>${esc(tr(v).replace(/^\+\s*/, ''))}</span></button>`).join('')}</div>
       <div class="crm-grid">
         <div class="crm-main">
+          ${phone ? tasksFold : ''}
           ${nowCard(p, 'staff')}
           <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
@@ -319,17 +325,17 @@ export async function projectView(app, id, ctx) {
             <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Visible to client and notify them')}</span></label>
             <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
             <p class="hint" data-stage-tasks></p>
-            <button class="btn btn-sm btn-ghost" type="submit">${tr('Update stage')}</button>
+            <button class="btn btn-sm" type="submit">${tr('Update stage')}</button>
           </form>
 
           ${fold('waiting', `${tr('Waiting on')}${wait.waiting_on ? ` <span class="tag tag-wait">${esc(tr(WAITING[wait.waiting_on]))}</span>` : ''}`, `<form class="fold-body" data-waiting novalidate>
             <div class="field"><label for="w-on">${tr('Who has the ball')}</label><select id="w-on" name="waiting_on"><option value="">${tr('Nobody: our move')}</option>${Object.entries(WAITING).map(([k, v]) => `<option value="${k}" ${wait.waiting_on === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
-            <div class="field"><label for="w-note">${tr('What for')}</label><input id="w-note" name="waiting_note" maxlength="300" value="${esc(wait.waiting_note || '')}" placeholder="${esc(tr('e.g. Production date from the factory'))}"></div>
+            <div class="field"><label for="w-note">${tr('What for')}</label><input id="w-note" name="waiting_note" maxlength="300" enterkeyhint="next" value="${esc(wait.waiting_note || '')}" placeholder="${esc(tr('e.g. Production date from the factory'))}"></div>
             <div class="field"><label for="w-chase">${tr('Chase on')}</label><input id="w-chase" name="chase_on" type="date" value="${esc(wait.chase_on || '')}"><span class="hint">${tr('It shows in Today and My work on that day.')}</span></div>
             <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button></form>`, !!wait.waiting_on)}
 
           ${fold('companies', `${tr('People & companies')} ${(pco?.links?.length || 0) + (pco?.people?.length || 0) ? `<span class="tag">${(pco?.links?.length || 0) + (pco?.people?.length || 0)}</span>` : ''}`, `<div class="fold-body">${projectCompaniesBox(pco)}</div>`)}
-          ${fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks)}
+          ${phone ? '' : tasksFold}
 
           ${fold('dates', `${tr('Dates & bookings')} ${bookings.length ? `<span class="tag">${bookings.length}</span>` : ''}`, `<div class="fold-body">
             <form data-dates>
@@ -352,7 +358,7 @@ export async function projectView(app, id, ctx) {
                 <div class="field"><label for="bk-end">${tr('To')}</label><input id="bk-end" name="ends_on" type="date" value="${workdays(2)}"></div>
               </div>
               ${linker({ id: 'bk-crew', label: t('Crew or subcontractor', 'Ekipa lub podwykonawca'), kinds: ['company'], name: 'crew', create: 'company:contractor', placeholder: tr('Type the company (optional)') })}
-              <div class="field"><label for="bk-note">${tr('Note')}</label><input id="bk-note" name="note" maxlength="500" placeholder="${esc(tr('e.g. 2 fitters, crane at 8:00'))}"></div>
+              <div class="field"><label for="bk-note">${tr('Note')}</label><input id="bk-note" name="note" maxlength="500" enterkeyhint="done" placeholder="${esc(tr('e.g. 2 fitters, crane at 8:00'))}"></div>
               <label class="consent"><input type="checkbox" name="client_date"> <span>${tr('Also set it as the client’s date (they get an email)')}</span></label>
               <button class="btn btn-sm" type="submit">${tr('Add to the calendar')}</button>
             </form>
@@ -361,8 +367,8 @@ export async function projectView(app, id, ctx) {
           ${ownFields.length ? fold('fields', `${tr('Our fields')} <span class="tag">${tr('staff only')}</span>`, `<div class="fold-body" data-own-fields>${projectFieldsBox(ownFields, wait.custom || {})}<p class="hint"><a href="#/automations">${tr('Change the fields')}</a></p></div>`) : ''}
           ${fold('internal', `${tr('Commercial')} <span class="tag">${tr('staff only')}</span>`, `<form class="fold-body" data-internal>
             <div class="field-row">
-              <div class="field"><label for="ctl-val">${tr('Value (£)')}</label><input id="ctl-val" name="value_gbp" type="number" min="0" step="100" value="${esc(d.internal?.value_gbp ?? '')}"></div>
-              <div class="field"><label for="ctl-prob">${tr('Probability (%)')}</label><input id="ctl-prob" name="probability" type="number" min="0" max="100" step="5" value="${esc(d.internal?.probability ?? '')}"></div>
+              <div class="field"><label for="ctl-val">${tr('Value (£)')}</label><input id="ctl-val" name="value_gbp" type="number" inputmode="decimal" min="0" step="100" value="${esc(d.internal?.value_gbp ?? '')}"></div>
+              <div class="field"><label for="ctl-prob">${tr('Probability (%)')}</label><input id="ctl-prob" name="probability" type="number" inputmode="numeric" min="0" max="100" step="5" value="${esc(d.internal?.probability ?? '')}"></div>
             </div>
             <div class="field-row">
               <div class="field"><label for="ctl-src">${tr('Source')}</label><select id="ctl-src" name="source"><option value="">${tr('Not set')}</option>${Object.entries(SOURCES).filter(([k]) => k !== 'unknown').map(([k, v]) => `<option value="${k}" ${d.internal?.source === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
@@ -373,26 +379,26 @@ export async function projectView(app, id, ctx) {
             <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
           </form>`)}
 
-          ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc>
+          ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc novalidate>
             <div class="field"><label for="ctl-file">${tr('File')}</label><input id="ctl-file" name="file" type="file" required></div>
             <div class="field-row">
               <div class="field"><label for="ctl-kind">${tr('Type')}</label><select id="ctl-kind" name="kind">${Object.entries(DOC_KINDS).filter(([k]) => k !== 'client_upload').map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
               <div class="field"><label for="ctl-ver">${tr('Version')}</label><input id="ctl-ver" name="version" placeholder="Q1 / Rev A"></div>
             </div>
             <div class="field"><label for="ctl-title">${tr('Title')}</label><input id="ctl-title" name="title" placeholder="${tr('Defaults to file name')}"></div>
-            <div class="field"><label for="ctl-amt">${tr('Quotation amount (£, ex VAT)')}</label><input id="ctl-amt" name="amount" type="number" min="0" step="1" placeholder="${tr('For quotations')}"></div>
+            <div class="field"><label for="ctl-amt">${tr('Quotation amount (£, ex VAT)')}</label><input id="ctl-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" placeholder="${tr('For quotations')}"></div>
             <label class="consent"><input type="checkbox" name="approval"> <span>${tr('Ask the client to approve')}</span></label>
             <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client')}</span></label>
             <button class="btn btn-sm" type="submit">${tr('Upload')}</button>
           </form>`)}
 
-          ${fold('payment', tr('Payment schedule'), `<form class="fold-body" data-payment>
-            <div class="field"><label for="pay-label">${tr('Stage')}</label><input id="pay-label" name="label" placeholder="${tr('e.g. Deposit')}" required></div>
+          ${fold('payment', tr('Payment schedule'), `<form class="fold-body" data-payment novalidate>
+            <div class="field"><label for="pay-label">${tr('Stage')}</label><input id="pay-label" name="label" maxlength="120" enterkeyhint="next" placeholder="${tr('e.g. Deposit')}" required></div>
             <div class="field-row">
-              <div class="field"><label for="pay-amt">${tr('Amount (£)')}</label><input id="pay-amt" name="amount" type="number" min="0" step="1" required></div>
+              <div class="field"><label for="pay-amt">${tr('Amount (£)')}</label><input id="pay-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" required></div>
               <div class="field"><label for="pay-due">${tr('Due')}</label><input id="pay-due" name="due" type="date"></div>
             </div>
-            <button class="btn btn-sm btn-ghost" type="submit">${tr('Add payment')}</button>
+            <button class="btn btn-sm" type="submit">${tr('Add payment')}</button>
           </form>`)}
 
           ${src ? fold('enquiry', tr('Source enquiry'), `<div class="fold-body enq-src">
@@ -426,23 +432,34 @@ export async function projectView(app, id, ctx) {
 
   // Quick actions: each opens the place where that thing is done and puts the cursor in it.
   const openFold = (key, sel) => { const f = $(`[data-fold="${key}"]`, app); if (f) { f.open = true; openFolds.add(key); } const el = sel && $(sel, app); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); };
+  // CRM UI 3 — E: key → [fold, form, title, first field]. On a phone the form opens as a sheet over the card, with its
+  // save button on the bottom edge; on a computer the fold opens on the side as before.
+  const PLACES = { stage: [null, '[data-stage]', 'Move stage', '#ctl-stage'], task: ['tasks', '[data-task-add]', 'New task', '#tk-p-title'], call: ['tasks', '[data-task-log]', 'Log a conversation', '#tk-p-note'],
+    booking: ['dates', '[data-booking-add]', 'Add to the calendar', '#bk-start'], dates: ['dates', '[data-dates]', 'Dates & bookings', '#ctl-del'], waiting: ['waiting', '[data-waiting]', 'Waiting on', '#w-on'],
+    internal: ['internal', '[data-internal]', 'Commercial', '#ctl-val'], doc: ['doc', '[data-doc]', 'Share a document', '#ctl-file'], payment: ['payment', '[data-payment]', 'Payment schedule', '#pay-label'], cost: [null, '[data-cost-add]', 'Add supplier quote', '#cost-sup'] };
+  const openPlace = (k) => {
+    const [fk, sel, title, first] = PLACES[k];
+    if (fk) { const f = $(`[data-fold="${fk}"]`, app); if (f) { f.open = true; openFolds.add(fk); } }
+    if (openSheet($(sel, app), { title: tr(title), key: k, focus: first })) return;
+    if (fk) { openFold(fk, first); return; }
+    $(sel, app)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); $(first, app)?.focus({ preventScroll: true });
+  };
   const toTab = async (tab, after) => { activeTab = tab; await redraw(); after?.(); };
   const QUICK_DO = {
     note: () => toTab('messages', () => { const r = $('.composer-mode input[value="internal"]', app); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } $('#msg-body', app)?.focus(); $('#msg-body', app)?.scrollIntoView({ block: 'center' }); }),
-    task: () => openFold('tasks', '#tk-p-title'), call: () => openFold('tasks', '#tk-p-note'), doc: () => openFold('doc', '#ctl-file'),
-    booking: () => openFold('dates', '#bk-start'), person: () => openFold('companies', '#pp-person'),
+    task: () => openPlace('task'), call: () => openPlace('call'), doc: () => openPlace('doc'),
+    booking: () => openPlace('booking'), person: () => openFold('companies', '#pp-person'),
     mail: () => toTab('mail', () => $('[data-mail-new]', app)?.click()),
-    cost: () => toTab('money', () => { const el = $('#cost-sup', app); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); }),
+    cost: () => toTab('money', () => openPlace('cost')),
   };
   $$('[data-quick]', app).forEach((b) => b.addEventListener('click', () => QUICK_DO[b.dataset.quick]?.()));
   $('[data-next-add]', app)?.addEventListener('click', () => QUICK_DO.task?.());
   // The "More" menu in the header: each item opens its panel on the side and closes the menu; Escape or a tap
   // elsewhere closes it too.
   const more = $('[data-ph-more]', app);
-  const FOCUS_OF = { waiting: '#w-on', dates: '#ctl-del', internal: '#ctl-val', doc: '#ctl-file', payment: '#pay-label' };
   $$('[data-more-act]', app).forEach((b) => b.addEventListener('click', () => {
     more.open = false; const k = b.dataset.moreAct;
-    if (k === 'stage') { const f = $('[data-stage]', app); f?.scrollIntoView({ block: 'start', behavior: 'smooth' }); $('#ctl-stage', app)?.focus({ preventScroll: true }); } else openFold(k, FOCUS_OF[k]);
+    openPlace(k);
   }));
   if (more) {
     const shut = (e) => { if (!app.contains(more)) { document.removeEventListener('click', shut); return; } if (more.open && (!more.contains(e.target) || e.target === more)) more.open = false; };
@@ -453,7 +470,7 @@ export async function projectView(app, id, ctx) {
   bindProjectFields(app, id, wait.custom || {});
   $('[data-quick-note]', app)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, body = f.body.value.trim();
-    if (!body) { f.body.focus(); return; }
+    if (!body) return invalid(f.body, tr('Write the update first.'));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try { await store.addMessage(id, body, true); f.body.value = ''; delete f.body.dataset.dirty; toast(tr('Update added for the team.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
@@ -476,14 +493,15 @@ export async function projectView(app, id, ctx) {
   sf.visible.addEventListener('change', preview); sf.note.addEventListener('input', preview);
   $('[data-next-stage]', app)?.addEventListener('click', (e) => {
     sf.stage.value = e.currentTarget.dataset.nextStage; sf.stage.dispatchEvent(new Event('change', { bubbles: true })); // bubbles: marks it changed, so a live redraw keeps it
+    if (openSheet(sf, { title: tr('Move stage'), key: 'stage', focus: '#ctl-stage' })) return; // a phone: the form comes up as a sheet
     sf.scrollIntoView({ block: 'start', behavior: 'smooth' }); sf.stage.focus({ preventScroll: true }); sf.classList.add('is-flash'); setTimeout(() => sf.classList.remove('is-flash'), 1200);
   });
   sf.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    if (!f.stage.value) { f.stage.focus(); toast(tr('Choose the new stage first.')); return; }
+    if (!f.stage.value) return invalid(f.stage, tr('Choose the new stage first.'));
     const due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due }); toast(tr(f.visible.checked ? 'Stage updated. Client notified.' : 'Stage updated (hidden from client).')); } catch (err) { btn.disabled = false; toast(tr(err.message)); }
+    try { await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due }); closeSheet(); toast(tr(f.visible.checked ? 'Stage updated. Client notified.' : 'Stage updated (hidden from client).'), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   // UX audit 27.11.2026: the date of the next update is set on its own, without moving the stage.
   $('[data-head-due]', app)?.addEventListener('change', async (e) => {
@@ -507,39 +525,44 @@ export async function projectView(app, id, ctx) {
     e.preventDefault(); const f = e.currentTarget, on = f.waiting_on.value || null;
     try {
       await store.updateInternal(id, { waiting_on: on, waiting_note: on ? f.waiting_note.value.trim() : '', chase_on: on ? f.chase_on.value || null : null, waiting_since: on ? (on === wait.waiting_on && wait.waiting_since ? wait.waiting_since : new Date().toISOString()) : null });
-      toast(tr(on ? 'Saved: waiting on {who}.' : 'Saved: our move.', { who: tr(WAITING[on] || '') }));
-    } catch (err) { toast(tr(err.message)); }
+      closeSheet(); toast(tr(on ? 'Saved: waiting on {who}.' : 'Saved: our move.', { who: tr(WAITING[on] || '') }), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-doc]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return;
-    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); toast(tr(f.visible.checked ? 'Shared. Client notified.' : 'Uploaded (internal).')); } catch (err) { toast(tr(err.message)); }
+    e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.'));
+    const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
+    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? 'Shared. Client notified.' : 'Uploaded (internal).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    try { await store.updateProject(id, { delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) }); toast(tr('Dates saved. Client notified.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.updateProject(id, { delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) }); closeSheet(); toast(tr('Dates saved. Client notified.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   const bf = $('[data-booking-add]', app);
   bf.starts_on.addEventListener('change', () => { if (!bf.ends_on.value || bf.ends_on.value < bf.starts_on.value) bf.ends_on.value = bf.starts_on.value; });
   bf.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    if (!f.starts_on.value) { f.starts_on.focus(); toast(tr('Choose the day.')); return; }
-    if (f.ends_on.value && f.ends_on.value < f.starts_on.value) { f.ends_on.focus(); toast(tr('The end date cannot be before the start.')); return; }
+    if (!f.starts_on.value) return invalid(f.starts_on, tr('Choose the day.'));
+    if (f.ends_on.value && f.ends_on.value < f.starts_on.value) return invalid(f.ends_on, tr('The end date cannot be before the start.'));
     const crew = picked(f, 'crew');
     try {
       await store.saveBooking({ project_id: id, kind: f.kind.value, starts_on: f.starts_on.value, ends_on: f.ends_on.value || f.starts_on.value, crew_company_id: crew?.id || null, staff_id: f.staff_id.value || null, note: f.note.value.trim() });
       if (crew && store.linkCompany) await store.linkCompany(id, crew.id, 'contractor').catch(() => {});
       if (f.client_date.checked && ['delivery', 'install'].includes(f.kind.value)) await store.updateProject(id, f.kind.value === 'delivery' ? { delivery_at: iso(f.starts_on.value) } : { install_at: iso(f.starts_on.value) });
-      toast(tr('Added to the calendar.'));
-    } catch (err) { toast(tr(err.message)); }
+      closeSheet(); toast(tr('Added to the calendar.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $$('[data-booking-del]', app).forEach((b) => b.addEventListener('click', async () => { const row = b.closest('[data-booking]'); softDelete(row, tr('Booking removed.'), () => store.deleteBooking(row.dataset.booking)); }));
   $('[data-payment]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
-    try { await store.addPayment(id, { label: f.label.value.trim(), amount: f.amount.value, due_date: f.due.value ? new Date(`${f.due.value}T09:00:00`).toISOString() : null }); f.reset(); toast(tr('Payment added.')); } catch (err) { toast(tr(err.message)); }
+    e.preventDefault(); const f = e.currentTarget; clearForm(f);
+    if (!f.label.value.trim()) return invalid(f.label, tr('Name the instalment, e.g. Deposit.'));
+    if (f.amount.value === '' || !(Number(f.amount.value) > 0)) return invalid(f.amount, tr('Enter the amount.'));
+    try { await store.addPayment(id, { label: f.label.value.trim(), amount: f.amount.value, due_date: f.due.value ? new Date(`${f.due.value}T09:00:00`).toISOString() : null }); f.reset(); closeSheet(); toast(tr('Payment added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-internal]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
-    try { await store.updateInternal(id, { value_gbp: f.value_gbp.value === '' ? null : +f.value_gbp.value, probability: f.probability.value === '' ? null : +f.probability.value, notes: f.notes.value, source: f.source.value || null, campaign: f.campaign.value.trim(), ...(f.lost_reason ? { lost_reason: f.lost_reason.value.trim() } : {}) }); toast(tr('Saved.')); } catch (err) { toast(tr(err.message)); }
+    e.preventDefault(); const f = e.currentTarget; clearForm(f);
+    if (f.probability.value !== '' && !(Number(f.probability.value) >= 0 && Number(f.probability.value) <= 100)) return invalid(f.probability, tr('A percentage from 0 to 100.'));
+    try { await store.updateInternal(id, { value_gbp: f.value_gbp.value === '' ? null : +f.value_gbp.value, probability: f.probability.value === '' ? null : +f.probability.value, notes: f.notes.value, source: f.source.value || null, campaign: f.campaign.value.trim(), ...(f.lost_reason ? { lost_reason: f.lost_reason.value.trim() } : {}) }); closeSheet(); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
+  if (again && PLACES[again] && (again !== 'cost' || activeTab === 'money')) openPlace(again);
 }

@@ -2770,3 +2770,42 @@ body.crm .board-tools input#crm-q{flex:1 1 220px;min-height:40px;border-radius:9
 body.crm .board-tools select#list-group{width:auto;flex:0 1 auto;min-height:40px;border-radius:999px}
 body.crm .board-tools [data-list-csv]{border-radius:999px;min-height:40px}
 @media (max-width:767px){body.crm .board-tools{display:flex;flex-wrap:wrap;gap:8px}body.crm .board-tools input#crm-q{flex-basis:100%}body.crm .board-tools select#list-group{flex:1 1 auto}}
+/* ==================== CRM UI 3 — E (flows) ====================
+   Forms on the project card and on site, for a thumb (js/portal/flows.js): an error is written under its field, a form
+   opened from a quick action comes up as a sheet with its save button on the bottom edge, the next contact's fields
+   follow their tick, the handover record keeps its save in reach. Phone first; a computer keeps the side forms. */
+body.crm .field-err{display:block;margin-top:6px;font-size:.8125rem;line-height:1.35;font-weight:500;color:var(--c-danger-fg)}
+body.crm .field-err::before{content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;border-radius:50%;background:currentColor;vertical-align:middle}
+body.crm label.consent+.field-err{margin:-4px 0 4px}
+body.crm [aria-invalid=true]:not([type=checkbox]):not([type=radio]){border-color:var(--c-danger-line)!important;box-shadow:0 0 0 3px var(--c-danger-bg)}
+body.crm input[type=checkbox][aria-invalid=true]{outline:2px solid var(--c-danger-line);outline-offset:2px}
+body.crm canvas[aria-invalid=true]{outline:2px solid var(--c-danger-line);outline-offset:2px}
+html[data-theme=dark] body.crm .field-err{color:#f0a493}
+html[data-theme=dark] body.crm [aria-invalid=true]:not([type=checkbox]):not([type=radio]){box-shadow:0 0 0 3px rgba(240,164,147,.25)}
+body.crm .task-form [data-plan-fields] input:disabled{opacity:.5}
+body.crm .pay-act{margin-left:6px;vertical-align:middle}
+body.crm .e-sheet-head{display:none}
+@media (max-width:767px){
+  body.crm.e-sheet-open{overflow:hidden}
+  body.crm .e-sheet-bg{position:fixed;inset:0;z-index:80;background:rgba(20,18,16,.45);animation:e-fade .2s ease}
+  body.crm form.e-sheet{position:fixed;left:0;right:0;bottom:0;z-index:81;display:grid;gap:16px;align-content:start;max-height:88dvh;margin:0;padding:0 20px calc(16px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:0;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:e-up .24s var(--ease, ease);transition:transform .2s ease}
+  body.crm .e-sheet .e-sheet-head{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -20px;padding:24px 12px 8px 20px;background:var(--card);touch-action:none}
+  body.crm .e-sheet .e-sheet-head .qd-grip{display:block;position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line)}
+  body.crm .e-sheet .e-sheet-head .qd-x{width:44px;height:44px}
+  body.crm .e-sheet>.panel-h,body.crm .e-sheet>h3.panel-h{display:none}
+  body.crm .e-sheet .field{margin:0}
+  body.crm .e-sheet .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  body.crm .e-sheet .field-row:has(.linker){grid-template-columns:1fr}
+  /* the save stays on the bottom edge while the form scrolls under it */
+  body.crm .e-sheet>button[type=submit]{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;justify-content:center;border-radius:999px;box-shadow:0 0 0 12px var(--card),0 -12px 0 12px var(--card)}
+  body.crm .e-sheet.is-flash{animation:none}
+  /* the handover record: the save in reach above the bottom menu, the signature box full width */
+  body.crm .ho-acts{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:5;margin-inline:-4px;padding:10px 12px;background:var(--card);border:1px solid var(--card-line);border-radius:999px;box-shadow:var(--shadow-2)}
+  body.crm .ho-acts .btn{flex:1;justify-content:center;border-radius:999px}
+  body.crm .ho-sig{width:100%;height:auto;touch-action:none}
+  /* long notes and messages get room for a thumb */
+  body.crm .composer textarea,body.crm .feed-compose textarea{min-height:88px}
+}
+@keyframes e-up{from{transform:translateY(100%)}}
+@keyframes e-fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){body.crm form.e-sheet,body.crm .e-sheet-bg{animation:none}}

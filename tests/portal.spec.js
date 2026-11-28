@@ -1141,6 +1141,7 @@ test('project card: the facts on top, the next stage one tap away, and one activ
   // Quick actions open the place where the thing is done.
   await page.locator('[data-quick="booking"]').click();
   await expect(page.locator('#bk-start')).toBeFocused();
+  await page.keyboard.press('Escape'); // on a phone the booking form is a sheet over the card
   await page.locator('[data-quick="note"]').click();
   await expect(page.locator('#msg-body')).toBeFocused();
   await expect(page.locator('.composer-mode input[value="internal"]')).toBeChecked();

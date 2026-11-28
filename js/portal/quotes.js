@@ -680,7 +680,7 @@ function sendPanel(q) {
         <li><label class="field q-field"><span class="q-lab">${t('Sent to the client on', 'Wysłana do klienta dnia')}</span><input type="date" id="q-send-date" value="${today()}" max="${today()}"></label></li>
       </ol>
       ${projectOf(q) ? `<label class="q-check"><input type="checkbox" id="q-send-share" ${sendForm.share === false ? '' : 'checked'}><span>${t(`Put it on project ${pr?.ref || ''}`, `Wstaw do projektu ${pr?.ref || ''}`)}<small>${t('The PDF goes to Documents for the client to accept (they get an email). The value and the payment schedule fill in, and the stage moves to Quote issued.', 'PDF trafia do Dokumentów do akceptacji przez klienta (dostaje e-mail). Wartość i harmonogram płatności wypełnią się same, a etap zmieni się na Wycena wysłana.')}</small></span></label>` : ''}
-      ${sendForm.error ? `<p class="q-warn">${esc(sendForm.error)}</p>` : ''}
+      ${sendForm.error ? `<p class="q-warn q-send-err" role="alert">${esc(sendForm.error)}</p>` : ''}
       <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-go" ${sendForm.busy ? 'disabled' : ''}>${sendForm.busy ? t('Sending…', 'Wysyłam…') : hub.on && m.hubspot_deal_id ? t('Save and add to HubSpot', 'Zapisz i dodaj do HubSpota') : t('Save the send', 'Zapisz wysyłkę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="send-cancel">${t('Cancel', 'Anuluj')}</button></div>
     </div>`;
   }
@@ -1322,7 +1322,7 @@ async function hubAct(a, v, q) {
 async function sendGo(q, redraw) {
   const f = sendForm; if (!f || f.busy) return;
   const m = metaOf(q), plan = sendPlan(q);
-  const fail = (msg) => { f.error = msg; redraw(); };
+  const fail = (msg) => { f.error = msg; redraw(); root?.querySelector('.q-send-err')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const pid = projectOf(q), dealId = hub.on ? m.hubspot_deal_id || null : null;
   if (!dealId && !pid) return fail(t('Choose the project, or pin a HubSpot deal, first.', 'Najpierw wybierz projekt albo przypnij deal w HubSpocie.'));
   const share = !!pid && !!root.querySelector('#q-send-share')?.checked; f.share = share;

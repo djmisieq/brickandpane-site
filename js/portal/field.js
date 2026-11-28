@@ -5,7 +5,8 @@ import { store } from './store.js';
 import { esc, fmtDay, SYSTEMS, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
-import { item, bindChecklists } from './tasks.js';
+import { item, bindChecklists, tickTask } from './tasks.js';
+import { invalid, clearInvalid } from './flows.js';
 
 const KIND = { survey: 'Survey', delivery: 'Delivery', install: 'Fitting', service: 'Service visit', other: 'Visit' };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -45,7 +46,7 @@ export async function siteView(app, user) {
   </div>`;
   $$('[data-site-mine]', app).forEach((b) => b.addEventListener('click', () => { mineOnly = !!b.dataset.siteMine; siteView(app, user); }));
   bindChecklists(app);
-  $$('[data-task-done]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.setTaskDone(c.closest('[data-task]').dataset.task, c.checked); } catch (err) { c.checked = !c.checked; toast(tr(err.message)); } }));
+  $$('[data-task-done]', app).forEach((c) => c.addEventListener('change', () => tickTask(c)));
 }
 
 // ---------- the handover record ----------
@@ -62,7 +63,7 @@ export async function handoverView(app, pid, user) {
   const p = d.project, ops = d.openings || [], past = store.listHandovers ? await store.listHandovers(pid).catch(() => []) : [];
   document.title = `${tr('Handover record')} · ${p.ref} | CRM`;
   const opOpts = `<option value="">${tr('Whole job')}</option>${ops.map((o) => `<option value="${esc(o.ref)}">${esc(o.ref)}</option>`).join('')}`;
-  const snagRow = () => `<li class="ho-snag"><select name="snag_op" aria-label="${esc(tr('Opening'))}">${opOpts}</select><input name="snag_t" maxlength="300" placeholder="${esc(tr('e.g. Scratch on the outer pane'))}" aria-label="${esc(tr('Snag'))}"><button type="button" class="q-icon" data-snag-del aria-label="${esc(tr('Remove'))}">×</button></li>`;
+  const snagRow = () => `<li class="ho-snag"><select name="snag_op" aria-label="${esc(tr('Opening'))}">${opOpts}</select><input name="snag_t" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('e.g. Scratch on the outer pane'))}" aria-label="${esc(tr('Snag'))}"><button type="button" class="q-icon" data-snag-del aria-label="${esc(tr('Remove'))}">×</button></li>`;
   app.innerHTML = `<div class="container-wide section-tight ho">
     <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/site">${tr('On site')}</a></li><li><a href="#/p/${esc(p.id)}">${esc(p.ref)}</a></li><li aria-current="page">${tr('Handover record')}</li></ol></nav>
     <h1 class="app-h1">${tr('Handover record')}: ${esc(p.name)}</h1>
@@ -75,15 +76,15 @@ export async function handoverView(app, pid, user) {
         <ul class="ho-snags" data-snags></ul><button type="button" class="btn btn-sm btn-ghost" data-snag-add>${tr('+ Snag')}</button></fieldset>
       <div class="field"><label for="ho-notes">${tr('Notes')}</label><textarea id="ho-notes" name="notes" rows="2" maxlength="4000"></textarea></div>
       <div class="field-row">
-        <div class="field"><label for="ho-name">${tr('Client’s name')}</label><input id="ho-name" name="name" maxlength="120" required autocomplete="off"></div>
-        <div class="field"><label for="ho-date">${tr('Date')}</label><input id="ho-date" name="date" type="date" required max="${dayOf(0)}"></div>
+        <div class="field"><label for="ho-name">${tr('Client’s name')}</label><input id="ho-name" name="name" maxlength="120" required autocomplete="off" autocapitalize="words" enterkeyhint="next"></div>
+        <div class="field"><label for="ho-date">${tr('Date')}</label><input id="ho-date" name="date" type="date" required max="${dayOf(0)}"><span class="hint">${tr('The day the client signs, entered by you.')}</span></div>
       </div>
       <div class="field"><span class="label" id="ho-sig-l">${tr('Client’s signature')}</span>
-        <canvas class="ho-sig" width="600" height="200" aria-labelledby="ho-sig-l" data-sig></canvas>
+        <canvas class="ho-sig" id="ho-sig" width="600" height="200" role="img" aria-labelledby="ho-sig-l" data-sig></canvas>
         <button type="button" class="btn btn-sm btn-ghost" data-sig-clear>${tr('Clear the signature')}</button></div>
       <label class="consent"><input type="checkbox" name="share"> <span>${tr('Share the PDF with the client in Documents')}</span></label>
       <p class="hint">${tr('The PDF is saved in Documents either way; nothing is emailed.')}</p>
-      <div class="btn-row"><button class="btn" type="submit">${tr('Save the handover record')}</button><a class="btn btn-ghost" href="#/p/${esc(p.id)}">${tr('Cancel')}</a></div>
+      <div class="btn-row ho-acts"><button class="btn" type="submit">${tr('Save the handover record')}</button><a class="btn btn-ghost" href="#/p/${esc(p.id)}">${tr('Cancel')}</a></div>
     </form>
     <div class="ho-pdf" data-ho-pdf hidden></div>
   </div>`;
@@ -96,16 +97,16 @@ export async function handoverView(app, pid, user) {
   ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
   const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height)]; };
   cv.addEventListener('pointerdown', (e) => { e.preventDefault(); down = true; cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pt(e)); });
-  cv.addEventListener('pointermove', (e) => { if (!down) return; ctx.lineTo(...pt(e)); ctx.stroke(); drawn = true; });
+  cv.addEventListener('pointermove', (e) => { if (!down) return; ctx.lineTo(...pt(e)); ctx.stroke(); if (!drawn) clearInvalid(cv); drawn = true; });
   ['pointerup', 'pointercancel'].forEach((ev) => cv.addEventListener(ev, () => { down = false; }));
   $('[data-sig-clear]', app).addEventListener('click', () => { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = f.name.value.trim(), date = f.date.value;
-    if (!name) { f.name.focus(); toast(tr('Enter the client’s name.'), { tone: 'error' }); return; }
-    if (!date) { f.date.focus(); toast(tr('Enter the date of the handover.'), { tone: 'error' }); return; }
-    if (date > dayOf(0)) { f.date.focus(); toast(tr('The date cannot be in the future.'), { tone: 'error' }); return; }
-    if (!drawn) { toast(tr('Ask the client to sign in the box.'), { tone: 'error' }); return; }
+    if (!name) return invalid(f.name, tr('Enter the client’s name.'));
+    if (!date) return invalid(f.date, tr('Enter the date of the handover.'));
+    if (date > dayOf(0)) return invalid(f.date, tr('The date cannot be in the future.'));
+    if (!drawn) return invalid(cv, tr('Ask the client to sign in the box.'));
     const checks = CHECKS.map((t, i) => ({ t, ok: !!f.querySelector(`[name="chk"][value="${i}"]`).checked }));
     const snagList = $$('li', snags).map((li) => ({ op: $('[name="snag_op"]', li).value, t: $('[name="snag_t"]', li).value.trim() })).filter((x) => x.t);
     const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
