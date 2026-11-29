@@ -1,0 +1,6 @@
+# Sample and test files are bytes, not text: a PDF's cross-reference offsets break if line endings change.
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.wasm binary
+*.pfb binary

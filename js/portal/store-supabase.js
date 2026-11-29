@@ -527,3 +527,11 @@ store.flushQueue = async () => {
 };
 addEventListener('online', () => store.flushQueue());
 if (navigator.onLine !== false && readQ().length) setTimeout(() => store.flushQueue(), 1500);
+
+// viewer (agent C): the bytes of a project document for js/portal/viewer.js, straight from storage (RLS decides who
+// may read it, as for the signed link). Same name and signature as agent A's mail backend may add.
+store.documentBlob = async function documentBlob(documentId) {
+  const d = ok(await sb.from('documents').select('storage_path').eq('id', documentId).single());
+  if (!d?.storage_path) throw new Error('This document has no file.');
+  return ok(await sb.storage.from(BUCKET).download(d.storage_path));
+};

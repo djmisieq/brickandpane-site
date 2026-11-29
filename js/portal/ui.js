@@ -205,12 +205,13 @@ export function documentsPanel(d, viewer, user = null) {
       <li class="doc">
         <div class="doc-main">
           <span class="doc-kind">${esc(tr(DOC_KINDS[doc.kind] || 'Document'))}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
-          <span class="doc-title">${esc(doc.title)}${amount}</span>
+          <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(doc.title)}</button>${amount}</span>
           <span class="doc-meta">${fmtDate(doc.created_at)} · ${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
           ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.on_behalf ? ` ${tr('on the client’s behalf')}` : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
         </div>
         <div class="doc-side">
           ${status}
+          <button type="button" class="btn btn-sm btn-ghost" data-preview="${esc(doc.id)}">${tr('Preview')}</button>
           <button type="button" class="btn btn-sm btn-ghost" data-download="${esc(doc.id)}">${tr('Download')}</button>
         </div>
         ${rights.can ? `
@@ -294,6 +295,12 @@ export function timelinePanel(d, viewer, audience = viewer === 'staff' ? 'staff'
   </ol>`;
 }
 
+// The document's title, with the stored file's extension when the title has none (the viewer picks its renderer by it).
+const docFileName = (doc) => {
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(doc.storage_path || '')?.[0] || '';
+  return !ext || /\.[a-z0-9]{1,5}$/i.test(doc.title || '') ? doc.title : `${doc.title}${ext}`;
+};
+
 // Message composer state per project, kept across live re-renders.
 const composerDrafts = new Map();
 
@@ -303,6 +310,12 @@ export function bindDetail(root, d, refresh) {
   $$('[data-download]', root).forEach((b) => b.addEventListener('click', async () => {
     const doc = d.documents.find((x) => x.id === b.dataset.download);
     try { const url = await store.fileUrl(doc); url ? window.open(url, '_blank', 'noopener') : toast(tr('Demo mode: files are not stored, so there is nothing to download.')); } catch (e) { toast(tr(e.message)); }
+  }));
+  // File viewer (agent C): a click on a document opens it in place, with every document of the list to switch to.
+  $$('[data-preview]', root).forEach((b) => b.addEventListener('click', async () => {
+    const { openViewer } = await import('./viewer.js');
+    const items = d.documents.map((doc) => ({ name: docFileName(doc), size: doc.size_bytes, load: () => store.documentBlob(doc.id) }));
+    openViewer(items, Math.max(0, d.documents.findIndex((x) => x.id === b.dataset.preview)));
   }));
   $$('[data-approve]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();

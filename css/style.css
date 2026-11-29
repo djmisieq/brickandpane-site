@@ -3192,3 +3192,94 @@ body.crm .co-new-row .btn{min-height:var(--ctl-h,38px);height:auto;align-self:en
 /* Kanban column titles stay on one line (long Polish and English names are cut with an ellipsis; the full name is the column's label). */
 body.crm .col-h .col-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 body.crm .col-h{min-width:0}
+
+/* ===== File viewer (agent C) ===== */
+/* js/portal/viewer.js: a full-screen dark dialog over the CRM and the client portal. Its own dark chrome in both
+   themes (documents read best on a dark surround); CRM tokens where they exist, fallbacks for the portal.
+   Contrast: text #ece9e2 on #161615 15.9:1, muted #b8b3aa 8.6:1, focus ring #e08566 6.5:1; the brick fills are fixed
+   (#8b3a26, white on it 7.7:1), because the dark CRM theme lightens --accent. */
+dialog.fv{--fv-bg:#161615;--fv-bar:#1f1e1c;--fv-stage:#2a2926;--fv-line:#3d3c38;--fv-ink:#ece9e2;--fv-muted:#b8b3aa;--fv-hover:rgba(255,255,255,.1);--fv-ring:#e08566;
+  position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;
+  background:var(--fv-bg);color:var(--fv-ink);font-family:var(--font);font-size:.9375rem;overflow:hidden;color-scheme:dark}
+dialog.fv[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)}
+dialog.fv::backdrop{background:rgba(0,0,0,.7)}
+.fv .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fv-bar{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px 8px 16px;padding-top:max(8px,env(safe-area-inset-top));background:var(--fv-bar);border-bottom:1px solid var(--fv-line)}
+.fv-title{display:flex;flex-direction:column;min-width:0;flex:0 1 auto}
+.fv-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fv-meta{font-size:.8125rem;color:var(--fv-muted)}
+.fv-meta:empty{display:none}
+.fv-count{flex:none;font-family:var(--mono);font-size:.8125rem;color:var(--fv-muted);padding:2px 8px;border:1px solid var(--fv-line);border-radius:999px}
+.fv-tools{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}
+.fv-page{font-size:.8125rem;color:var(--fv-muted);white-space:nowrap;margin-right:4px}
+.fv-zoom{display:flex;align-items:center;gap:2px}
+.fv-zoom[hidden],.fv-page[hidden],.fv-count[hidden]{display:none}
+.fv-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:40px;min-height:40px;padding:0 10px;
+  background:transparent;color:var(--fv-ink);border:1px solid var(--fv-line);border-radius:var(--r-s,8px);font:inherit;font-size:.875rem;font-weight:500;cursor:pointer}
+.fv-btn:hover{background:var(--fv-hover)}
+.fv-btn:focus-visible,.fv-chip:focus-visible,.fv-tab:focus-visible,.fv-table-wrap:focus-visible,.fv-text:focus-visible{outline:2px solid var(--fv-ring);outline-offset:2px}
+.fv-stage:focus-visible{outline:2px solid rgba(236,233,226,.3);outline-offset:-2px}
+.fv-btn svg{flex:none}
+.fv-zoom .fv-btn{border-color:transparent;min-width:36px;padding:0 6px}
+.fv-pct{font-family:var(--mono);font-size:.8125rem;min-width:56px!important}
+.fv-x{border-color:transparent}
+.fv-primary{background:#8b3a26;border-color:#8b3a26;color:#fff;padding:0 16px}
+.fv-primary:hover{background:#6f2d1d;border-color:#6f2d1d}
+.fv-stage{position:relative;overflow:auto;background:var(--fv-stage);overscroll-behavior:contain;touch-action:pan-x pan-y;outline:0}
+.fv-host{min-height:100%;padding:24px}
+.fv-center{display:flex;align-items:center;justify-content:center}
+.fv-wait{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%;min-height:200px;color:var(--fv-muted)}
+.fv-spin{width:28px;height:28px;border:3px solid var(--fv-line);border-top-color:var(--fv-ink);border-radius:50%;animation:fv-spin .8s linear infinite}
+@keyframes fv-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.fv-spin{animation-duration:2.4s}}
+/* PDF pages and Word pages: white sheets on the dark stage. */
+.fv-pages{margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.fv-pdf-page{position:relative;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.4);flex:none}
+.fv-pdf-page canvas{display:block;width:100%;height:100%}
+.fv-docx{margin:0 auto}
+.fv-img{display:block;max-width:none;height:auto;margin:auto;background:repeating-conic-gradient(#3a3936 0 25%,#2f2e2b 0 50%) 0 0/16px 16px}
+.fv-text{max-width:900px;margin:0 auto;padding:20px 24px;background:#fff;color:#1c1b1a;font-family:var(--mono);font-size:.8125rem;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:4px;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+/* Spreadsheets: sheet tabs, then a table in its own scroller with a sticky header and row numbers. */
+.fv-sheet{display:flex;flex-direction:column;gap:12px;max-width:100%}
+.fv-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.fv-tab{min-height:36px;padding:0 14px;border:1px solid var(--fv-line);border-radius:999px;background:transparent;color:var(--fv-ink);font:inherit;font-size:.875rem;cursor:pointer}
+.fv-tab[aria-selected=true]{background:var(--fv-ink);color:var(--fv-bg);border-color:var(--fv-ink);font-weight:600}
+.fv-table-wrap{overflow:auto;max-height:calc(100dvh - 220px);background:#fff;color:#1c1b1a;border-radius:6px;align-self:flex-start;max-width:100%}
+.fv-table{border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums}
+.fv-table th,.fv-table td{border:1px solid #dcd8d0;padding:4px 8px;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.fv-table thead th{position:sticky;top:0;background:#ece8df;color:#4e4a44;font-weight:600;z-index:1}
+.fv-table .fv-rn{background:#ece8df;color:#4e4a44;font-weight:500;text-align:right;position:sticky;left:0}
+.fv-table thead .fv-rn{z-index:2}
+.fv-sheet-note{margin:8px auto 0;max-width:900px;color:var(--fv-muted);font-size:.8125rem}
+.fv-table-wrap .fv-sheet-note{color:#55514a;padding:8px 12px;margin:0}
+/* Not previewable, failed. */
+.fv-card{max-width:440px;text-align:center;background:var(--fv-bar);border:1px solid var(--fv-line);border-radius:var(--r-m,12px);padding:28px 24px;display:grid;gap:10px;justify-items:center}
+.fv-card-ic{display:inline-flex;flex-direction:column;align-items:center;gap:4px;color:var(--fv-muted);font-family:var(--mono);font-size:.75rem}
+.fv-card-ic svg{width:40px;height:40px}
+.fv-card-h{margin:0;font-weight:600;overflow-wrap:anywhere}
+.fv-card-msg{margin:0;color:var(--fv-muted)}
+.fv-card-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}
+/* Bottom strip: previous, one chip per file, next. */
+.fv-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--fv-bar);border-top:1px solid var(--fv-line)}
+.fv-strip{display:flex;gap:6px;overflow-x:auto;flex:1 1 auto;min-width:0;scrollbar-width:thin;padding:2px}
+.fv-strip>div{flex:none}
+.fv-chip{display:inline-flex;align-items:center;gap:8px;max-width:240px;min-height:40px;padding:0 12px 0 6px;border:1px solid var(--fv-line);border-radius:999px;background:transparent;color:var(--fv-ink);font:inherit;font-size:.8125rem;cursor:pointer}
+.fv-chip:hover{background:var(--fv-hover)}
+.fv-chip-k{flex:none;font-family:var(--mono);font-size:.6875rem;font-weight:500;letter-spacing:.04em;padding:3px 6px;border-radius:999px;background:#3d3c38;color:var(--fv-ink)}
+.fv-chip-n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fv-chip.is-on{background:var(--fv-ink);color:var(--fv-bg);border-color:var(--fv-ink);font-weight:600}
+.fv-chip.is-on .fv-chip-k{background:#8b3a26;color:#fff}
+.fv-nav{flex:none}
+@media (hover:none),(pointer:coarse){.fv-btn,.fv-chip{min-height:44px;min-width:44px}}
+@media (max-width:640px){
+  .fv-bar{gap:8px;padding-left:12px}
+  .fv-dl-t,.fv-zoom{display:none!important}
+  .fv-dl{border-color:transparent}
+  .fv-host{padding:8px}
+  .fv-chip{max-width:180px}
+  .fv-page{display:none}
+}
+/* Lists that open the viewer: the file name is the way in. */
+.doc-open{background:none;border:0;padding:0;font:inherit;font-weight:500;color:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px;min-height:24px}
+.doc-open:hover{color:var(--accent);text-decoration-color:currentColor}
+/* ===== END File viewer (agent C) ===== */

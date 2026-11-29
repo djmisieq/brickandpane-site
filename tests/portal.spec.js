@@ -1849,7 +1849,7 @@ test('project card: round icon actions with names, a More menu that opens the ri
   await expect(page.locator('[data-quick="note"]')).toHaveText('Note');
   await expect(page.locator('[data-quick="note"] svg')).toHaveCount(1);
   // Counts sit in a pill next to the tab name.
-  await expect(page.locator('[data-tab="documents"] .tab-n')).toHaveText('2');
+  await expect(page.locator('[data-tab="documents"] .tab-n')).toHaveText('3'); // the demo's Hartley Road also has a Word file since the file viewer (29.11.2026)
   // Nothing on the card pushes the page sideways (phone: the tabs and chips scroll inside their own strip).
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   // More: the menu opens, Commercial opens its fold and puts the cursor in it; Escape closes the menu.

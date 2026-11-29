@@ -1515,3 +1515,36 @@ export const tr = (s, vars) => {
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   return out;
 };
+
+// File viewer (agent C, 29.11.2026): js/portal/viewer.js. Named PL_VIEW, because PL_C already holds an earlier agent C.
+const PL_VIEW = {
+  'File viewer': 'Podgląd plików',
+  'Zoom': 'Powiększenie',
+  'Zoom in': 'Powiększ',
+  'Zoom out': 'Pomniejsz',
+  'Fit to width': 'Dopasuj do szerokości',
+  'Previous file': 'Poprzedni plik',
+  'Next file': 'Następny plik',
+  'Page {n} / {total}': 'Strona {n} / {total}',
+  '{name}, file {n} of {total}': '{name}, plik {n} z {total}',
+  'The viewer could not load. Check the connection and try again.': 'Nie udało się wczytać podglądu. Sprawdź połączenie i spróbuj ponownie.',
+  'The file could not be fetched ({status}).': 'Nie udało się pobrać pliku ({status}).',
+  'This file could not be opened.': 'Nie udało się otworzyć tego pliku.',
+  'Download instead': 'Pobierz zamiast tego',
+  'Old Word files (.doc) can’t be previewed here. Download the file to open it.': 'Starych plików Worda (.doc) nie da się tu podejrzeć. Pobierz plik, żeby go otworzyć.',
+  'Drawings in DWG or DXF can’t be previewed here. Download the file to open it in your CAD program.': 'Rysunków DWG i DXF nie da się tu podejrzeć. Pobierz plik i otwórz go w programie CAD.',
+  'This type of file can’t be previewed here. Download it to open it on your device.': 'Tego rodzaju pliku nie da się tu podejrzeć. Pobierz go i otwórz na swoim urządzeniu.',
+  'This PDF is protected with a password. Download it and open it on your device.': 'Ten PDF jest chroniony hasłem. Pobierz go i otwórz na swoim urządzeniu.',
+  'This PDF could not be read. It may be damaged; download it to check.': 'Nie udało się odczytać tego PDF-a. Może być uszkodzony; pobierz go, żeby sprawdzić.',
+  'This Word file could not be read. It may be damaged or not a .docx; download it to check.': 'Nie udało się odczytać tego pliku Worda. Może być uszkodzony albo to nie .docx; pobierz go, żeby sprawdzić.',
+  'This browser can’t show HEIC photos. Download the file to open it.': 'Ta przeglądarka nie pokazuje zdjęć HEIC. Pobierz plik, żeby go otworzyć.',
+  'This image could not be shown.': 'Nie udało się pokazać tego obrazu.',
+  'This spreadsheet could not be read. Download it to open it in Excel.': 'Nie udało się odczytać tego arkusza. Pobierz go i otwórz w Excelu.',
+  'Sheets': 'Arkusze',
+  'Sheet': 'Arkusz',
+  'This sheet is empty.': 'Ten arkusz jest pusty.',
+  'Showing the first {rows} rows and {cols} columns. Download the file for the rest.': 'Widać pierwsze {rows} wierszy i {cols} kolumn. Resztę zobaczysz po pobraniu pliku.',
+  'Showing the first part of the file. Download it for the rest.': 'Widać początek pliku. Resztę zobaczysz po pobraniu.',
+  'Open a preview of {name}': 'Otwórz podgląd: {name}',
+};
+Object.assign(PL, PL_VIEW);
