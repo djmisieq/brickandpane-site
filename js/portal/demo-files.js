@@ -53,5 +53,8 @@ export function demoFile({ name = 'attachment', type = '' } = {}) {
   const title = name.replace(/\.[^.]+$/, '');
   if (type === 'application/pdf' || /\.pdf$/i.test(name)) return demoPdf(title, ['Opening D01: 3600 x 2200 mm', 'Threshold: flush, with a drainage channel']);
   if (/wordprocessingml|msword/.test(type) || /\.docx?$/i.test(name)) return demoDocx(title, ['Frames: aluminium, RAL 7016', 'Glazing: double, warm edge spacer']);
+  if (/^image\//.test(type) || /\.(jpe?g|png|gif|webp)$/i.test(name)) {
+    return new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#e9e5dd"/><text x="400" y="260" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#55514a">Demo image: ${name.replace(/[<>&]/g, '')}</text></svg>`], { type: 'image/svg+xml' });
+  }
   return new Blob([`${name}\n\nBrick & Pane CRM demo: this file was made in your browser.\n`], { type: type.startsWith('text/') ? type : 'text/plain' });
 }

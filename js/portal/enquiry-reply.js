@@ -39,7 +39,7 @@ export function replyBox(r) {
     <div class="field"><label for="rr-subj-${esc(r.id)}">${tr('Subject')}</label><input id="rr-subj-${esc(r.id)}" name="subject" maxlength="300" value="${esc(d.subject)}"></div>
     <div class="field"><label for="rr-text-${esc(r.id)}">${tr('Message')}</label><textarea id="rr-text-${esc(r.id)}" name="text" rows="10">
 ${esc(d.text)}</textarea></div>
-    <label class="consent"><input type="checkbox" name="copy_me" checked> <span>${tr('Put a copy in the mailbox it is sent from')}</span></label>
+    <label class="consent"><input type="checkbox" name="copy_me"> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     <label class="consent mail-confirm"><input type="checkbox" name="confirm"> <span><strong>${tr('I checked the recipients and the text')}</strong></span></label>
     <div class="btn-row"><button class="btn btn-sm" type="submit">${tr('Send from contact@')}</button><button class="btn btn-sm btn-ghost" type="button" data-req-reply-cancel>${tr('Cancel')}</button></div>
   </form></div>`;

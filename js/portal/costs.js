@@ -229,7 +229,12 @@ export function bindCosts(root, pid) {
     e.preventDefault();
     try { await store.updateCostOrder(f.closest('[data-cost]').dataset.cost, { confirmed_on: f.confirmed_on.value || null, eta: f.eta.value || null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
-  $$('[data-cost-pdf]', box).forEach((b) => b.addEventListener('click', async () => {
-    try { const url = await store.costPdfUrl(b.dataset.costPdf); if (url) open(url, '_blank', 'noopener'); } catch (err) { toast(tr(err.message)); }
+  // File viewer (agent C): a supplier's PDF opens in place, with the other suppliers' PDFs of this project to switch to.
+  const pdfs = $$('[data-cost-pdf]', box);
+  pdfs.forEach((b, k) => b.addEventListener('click', async () => {
+    try {
+      const { openViewer, blobFromUrl } = await import('./viewer.js');
+      openViewer(pdfs.map((x) => ({ name: /\.pdf$/i.test(x.textContent.trim()) ? x.textContent.trim() : `${x.textContent.trim()}.pdf`, type: 'application/pdf', load: blobFromUrl(() => store.costPdfUrl(x.dataset.costPdf)) })), k);
+    } catch (err) { toast(tr(err.message)); }
   }));
 }
