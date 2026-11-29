@@ -136,6 +136,10 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0; // a new email may come written (an order to a supplier)
   if (m && (mode === 'reply' || mode === 'replyAll')) {
     toL = m.direction === 'in' ? [m.from_addr] : [...(m.to_addrs || [])];
+    // Never to ourselves (BP-K-63): the company's own mailboxes leave the list while someone else is on it.
+    const others = toL.filter((a) => !has(a) && String(a).toLowerCase() !== String(from).toLowerCase());
+    if (others.length) toL = others;
+    else if (mode === 'replyAll') { const rest = [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((a) => !has(a)); if (rest.length) toL = [rest[0]]; }
     if (mode === 'replyAll') {
       const mine = (a) => has(a) || a.toLowerCase() === from.toLowerCase();
       const rest = uniq([...(m.direction === 'in' ? m.to_addrs || [] : []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => t.toLowerCase() === a.toLowerCase()));

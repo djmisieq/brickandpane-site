@@ -40,6 +40,10 @@ export const stageText = (id, audience = 'trade') => { const s = stage(id); retu
 // an older text, or one from before 0060 (next_step_stage null), gives way to the stage's own text. Demo rows
 // without the field keep their text.
 // A title the system wrote ("Quotation BP-2026-118") in the reader's language; a title a person typed stays (BP-K-03).
+// A notification the database wrote in English, read in the reader's language (BP-K-19): its fixed opening is translated,
+// the name after it stays as it is.
+const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'Approved: ', 'Changes requested: ', 'New message: ', 'New document: ', 'Approval needed: ', 'Task for you: ', 'You now look after: ', 'An email for you to answer: ', 'New email: ', 'You were mentioned: ', 'Payment received: '];
+export const noteTitle = (t) => { const s = String(t || ''); const h = NOTE_HEADS.find((x) => s.startsWith(x)); return h ? `${tr(h.trim())} ${s.slice(h.length)}` : tr(s); };
 export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Quotation'));
 export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
 export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));
@@ -49,7 +53,7 @@ export const ACCOUNT_TYPES = { architect: 'Architect / designer', developer: 'De
 export const MILESTONES = [
   { label: 'Quote', until: 'quote_issued' },
   { label: 'Order', until: 'drawings' },
-  { label: 'Made', until: 'production' },
+  { label: 'Being made', until: 'production' }, // the same words as the stage (BP-K-35)
   { label: 'Delivered', until: 'delivery' },
   { label: 'Installed', until: 'completed' },
 ];
@@ -138,7 +142,7 @@ export const stageBadge = (id, audience = 'trade') => {
 export const tracker = (id) => {
   const i = stageIndex(id);
   const cur = i < 0 ? -1 : MILESTONES.findIndex((m) => stageIndex(m.until) >= i);
-  const done = id === 'completed';
+  const done = id === 'completed' || id === 'closed'; // a closed project shows its road as walked (BP-K-35)
   return `<ol class="tracker" aria-label="${tr('Order progress')}">${MILESTONES.map((m, j) => `<li class="${done || j < cur ? 'is-done' : j === cur ? 'is-current' : ''}" ${j === cur && !done ? 'aria-current="step"' : ''}><span class="tracker-dot" aria-hidden="true"></span><span>${tr(m.label)}</span></li>`).join('')}</ol>`;
 };
 export const courtLabel = (id, viewer = 'client') => {

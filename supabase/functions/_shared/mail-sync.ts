@@ -38,7 +38,12 @@ export const directionOf = (from: string, account: string, folder = 'INBOX', rec
 export const outsiders = (addrs: string[]) => [...new Set(addrs.map((a) => a.toLowerCase()).filter((a) => a.includes('@') && !a.endsWith(OUR_DOMAIN)))];
 
 export type Known = { addrs: Set<string>; domains: string[] };
-export const isKnown = (k: Known, addrs: string[]) => outsiders(addrs).some((a) => k.addrs.has(a) || k.domains.some((d) => a.endsWith(d)));
+// Known: someone outside the team the CRM knows, or mail inside the team only (BP-K-01: kate@ → chris@ never came in).
+export const isKnown = (k: Known, addrs: string[]) => {
+  const out = outsiders(addrs);
+  if (!out.length) return addrs.some((a) => a.includes('@')); // every address is @brickandpane.co.uk: the team's own mail
+  return out.some((a) => k.addrs.has(a) || k.domains.some((d) => a.endsWith(d)));
+};
 
 // Plain text of an HTML-only mail; the CRM shows text only (never the sender's markup).
 export const htmlToText = (html: string) => html
@@ -153,6 +158,8 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
             if (body?.data) {
               const { parsed, row } = await toRow(body.data, a, folder, uidvalidity, uid, big);
               const dup = row.message_id ? (await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle()).data : null;
+              // Already in the CRM from another mailbox: this mailbox and folder hold it too (0066).
+              if (dup) await supabase.from('mail_message_boxes').upsert({ message_id: dup.id, account_id: a.id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
               if (!dup) {
                 // Where the attachments are, not their bytes: they stay in Zimbra (mail-attachment fetches one on demand).
                 const bs = await imap.bodystructure(uid).catch(() => null);

@@ -2,7 +2,8 @@
 import { test, expect } from './fixtures.js';
 
 // The CRM menu is a side bar; on a phone the less used places sit behind "More" in the bottom bar.
-const crmNav = async (page, href) => { const a = page.locator(`.side-nav a[href="${href}"]`); if (!(await a.isVisible())) await page.locator('.side-nav [data-more]').click(); return a; };
+// The menu is drawn after sign-in: wait for it, then open "More" only where the link is folded away (a phone).
+const crmNav = async (page, href) => { await page.locator('.side-nav .side-list a').first().waitFor(); const a = page.locator(`.side-nav a[href="${href}"]`); if (!(await a.isVisible())) await page.locator('.side-nav [data-more]').click(); return a; };
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/login.html');
@@ -26,7 +27,7 @@ test('architect and staff see each other’s changes live', async ({ page, conte
 
   // Architect accepts the quotation on the client's behalf (no client on the team yet), after confirming.
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve]')).toContainText('£23,900 + VAT');
+  await expect(page.locator('[data-approve]')).toContainText('£23,900 net · £28,680 inc. VAT');
   await page.locator('[data-approve] button[value="approved"]').click();
   await expect(page.locator('.toast')).toContainText('tick the confirmation');
   await page.locator('[data-approve] input[name="confirm"]').check();
@@ -548,7 +549,7 @@ test('homeowner tracks an order like an online shop', async ({ page }) => {
   await expect(page.locator('.eyebrow').first()).toHaveText('Your orders');
   const card = page.locator('.pcard', { hasText: 'Kitchen extension doors' });
   await expect(card.locator('.badge')).toHaveText('Being made');
-  await expect(card.locator('.tracker li.is-current')).toHaveText('Made');
+  await expect(card.locator('.tracker li.is-current')).toHaveText('Being made');
   await card.click();
   await expect(page.locator('.now-card')).toContainText('being made to your approved drawings');
 });

@@ -1777,3 +1777,5 @@ body.crm .pay-mini li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;p
 body.crm .pay-mini .note{grid-column:1/-1;font-size:.8125rem}
 body.crm .fold>.hint{margin:0 16px 8px}
 body.crm .stat-note{display:block;margin-top:2px;font-size:.75rem;color:var(--ink-2)}
+body.crm .pay-warn{margin:0 16px 10px;padding:10px 12px;border-radius:var(--r-s);background:var(--c-danger-bg,#fde8e4);color:var(--c-danger-fg,#8a1f14);border:1px solid var(--c-danger-line,#e5a59a);font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+body.crm .pay-mini input[type=date]{min-height:32px;padding:0 6px;font-size:.8125rem}

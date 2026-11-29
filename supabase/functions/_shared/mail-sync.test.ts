@@ -80,7 +80,7 @@ function fakeDb(known: string[]) {
       { id: 'a1', address: 'contact@brickandpane.co.uk', mode: 'all', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '1' },
       { id: 'a2', address: 'kate@brickandpane.co.uk', mode: 'known', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '2' },
     ],
-    mail_folder_state: [], mail_messages: [], mail_header_scan: [],
+    mail_folder_state: [], mail_messages: [], mail_header_scan: [], mail_message_boxes: [],
   };
   const uploads: string[] = [];
   const q = (name: string) => {
@@ -135,6 +135,7 @@ Deno.test('helpers: secret names, addresses, direction, known, text from HTML, f
   assert(isKnown(k, ['kate@brickandpane.co.uk', 'client@gmail.com']));
   assert(isKnown(k, ['jan@okna.pl']));
   assert(!isKnown(k, ['mum@gmail.com', 'kate@brickandpane.co.uk']));
+  assert(isKnown(k, ['chris@brickandpane.co.uk', 'kate@brickandpane.co.uk'])); // the team's own mail (BP-K-01)
   eq(htmlToText('<p>Hi&nbsp;Kate</p><script>x()</script><div>Line&amp;2</div>'), 'Hi Kate\nLine&2');
   eq(safeName('../../etc\u202e/passwd.pdf'), 'etc-passwd.pdf');
   eq(imapDate(new Date('2026-11-03T00:00:00Z')), '3-Nov-2026');
@@ -185,6 +186,8 @@ Deno.test('sync: contact@ whole, kate@ only known people, read only, each mail o
     const kate = logs[1].join('\n');
     assert(!/UID FETCH 5 \(UID BODY\.PEEK\[\]\)/.test(kate), 'the private mail body is never fetched');
     eq(db.t.mail_messages.find((m) => m.subject === 'Drawings')!.direction, 'out');
+    // 0066: m2 is kept once, and kate@'s Sent copy of it is recorded as that mailbox's.
+    eq(db.t.mail_message_boxes.map((b) => `${b.account_id}/${b.folder}/${b.uid}`), ['a2/Sent/9']);
     // Next run: nothing new.
     const again = await syncMail(db, connect) as Record<string, number>;
     eq(again.saved, 0);

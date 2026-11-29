@@ -316,14 +316,16 @@ export const store = {
   async listMail({ pid = null, unassigned = false } = {}) {
     const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: 500 }).then(ok)) || [];
     // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
-    const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map();
+    const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
     const { data: { user } } = await authUser();
     for (let i = 0; i < ids.length; i += 100) {
       const part = ids.slice(i, i + 100);
-      const [x, r] = await Promise.all([
+      const [x, r, b] = await Promise.all([
         sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox').in('id', part).then(({ data }) => data || []),
         sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
+        sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
       ]);
+      b.forEach((m) => boxes.set(m.message_id, [...(boxes.get(m.message_id) || []), { account: String(m.account?.address || '').toLowerCase(), folder: m.folder }]));
       x.forEach((m) => extra.set(m.id, m));
       r.forEach((m) => reads.set(m.message_id, [...(reads.get(m.message_id) || []), m]));
     }
@@ -341,7 +343,7 @@ export const store = {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
         seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
-        readers: rd.map((x) => x.user_id),
+        readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
     });
@@ -531,6 +533,7 @@ export const store = {
         approval: staff && meta.approval ? 'pending' : 'none',
         amount: staff && meta.amount ? Number(meta.amount) : null,
         ...(staff && meta.quote_id ? { quote_id: meta.quote_id } : {}),
+        ...(staff && meta.vat_rate != null ? { vat_rate: Number(meta.vat_rate) } : {}), // 0065: the VAT of the quotation sent
       }));
     }
     emit();
@@ -550,6 +553,9 @@ export const store = {
   },
   async decideChange(changeId, decision, comment = '') { ok(await sb.rpc('decide_change', { c: changeId, decision, note: comment })); },
   async addPayment(pid, { label, amount, due_date }) { ok(await sb.from('payments').insert({ project_id: pid, label, amount: Number(amount), due_date })); },
+  // An unpaid instalment can change or go (BP-K-24/43/56); a paid one only through "Undo payment" (0055 guard).
+  async updatePayment(id, patch) { const row = {}; ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) row[k] = k === 'amount' ? Number(patch[k]) : patch[k]; }); ok(await sb.from('payments').update(row).eq('id', id)); emit(); },
+  async deletePayment(id) { ok(await sb.from('payments').delete().eq('id', id)); emit(); },
   // Money in (0055): the date a person enters, by whom; undoing it needs a reason. Both are in the project's history.
   async markPaid(paymentId, { paid_on, note = '' } = {}) { ok(await sb.rpc('mark_paid', { pay: paymentId, paid_on, note })); emit(); },
   async voidPayment(paymentId, reason) { ok(await sb.rpc('void_payment', { pay: paymentId, reason })); emit(); },
@@ -600,7 +606,8 @@ const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q))
 const noNetwork = (err) => err instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message || err));
 // Can the CRM reach its server right now? Any answer (even an error status) means the network works.
 store.ping = async () => {
-  try { await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store' }); return true; } catch { return false; }
+  // Through the same API the CRM uses (the auth health URL is refused by the browser across origins, BP-K-20).
+  try { const { error } = await sb.from('profiles').select('id', { head: true }).limit(1); return !(error && /fetch|network|load failed/i.test(String(error.message || error))); } catch { return false; }
 };
 const real = {};
 QUEUED.forEach((name) => {

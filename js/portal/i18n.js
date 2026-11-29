@@ -1795,3 +1795,40 @@ const PL_PO = {
   "Kind regards,": "Pozdrawiamy,",
 };
 Object.assign(PL, PL_PO);
+
+// Final comprehensive test 29.11.2026: quotations, instalments, closing, notifications.
+const PL_FINAL = {
+  "New project:": "Nowy projekt:",
+  "Client uploaded:": "Klient dodał plik:",
+  "Client message:": "Wiadomość od klienta:",
+  "Approved:": "Zaakceptowane:",
+  "Changes requested:": "Prośba o zmiany:",
+  "New message:": "Nowa wiadomość:",
+  "New document:": "Nowy dokument:",
+  "Approval needed:": "Potrzebna akceptacja:",
+  "Task for you:": "Zadanie dla Ciebie:",
+  "You now look after:": "Teraz prowadzisz:",
+  "An email for you to answer:": "Mail do Twojej odpowiedzi:",
+  "New email:": "Nowy mail:",
+  "You were mentioned:": "Wspomniano o Tobie:",
+  "Payment received:": "Wpłata:",
+  "(no VAT)": "(bez VAT)",
+  "Replaced by a newer revision": "Zastąpiona nowszą rewizją",
+  "Not needed: the project is closed": "Niepotrzebne: projekt zamknięty",
+  "The instalments add up to {sum}, the quotation in force is {quote}.": "Raty dają razem {sum}, a obowiązująca wycena to {quote}.",
+  "Match the unpaid instalments to it": "Dopasuj niezapłacone raty",
+  "The paid instalments are already over the quotation: change it by hand.": "Zapłacone raty przekraczają już wycenę: popraw je ręcznie.",
+  "The instalments now add up to the quotation.": "Raty dają teraz razem kwotę wyceny.",
+  "Delete for good?": "Na pewno usunąć?",
+  "Instalment deleted.": "Rata usunięta.",
+  "changes not sent: {amount}": "zmiany niewysłane: {amount}",
+  "Before you close it:": "Zanim zamkniesz:",
+  "{n} open tasks (the stage tasks are marked done when you close)": "otwarte zadania: {n} (zadania etapowe oznaczą się jako zrobione przy zamknięciu)",
+  "{n} instalments not paid": "niezapłacone raty: {n}",
+  "a quotation still waiting for the client (it stops asking once the project is closed)": "wycena wciąż czeka na klienta (przestanie prosić po zamknięciu)",
+  "Press the button again to close anyway.": "Naciśnij przycisk jeszcze raz, aby mimo to zamknąć.",
+  "Stage updated. The client sees it in the portal and gets an email.": "Etap zmieniony. Klient widzi to w portalu i dostaje maila.",
+  "Stage updated. Nobody was told: the project has no client in the portal yet.": "Etap zmieniony. Nikt nie został powiadomiony: projekt nie ma jeszcze klienta w portalu.",
+  "none: the project is closed": "brak: projekt zamknięty",
+};
+Object.assign(PL, PL_FINAL);

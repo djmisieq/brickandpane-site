@@ -360,8 +360,10 @@ export async function sentQuotes() {
 export async function projectQuotes(pid) {
   await flush(); await load();
   return quotes.filter((q) => projectOf(q) === pid).sort((a, b) => b.updatedAt - a.updatedAt).map((q) => {
-    const tot = totals(q);
-    return { id: q.id, reference: q.reference, revision: q.revision, total: q.vatRate > 0 ? tot.gross : tot.net, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
+    // The amount the client was sent, not the one being edited (BP-K-44); changes not sent yet said apart.
+    const tot = totals(q), last = sendsOf(q)[0], working = q.vatRate > 0 ? tot.gross : tot.net;
+    const sent = last ? Number(last.total) : null, rate = last ? Number(last.vat_rate) : q.vatRate;
+    return { id: q.id, reference: q.reference, revision: last?.revision || q.revision, total: sent ?? working, vatRate: rate, unsent: sent != null && Math.abs(sent - working) > 0.5 ? working : null, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
   });
 }
 // "New quote" on a project card: client, site and openings come along, so nobody types them twice.
@@ -1065,7 +1067,7 @@ function listPage(nav) {
     <p class="note q-gap">${store.mode === 'demo' ? t('Demo mode: quotes stay in this browser.', 'Tryb demo: oferty zostają w tej przeglądarce.') : t('Saved for the whole team. Nothing is sent on its own: print the quote or save it as PDF.', 'Zapisuje się dla całego zespołu. Nic nie wysyła się samo: wydrukuj ofertę albo zapisz ją jako PDF.')}</p>
     <h2 class="q-sub">${t('Saved', 'Zapisane')}</h2>
     ${sorted.length ? `<ul class="q-list">${sorted.map((q) => { const tot = totals(q); return `<li class="q-item" data-qid="${esc(q.id)}">
-      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${esc(money(q.vatRate > 0 ? tot.gross : tot.net, q.docLang))}</span></span>
+      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = q.vatRate > 0 ? tot.gross : tot.net; const shown = last ? Number(last.total) : working, rate = last ? Number(last.vat_rate) : q.vatRate; return `${esc(money(shown, q.docLang))} <span class="q-vat">${esc(rate > 0 ? t('inc. VAT', 'z VAT') : t('no VAT', 'bez VAT'))}</span>${last && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
       <span class="q-item-meta">${esc(q.reference)} · ${esc(longDate(q.date, LANG))} · ${esc(scopeShort(q))} · ${q.docLang === 'pl' ? 'PL' : 'EN'}</span>
       <span class="q-item-meta q-item-hub">${statusTag(q)}${metaOf(q).hubspot_deal_id ? ` ${esc(metaOf(q).hubspot_deal_name || `#${metaOf(q).hubspot_deal_id}`)}` : ''}${needsChoice(q) ? ` · <span class="q-warn">${t('HubSpot: accepted — which quote?', 'HubSpot: przyjęta — która oferta?')}</span>` : ''}</span></a>
       <div class="btn-row q-gap"><button type="button" class="btn btn-sm btn-ghost" data-act="dup">${t('Duplicate', 'Duplikuj')}</button>${sendsOf(q).length ? `<span class="hint">${t('Sent quotes are kept.', 'Wysłanych ofert się nie usuwa.')}</span>` : pendingDelete === q.id
@@ -1361,13 +1363,19 @@ async function sendGo(q, redraw) {
 // The rest of "Send" on a project (audit K4): what the team used to do by hand after printing the quote.
 async function toProject(q, pid, file, tot) {
   const rev = q.revision.trim() || '00';
-  await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Oferta' : 'Quotation'} ${q.reference}`, amount: tot.net, approval: true, visible: true, quote_id: q.id });
+  await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Oferta' : 'Quotation'} ${q.reference}`, amount: tot.net, vat_rate: q.vatRate, approval: true, visible: true, quote_id: q.id });
   await store.updateInternal(pid, { value_gbp: tot.net });
   const d = await store.getProject(pid);
-  // Payments only into an empty schedule: a revision must not double them.
+  // Payments only into an empty schedule: a revision must not double them. A revision re-prices the schedule while
+  // nothing is paid and it has the quotation's stages (BP-K-43: rev 01 at £7,500 left instalments of £5,100).
+  const base = q.paymentOnGross ? tot.gross : tot.net; // as the PDF reckons them
   if (!(d.payments || []).length && payOk(q)) {
-    const amounts = payAmounts(q.payments, q.paymentOnGross ? tot.gross : tot.net, true);
+    const amounts = payAmounts(q.payments, base, true);
     for (const [i, s] of q.payments.entries()) await store.addPayment(pid, { label: stageName(s, q.docLang), amount: amounts[i], due_date: null });
+  } else if (payOk(q) && store.updatePayment && !(d.payments || []).some((x) => x.paid_at)) {
+    const amounts = payAmounts(q.payments, base, true), names = q.payments.map((s) => stageName(s, q.docLang));
+    const mine = (d.payments || []).filter((x) => names.includes(x.label));
+    if (mine.length === names.length) for (const [i, n] of names.entries()) { const x = mine.find((y) => y.label === n); if (x && Number(x.amount) !== amounts[i]) await store.updatePayment(x.id, { amount: amounts[i] }); }
   }
   // A HubSpot-linked project takes its stage from the deal (migration 0019).
   const at = STAGES.findIndex((s) => s.id === d.project.stage);

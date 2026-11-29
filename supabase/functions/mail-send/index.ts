@@ -60,8 +60,9 @@ Deno.serve(async (req) => {
   if ((count ?? 0) >= PER_HOUR) return reply(429, { error: `More than ${PER_HOUR} mails in an hour: wait a little.` });
 
   let inReplyTo: string | null = null, refsHeader = '';
-  if (replyTo) {
-    const { data: m } = await supabase.from('mail_messages').select('message_id, refs').eq('id', replyTo).maybeSingle();
+  // A forward hangs under the email it passes on, like a reply (BP-K-62: it made a thread of its own).
+  if (replyTo || forwardOf) {
+    const { data: m } = await supabase.from('mail_messages').select('message_id, refs').eq('id', replyTo || forwardOf).maybeSingle();
     inReplyTo = m?.message_id ?? null; refsHeader = m?.refs ?? '';
   }
 

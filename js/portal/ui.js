@@ -1,8 +1,8 @@
 // Shared UI for the client portal and the staff CRM.
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
-  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat,
+  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
@@ -42,7 +42,7 @@ export async function renderAppBar(el, user, area) {
               <div class="notif-head"><strong>${tr('Notifications')}</strong>${unread ? `<button type="button" class="linkish" data-read-all>${tr('Mark all read')}</button>` : ''}</div>
               <ul class="notif-list">${notes.length ? notes.map((n) => `
                 <li class="${n.read_at ? '' : 'is-unread'}"><a href="${area === 'admin' ? 'admin.html' : 'portal.html'}#/${n.project_id ? `p/${esc(n.project_id)}` : area === 'admin' ? 'my' : ''}" data-note="${esc(n.id)}">
-                  <span class="notif-title">${esc(n.title)}</span>${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${ic('bell')}<span>${tr('Nothing yet.')}</span></li>`}
+                  <span class="notif-title">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${ic('bell')}<span>${tr('Nothing yet.')}</span></li>`}
               </ul>
             </div>
           </div>
@@ -136,7 +136,13 @@ export function tabs(active, c) {
   return `<div class="tabs" role="tablist">${t.map(([id, label, dot]) => `<button type="button" role="tab" id="tab-${id}" aria-selected="${id === active}" aria-controls="panel-${id}" data-tab="${id}">${label}${dot ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>`;
 }
 
-const money = (n, audience) => (audience === 'home' ? `${fmtGBP(incVat(n))} ${tr('inc. VAT')}` : `${fmtGBP(n)} + VAT`);
+// The amount of a document, said one way everywhere (BP-K-41/42): a quotation without VAT is the amount to pay; with
+// VAT the team sees net and gross, a homeowner the gross. Older documents without a rate keep the old reading (20%).
+const money = (n, audience, rate = null) => {
+  if (rate === 0 || rate === '0') return `${fmtGBP(n)} ${tr('(no VAT)')}`;
+  const r = rate == null ? VAT : Number(rate) / 100, gross = Math.round(n * (1 + r));
+  return audience === 'home' ? `${fmtGBP(gross)} ${tr('inc. VAT')}` : `${fmtGBP(n)} ${tr('net')} · ${fmtGBP(gross)} ${tr('inc. VAT')}`;
+};
 
 export function overviewPanel(d, viewer = 'client', audience = 'trade', user = null) {
   const p = d.project;
@@ -158,7 +164,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
             ${payments.map((x) => `<tr><th scope="row">${esc(tr(x.label))}</th><td>${fmtGBP(x.amount)}</td><td>${x.due_date ? fmtDay(x.due_date) : '—'}</td><td>${x.paid_at ? `<span class="badge badge-ok">${tr('Paid {date}', { date: fmtDate(x.paid_at) })}</span>` : x.due_date && x.due_date < new Date().toISOString().slice(0, 10) ? `<span class="badge tone-${viewer === 'staff' ? 'danger' : 'warn'}">${tr('Overdue')}</span>` : `<span class="badge">${tr('Not yet due')}</span>`}${viewer === 'staff' ? ` <button type="button" class="btn btn-sm btn-ghost pay-act" data-paid="${esc(x.id)}" aria-label="${esc(`${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}: ${tr(x.label)}`)}">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button>` : ''}</td></tr>`).join('')}
           </tbody></table>
-          <p class="note" style="margin-top:.6rem">${tr('Paid {paid} of {total}', { paid: fmtGBP(paid), total: fmtGBP(total) })}${audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''}.</p>` : ''}
+          <p class="note" style="margin-top:.6rem">${tr('Paid {paid} of {total}', { paid: fmtGBP(paid), total: fmtGBP(total) })}${(() => { const q = (d.documents || []).filter((x) => x.kind === 'quote' && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; return q && Number(q.vat_rate) === 0 && q.vat_rate != null ? ` ${tr('(no VAT)')}` : audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''; })()}.</p>` : ''}
       </div>
       <div class="start-9" style="grid-column:9 / span 4">
         <h3 class="panel-h">${tr('Project')}</h3>
@@ -196,12 +202,16 @@ export function documentsPanel(d, viewer, user = null) {
     const L = decisionLabels(doc.kind);
     const approvals = d.approvals.filter((a) => a.document_id === doc.id);
     const last = approvals[approvals.length - 1];
-    const rights = viewer === 'client' && doc.approval === 'pending' ? decisionRights(doc, user, members) : { can: false };
+    // A replaced revision or a closed project asks for nothing (BP-K-40/32); the server refuses it too (0065).
+    const closed = ['closed', 'completed'].includes(d.project?.stage), replaced = !!doc.superseded_at;
+    const rights = viewer === 'client' && doc.approval === 'pending' && !replaced && !closed ? decisionRights(doc, user, members) : { can: false };
     const waiting = rights.reason === 'client' ? tr('Waiting for {name}', { name: esc(rights.waitingFor?.user?.full_name || tr('your client')) }) : (viewer === 'client' ? tr(doc.kind === 'quote' ? 'Your acceptance needed' : 'Your review needed') : tr('Awaiting client'));
-    const status = doc.approval === 'pending' ? `<span class="badge badge-you">${waiting}</span>`
+    const status = replaced && doc.approval === 'pending' ? `<span class="badge">${tr('Replaced by a newer revision')}</span>`
+      : closed && doc.approval === 'pending' ? `<span class="badge">${tr('Not needed: the project is closed')}</span>`
+      : doc.approval === 'pending' ? `<span class="badge badge-you">${waiting}</span>`
       : doc.approval === 'approved' ? `<span class="badge badge-ok">${tr(L.doneYes)}</span>`
       : doc.approval === 'changes_requested' ? `<span class="badge badge-warn">${tr(L.doneNo)}</span>` : '';
-    const amount = doc.amount ? ` · ${money(doc.amount, viewer === 'client' && user?.account_type === 'homeowner' ? 'home' : 'trade')}` : '';
+    const amount = doc.amount ? ` · ${money(doc.amount, viewer === 'client' && user?.account_type === 'homeowner' ? 'home' : 'trade', doc.vat_rate)}` : '';
     return `
       <li class="doc">
         <div class="doc-main">
