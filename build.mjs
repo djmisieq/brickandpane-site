@@ -220,7 +220,7 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       .replace('{{alternates}}', alternates)
       .replace('{{skip}}', L.skip)
       .replace('{{base}}', meta.base ? `<base href="${meta.base}">\n` : '')
-      .replace('{{head}}', () => (meta.head || '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
+      .replace('{{head}}', () => (meta.head || '') + (file === 'admin.html' ? `<link rel="stylesheet" href="${L.root}css/crm.css">\n` : '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
       .replace('{{header}}', nav)
       .replace('{{footer}}', footer
         .replace('{{actionHref}}', meta.actionHref || L.actionHref)

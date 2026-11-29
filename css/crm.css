@@ -1,0 +1,1761 @@
+/* CRM only (admin.html): the layers scoped to body.crm, moved out of style.css on 29.11.2026 so the public pages stay
+   light (tests/a11y.spec.js page weight). Loaded after style.css; the order of the layers is kept. */
+/* ===== CRM look, one system (owner feedback 28.11.2026: "inconsistent, no contrast, buttons a failure, nothing
+   separated"). Light grey page, white cards with a soft edge and shadow, 8 px controls, 12 px cards, pills for
+   chips, switches and counts. One primary action in brick; everything else white with a clear border. ===== */
+body.crm{
+  --crm-bg:#efeeea;--card:#fff;--card-line:#e2dfd8;--ctrl-line:#c4bfb5;--ctrl-hover:#f6f5f2;--track:#e4e2dc;
+  --r-s:8px;--r-m:12px;--shadow-1:0 1px 2px rgba(28,27,26,.07),0 1px 3px rgba(28,27,26,.05);--shadow-2:0 6px 24px rgba(28,27,26,.12);
+  --tint-accent:#f5e6e0;
+  background:var(--crm-bg)}
+html[data-theme=dark] body.crm{--crm-bg:#141413;--card:#1f1e1c;--card-line:#33322f;--ctrl-line:#4a4844;--ctrl-hover:#2a2926;--track:#2a2926;--tint-accent:#3a2620;--shadow-1:none;--shadow-2:0 6px 24px rgba(0,0,0,.5)}
+
+/* App bar: white, one compact row; search as a rounded field with its icon; round icon buttons; initials. */
+body.crm .appbar{background:var(--card);border-bottom:1px solid var(--card-line);box-shadow:var(--shadow-1)}
+body.crm .appbar-inner{gap:10px;min-height:56px;flex-wrap:nowrap}
+body.crm .crm-gsearch{flex:1;max-width:520px;order:0;padding:0;flex-basis:auto}
+body.crm .crm-gsearch input#crm-gq{min-height:40px;border:1px solid transparent;border-radius:999px;background:var(--crm-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%236f6a62' stroke-width='1.8' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") no-repeat 14px 50%;padding-left:42px}
+body.crm .crm-gsearch input#crm-gq:focus{background-color:var(--card);border-color:var(--accent);outline:3px solid var(--tint-accent);outline-offset:0}
+body.crm .appbar-actions{gap:8px;flex:none}
+body.crm .btn.crm-new{width:40px;min-height:40px;height:40px;padding:0;justify-content:center;border-radius:999px}
+@media (min-width:768px){body.crm .btn.crm-new{width:auto;padding:0 16px}}
+body.crm .notif-btn{width:40px;height:40px;border:0;border-radius:999px;background:var(--crm-bg)}
+body.crm .notif-btn:hover{background:var(--track)}
+body.crm .notif-count{top:-3px;right:-3px;box-shadow:0 0 0 2px var(--card)}
+body.crm .usermenu summary{min-height:40px;padding:0;border:0;gap:8px;display:flex;align-items:center;max-width:none}
+body.crm .um-av{display:grid;place-items:center;width:40px;height:40px;border-radius:999px;background:var(--ink);color:var(--card);font-size:.8125rem;font-weight:700;letter-spacing:.02em;flex:none}
+body.crm .um-name{font-weight:600;font-size:var(--step--1);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:767px){body.crm .um-name{display:none}}
+body.crm .usermenu-panel,body.crm .notif-panel{border-radius:var(--r-m);border-color:var(--card-line);box-shadow:var(--shadow-2)}
+
+/* Headings: the page title strong, the date above it small; section titles with a count in a pill. */
+body.crm .app-h1{font-size:clamp(1.5rem,1.3rem + .8vw,1.875rem);font-weight:700;letter-spacing:-.02em;line-height:1.15}
+body.crm .eyebrow{font-family:var(--font);font-weight:600;letter-spacing:.08em;color:var(--muted)}
+body.crm .panel-h{font-size:1.0625rem;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;margin:0 0 10px}
+body.crm .today-n{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--track);color:var(--ink-2);font-family:var(--font);font-size:.75rem;font-weight:700}
+body.crm .today-sec,body.crm .site-card{margin-bottom:20px}
+
+/* Buttons: 8 px corners; the primary in brick; the rest white with a clear border, never a bare outline box. */
+body.crm .btn{border-radius:var(--r-s);font-weight:600;gap:.5em;box-shadow:var(--shadow-1)}
+body.crm .btn:not(.btn-ghost):hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+body.crm .btn-ghost{background:var(--card);color:var(--ink);border:1px solid var(--ctrl-line)}
+body.crm .btn-ghost:hover{background:var(--ctrl-hover);border-color:var(--ink-2);color:var(--ink)}
+body.crm .btn:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px;border-color:var(--accent)}
+body.crm .btn[disabled],body.crm .btn[aria-disabled=true]{opacity:.5;box-shadow:none;cursor:not-allowed}
+body.crm .q-icon{border-radius:999px}
+
+/* Fields and lists: white, 8 px, one border colour, a chevron drawn for every select, a soft focus ring. */
+body.crm input:not([type=checkbox]):not([type=radio]):not([type=range]),body.crm select,body.crm textarea{background-color:var(--card);border:1px solid var(--ctrl-line);border-radius:var(--r-s)}
+body.crm input:not([type=checkbox]):not([type=radio]):hover,body.crm select:hover,body.crm textarea:hover{border-color:var(--ink-2)}
+body.crm input:focus,body.crm select:focus,body.crm textarea:focus{outline:3px solid var(--tint-accent);outline-offset:0;border-color:var(--accent)}
+body.crm select{appearance:none;-webkit-appearance:none;padding-right:2.4rem;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2355514a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+body.crm input[type=checkbox],body.crm input[type=radio]{accent-color:var(--accent)}
+
+/* Switches (Mine / Everyone, Week / Month): a grey track with the chosen one raised in white. */
+body.crm .seg{border:0;border-radius:10px;background:var(--track);padding:3px;gap:2px}
+body.crm .seg a,body.crm .seg button{border-radius:8px;color:var(--ink-2);font-weight:600;min-height:36px}
+body.crm .seg a.is-on,body.crm .seg button.is-on,body.crm .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow-1)}
+
+/* Cards: every block that holds things is a white card with a soft edge. */
+body.crm .ctl,body.crm .site-card,body.crm .callout,body.crm .key-numbers,body.crm .kcard,body.crm .grid,body.crm .dash-tile,body.crm .pcard{border-radius:var(--r-m);border:1px solid var(--card-line);background:var(--card);box-shadow:var(--shadow-1)}
+body.crm .ctl{padding:16px}
+body.crm .callout{border-left:4px solid var(--accent);padding:14px 16px}
+body.crm .kcard{border-left:4px solid var(--st,var(--card-line))}
+
+/* Lists of things (Today, My work, tasks): one card with rows split by thin lines, not a box per row. */
+body.crm .today-list,body.crm .task-list{gap:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overflow:hidden}
+body.crm .today-list>li+li,body.crm .task-list>li+li{border-top:1px solid var(--card-line)}
+body.crm .today-row{border:0;border-radius:0;padding:12px 16px;background:transparent}
+body.crm .today-row:hover{background:var(--ctrl-hover)}
+body.crm .today-row.is-late{box-shadow:inset 4px 0 0 var(--c-danger-line);border:0}
+body.crm .today-row.is-warn{box-shadow:inset 4px 0 0 var(--c-warn-line);border:0}
+body.crm .task-list>.task{border:0;border-radius:0;padding:12px 14px;background:transparent}
+body.crm .ctl .task-list,body.crm .site-card .task-list{box-shadow:none}
+body.crm .field-list{gap:10px}
+body.crm .field-card{border-radius:var(--r-m);border:1px solid var(--card-line);border-left:4px solid var(--k-line,var(--card-line));padding:12px 14px;box-shadow:var(--shadow-1)}
+
+/* Nothing in a list: a quiet dashed card, so an empty section still reads as a section. */
+body.crm .today-sec>.note,body.crm .today-clear{display:block;margin:0;padding:14px 16px;border:1px dashed var(--ctrl-line);border-radius:var(--r-m);background:transparent;color:var(--ink-2)}
+
+/* Figures: tiles with space between them, the number large. */
+body.crm .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;border:0;background:transparent;padding:0}
+body.crm .stat{background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);padding:12px 16px;min-width:0}
+body.crm .stat dt{font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+body.crm .stat dd{font-size:1.75rem;line-height:1.1;margin:4px 0 0}
+body.crm .stat.is-you{border-color:var(--c-danger-line);box-shadow:inset 0 3px 0 var(--c-danger-line),var(--shadow-1)}
+
+/* Tags and chips: pills, in the text font. */
+body.crm .tag{border-radius:999px;font-family:var(--font);text-transform:none;letter-spacing:0;font-weight:600;padding:2px 10px}
+
+/* Tabs: an underline in brick for the open one. */
+body.crm .tabs{border-bottom:1px solid var(--card-line)}
+body.crm .tabs [role=tab]{font-weight:600}
+body.crm .tabs [role=tab][aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* Menu: the open place in a brick tint, not a black block. */
+body.crm .side-nav{background:var(--card);border-color:var(--card-line)}
+body.crm .side-list a,body.crm .side-more{border-radius:var(--r-s);font-weight:500}
+body.crm .side-list a.is-on{background:var(--tint-accent);color:var(--accent);font-weight:700}
+@media (max-width:767px){
+  body.crm .side-nav{box-shadow:0 -2px 12px rgba(28,27,26,.08)}
+  body.crm .side-list a.is-on{background:transparent}
+  body.crm .side-list a .ico,body.crm .side-more .ico{box-sizing:content-box;padding:4px 16px;border-radius:999px}
+  body.crm .side-list a.is-on .ico{background:var(--tint-accent)}
+  body.crm .appbar-inner{padding-inline:12px}
+  body.crm .section-tight{padding-top:16px}
+}
+
+/* Project card: the path in the text font; quick actions as one row of small pills that scrolls sideways. */
+body.crm .breadcrumb{font-family:var(--font);font-size:.8125rem;font-weight:600;margin-bottom:12px}
+body.crm .quick-bar{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none;flex-wrap:nowrap}
+body.crm .quick-bar::-webkit-scrollbar{display:none}
+body.crm .quick-bar .btn{flex:none;min-height:36px;padding:0 14px;border-radius:999px;font-size:.875rem;box-shadow:none}
+/* Key figures: one card, cells split by thin lines that always meet. */
+body.crm .key-numbers{overflow:hidden;gap:1px;background:var(--card-line);display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+body.crm .key-numbers>div{background:var(--card);border:0!important;padding:12px 16px;min-width:0}
+body.crm .key-numbers dt{font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+@media (max-width:600px){body.crm .key-numbers{grid-template-columns:1fr 1fr}body.crm .key-numbers>div:first-child{grid-column:1/-1}}
+/* Calendar: the grid and the agenda in a card; days as quiet headers; tools in one tidy row. */
+body.crm .cal{border:1px solid var(--card-line);border-radius:var(--r-m);overflow:hidden;background:var(--card);box-shadow:var(--shadow-1)}
+body.crm .cal-e{border-radius:6px}
+body.crm .cal-tools{gap:8px}
+body.crm .board-tools{gap:8px;flex-wrap:wrap}
+/* Board columns and list rows as cards. */
+body.crm .board .col{background:var(--track);border:0;border-radius:var(--r-m);padding:8px}
+body.crm .kcard{box-shadow:var(--shadow-1)}
+body.crm .crm-table,body.crm .dash-table{background:var(--card);border-radius:var(--r-m);overflow:hidden}
+body.crm .dash-tile{padding:14px 16px}
+body.crm .notif-panel{overflow:hidden}
+body.crm .key-numbers{background:var(--card)}
+body.crm .key-numbers>div{box-shadow:1px 0 0 var(--card-line),0 1px 0 var(--card-line)}
+body.crm .kpeek{border-radius:999px;border-color:var(--card-line);background:var(--card)}
+/* The other cards of the CRM follow the same card: one edge, one corner, one shadow. */
+body.crm .now-card,body.crm .enq,body.crm .inbox-i,body.crm .mail,body.crm .op-row,body.crm .pipeline,body.crm .q-aside,body.crm .q-box,body.crm .q-item,body.crm .rule,body.crm .g-pop,body.crm .msg-body{border-radius:var(--r-m);border-color:var(--card-line);background:var(--card);box-shadow:var(--shadow-1)}
+body.crm .now-card{border-top:1px solid var(--card-line);box-shadow:inset 0 4px 0 var(--c-info-line),var(--shadow-1)}
+body.crm .grid-tools{padding:10px 12px}
+body.crm .grid-scroll{border-top:1px solid var(--card-line)}
+body.crm .g-table th,body.crm .g-table td{border-color:var(--card-line)}
+body.crm .side-foot .lang-switch a{border-radius:6px;border-color:var(--card-line)}
+body.crm .side-foot .lang-switch a[aria-current]{background:var(--ink);border-color:var(--ink)}
+body.crm .crm-k{border-radius:6px}
+
+/* ==================== CRM UI 2 — A: shell and shared parts (app bar, menu, buttons, fields, switches, dialogs as
+   bottom sheets, toasts, Ctrl+K, notifications, user menu, Today, My work). Owner 28.11.2026: "not those big
+   rectangular buttons; modern and intuitive". One primary action per screen; the rest are quiet text or icon buttons.
+   Sizes on a 4/8 px grid; 44 px touch targets on touch screens even where a control looks smaller. ==================== */
+body.crm{--ctl-h:38px;--ctl-h-sm:32px;--ease:cubic-bezier(.2,.7,.2,1);--ring:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);--bar-h:56px}
+@media (pointer:coarse){body.crm{--ctl-h:44px;--ctl-h-sm:40px}}
+
+/* Focus: one visible ring for everything you can press. */
+body.crm :is(a,button,summary,[role=tab],[role=option]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Buttons: compact, 8 px corners, quick feedback when pressed. The ghost is a light outline; the text button has no
+   frame at all (secondary actions); the icon button is a round 36 px target with a 44 px hit area on touch. */
+body.crm .btn{min-height:var(--ctl-h);padding:0 16px;font-size:.875rem;font-weight:600;line-height:1.2;transition:background-color .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease),box-shadow .15s var(--ease),transform .08s var(--ease);-webkit-tap-highlight-color:transparent}
+body.crm .btn:active:not([disabled]){transform:scale(.97)}
+body.crm .btn .ico{width:18px;height:18px;flex:none}
+body.crm .btn-sm{min-height:var(--ctl-h-sm);padding:0 12px;font-size:.8125rem;gap:6px}
+body.crm .btn-ghost{border-color:var(--card-line);box-shadow:0 1px 0 rgba(28,27,26,.04)}
+body.crm .btn-ghost:hover{background:var(--ctrl-hover);border-color:var(--ctrl-line)}
+body.crm .btn.btn-text{background:transparent;border-color:transparent;box-shadow:none;color:var(--accent);padding-inline:10px}
+body.crm .btn.btn-text:hover{background:var(--tint-accent);border-color:transparent;color:var(--accent)}
+body.crm .icon-btn{position:relative;display:inline-grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink-2);cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
+body.crm .icon-btn:hover{background:var(--track);color:var(--ink)}
+@media (pointer:coarse){body.crm .icon-btn::after,body.crm .qd-x::after,body.crm .pal-x::after{content:"";position:absolute;inset:-4px}}
+
+/* Fields: one height with the buttons beside them, labels small and firm. 16 px text on phones (no zoom on focus). */
+body.crm input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not(td *):not(th *),body.crm select:not(td *):not(th *){min-height:var(--ctl-h);font-size:.875rem}
+body.crm input:focus,body.crm select:focus,body.crm textarea:focus{box-shadow:var(--ring);outline-color:transparent}
+body.crm .field label,body.crm .field legend{font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+@media (pointer:coarse){body.crm input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not(td *):not(th *),body.crm select:not(td *):not(th *),body.crm textarea{font-size:1rem}}
+
+/* Switches and tabs inside dialogs: the chosen one slides to white. */
+body.crm .seg a,body.crm .seg button{min-height:calc(var(--ctl-h) - 6px);padding:0 12px;font-size:.8125rem;transition:background-color .15s var(--ease),color .15s var(--ease),box-shadow .15s var(--ease)}
+body.crm .seg a:hover:not(.is-on),body.crm .seg button:hover:not(.is-on):not([aria-pressed=true]){color:var(--ink)}
+body.crm .seg .seg-count{font-size:.6875rem;line-height:1.5}
+body.crm .seg a{display:inline-flex;align-items:center;text-decoration:none}
+
+/* ---------- App bar ---------- */
+body.crm .appbar-inner{min-height:var(--bar-h)}
+body.crm .btn.crm-new{height:36px;min-height:36px}
+body.crm .btn.crm-new .ico{width:20px;height:20px}
+body.crm .notif-btn,body.crm .um-av{transition:background-color .15s var(--ease),box-shadow .15s var(--ease)}
+body.crm .notif-btn{width:40px;height:40px;background:transparent;color:var(--ink-2)}
+body.crm .notif-btn:hover,body.crm .notif-btn[aria-expanded=true]{background:var(--track);color:var(--ink)}
+body.crm .usermenu summary:hover .um-av,body.crm .usermenu[open] summary .um-av{box-shadow:0 0 0 3px var(--track)}
+body.crm .crm-k{place-items:center;min-height:28px}
+@media (min-width:768px){body.crm .crm-k{display:inline-grid}}
+@media (pointer:coarse),(max-width:767px){body.crm .crm-k{display:none}}
+body.crm .crm-k kbd{border-color:var(--card-line);background:var(--card);border-radius:6px}
+
+/* Phone: "+ New" is a floating button above the bottom menu, where the thumb is; a toast lifts it out of the way. */
+@media (max-width:767px){
+  body.crm .btn.crm-new{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:45;width:56px;height:56px;min-height:56px;border-radius:18px;box-shadow:0 6px 18px rgba(139,58,38,.35),0 2px 4px rgba(0,0,0,.14);transition:transform .2s var(--ease),opacity .2s var(--ease)}
+  body.crm .btn.crm-new .ico{width:24px;height:24px}
+  body.crm:has(.toast.is-on) .btn.crm-new{transform:translateY(-60px)}
+  body.crm:has(.side-nav.is-more) .btn.crm-new{opacity:0;pointer-events:none}
+  body.crm main{padding-bottom:calc(144px + env(safe-area-inset-bottom))}
+  body.crm .appbar-actions{gap:4px}
+  body.crm .um-av{width:36px;height:36px}
+}
+
+/* ---------- Bell and user menu: one panel style; on a phone both rise from the bottom like a sheet ---------- */
+body.crm .notif-panel,body.crm .usermenu-panel{background:var(--card);border:1px solid var(--card-line);border-radius:14px;box-shadow:0 16px 48px rgba(28,27,26,.18),0 2px 6px rgba(28,27,26,.06);animation:a-pop .14s var(--ease)}
+body.crm .notif-head{padding:12px 16px;border-color:var(--card-line)}
+body.crm .notif-head strong{font-size:.9375rem}
+body.crm .notif-head .linkish{text-decoration:none;color:var(--accent);font-weight:600;font-size:.8125rem;min-height:32px;padding:0 8px;border-radius:6px}
+body.crm .notif-head .linkish:hover{background:var(--tint-accent)}
+body.crm .notif-list li{border-color:var(--card-line)}
+body.crm .notif-list a{padding:12px 16px 12px 28px;position:relative;transition:background-color .12s}
+body.crm .notif-list a:hover{background:var(--ctrl-hover)}
+body.crm .notif-list li.is-unread a{background:transparent;box-shadow:none}
+body.crm .notif-list li.is-unread a::before{content:"";position:absolute;left:12px;top:19px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+body.crm .notif-list li.is-unread .notif-title{font-weight:700}
+body.crm .notif-empty{display:grid;justify-items:center;gap:8px;padding:28px 16px;color:var(--muted);border:0}
+body.crm .notif-empty .ico{width:28px;height:28px}
+body.crm .usermenu-panel{padding:6px;min-width:264px;gap:0}
+body.crm .um-head{display:flex;align-items:center;gap:12px;padding:10px 10px 12px;margin-bottom:6px;border-bottom:1px solid var(--card-line)}
+body.crm .um-who{display:grid;min-width:0;gap:2px}
+body.crm .um-who strong{font-size:.9375rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .um-who .note{margin:0;font-size:.8125rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .um-acts{display:grid;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--card-line)}
+body.crm .usermenu-panel a,body.crm .usermenu-panel .linkish{display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:0 10px;border-radius:var(--r-s);color:var(--ink);font-size:.875rem;font-weight:500;text-decoration:none;text-align:left;transition:background-color .12s}
+body.crm .usermenu-panel a:hover,body.crm .usermenu-panel .linkish:hover{background:var(--ctrl-hover)}
+body.crm .usermenu-panel .ico{color:var(--ink-2);flex:none}
+body.crm .usermenu-panel .um-out,body.crm .usermenu-panel .um-out .ico{color:var(--c-danger-fg)}
+@keyframes a-pop{from{opacity:0;transform:translateY(-4px)}}
+@keyframes a-up{from{transform:translateY(100%)}}
+@keyframes a-down{from{transform:translateY(-100%)}}
+@keyframes a-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@media (max-width:767px){
+  body.crm .notif-panel,body.crm .usermenu-panel{position:fixed;left:0;right:0;top:auto;bottom:0;width:auto;min-width:0;max-height:80dvh;overflow:auto;z-index:70;border-radius:20px 20px 0 0;border-width:1px 0 0;padding-bottom:calc(8px + env(safe-area-inset-bottom));box-shadow:0 0 0 100vmax rgba(24,22,20,.42),0 -8px 24px rgba(0,0,0,.12);animation:a-up .22s var(--ease)}
+  body.crm .notif-panel::before,body.crm .usermenu-panel::before{content:"";display:block;width:36px;height:4px;margin:8px auto 2px;border-radius:2px;background:var(--ctrl-line)}
+  body.crm .notif-list{max-height:none}
+  body.crm .appbar:has(.usermenu[open]),body.crm .appbar:has(.notif-panel:not([hidden])){z-index:80}
+  body.crm .usermenu-panel a,body.crm .usermenu-panel .linkish{min-height:48px}
+}
+
+/* ---------- Menu ---------- */
+body.crm .side-brand{font-weight:700;letter-spacing:-.01em}
+body.crm .side-list a,body.crm .side-more{gap:10px;font-size:.875rem;color:var(--ink-2);transition:background-color .12s var(--ease),color .12s var(--ease)}
+body.crm .side-list a:hover,body.crm .side-more:hover{background:var(--ctrl-hover);color:var(--ink)}
+body.crm .side-list a.is-on{background:var(--tint-accent);color:var(--accent)}
+body.crm .side-list .seg-count{min-width:20px;height:20px;line-height:20px;padding:0 6px;font-size:.6875rem;background:var(--accent)}
+@media (min-width:768px){body.crm .side-list a.is-on{box-shadow:inset 3px 0 0 var(--accent)}}
+@media (max-width:767px){
+  body.crm .side-list a,body.crm .side-more{font-size:.6875rem;font-weight:600;letter-spacing:.01em}
+  body.crm .side-list a.is-on,body.crm .side-list a:hover,body.crm .side-more:hover{background:transparent}
+  body.crm .side-list a:active .ico,body.crm .side-more:active .ico{background:var(--track)}
+  body.crm .side-list a .ico,body.crm .side-more .ico{transition:background-color .2s var(--ease)}
+  body.crm .side-list .seg-count{transform:translate(14px,-16px);box-shadow:0 0 0 2px var(--card)}
+  /* "More": a sheet over a dimmed page, with a grab bar; the language switch sits next to "More". */
+  body.crm .side-nav.is-more{border-radius:20px 20px 0 0;padding-top:24px;box-shadow:0 0 0 100vmax rgba(24,22,20,.42),0 -8px 24px rgba(0,0,0,.12);animation:a-up .22s var(--ease)}
+  body.crm .side-nav.is-more::before{content:"";position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line)}
+  body.crm .side-nav.is-more .side-list{row-gap:4px}
+  body.crm .side-nav.is-more .side-foot{position:absolute;top:auto;bottom:calc(18px + env(safe-area-inset-bottom));right:16px;background:transparent}
+  body.crm .side-more[aria-expanded=true] .ico{background:var(--track)}
+}
+@media (prefers-reduced-motion:reduce){body.crm *,body.crm ::backdrop{animation:none!important;transition:none!important}}
+
+/* ---------- Dialogs: a card in the middle on a computer, a bottom sheet on a phone ---------- */
+body.crm .qd{border:0;border-radius:16px;background:var(--card);box-shadow:0 24px 64px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.08);overflow:auto;overscroll-behavior:contain}
+body.crm .qd[open]{animation:a-in .18s var(--ease)}
+body.crm .qd:not(.qd-peek){margin:auto} /* centred: the page's margin reset had pinned dialogs to the top left */
+body.crm .qd.qd-pal{margin:12vh auto auto}
+body.crm .qd::backdrop{background:rgba(24,22,20,.45)}
+body.crm .qd-head{position:sticky;top:0;z-index:2;padding:16px 12px 8px 20px;border-bottom:0;background:var(--card)}
+body.crm .qd-h{font-size:1.125rem;font-weight:700;letter-spacing:-.01em;line-height:1.25}
+body.crm .qd-x,body.crm .pal-x{position:relative;display:grid;place-items:center;flex:none;width:36px;height:36px;min-width:0;min-height:0;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink-2);cursor:pointer;transition:background-color .12s}
+body.crm .qd-x:hover,body.crm .pal-x:hover{background:var(--track);color:var(--ink)}
+body.crm .qd-grip{display:none}
+body.crm .qd-body{padding:8px 20px 20px;gap:16px}
+body.crm .qd-tabs{margin:4px 20px 4px;width:max-content;max-width:calc(100% - 40px)}
+body.crm .qd-acts{flex-direction:row-reverse;justify-content:flex-start;gap:8px;padding-top:4px}
+body.crm .qd-acts .btn-ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink-2)}
+body.crm .qd-acts .btn-ghost:hover{background:var(--track);color:var(--ink)}
+body.crm .qd .hint{font-size:.8125rem;line-height:1.5;color:var(--ink-2);margin:0}
+@media (max-width:767px){
+  body.crm .qd:not(.qd-peek):not(.qd-pal){width:100%;max-width:100%;margin:auto 0 0;max-height:92dvh;border-radius:20px 20px 0 0;animation:a-up .24s var(--ease);transition:transform .2s var(--ease)}
+  body.crm .qd:not(.qd-peek):not(.qd-pal) .qd-grip{display:block;position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line)}
+  body.crm .qd:not(.qd-peek):not(.qd-pal) .qd-head{padding-top:24px;touch-action:none}
+  body.crm .qd:not(.qd-peek):not(.qd-pal) .qd-acts{position:sticky;bottom:0;z-index:2;margin:0 -20px -20px;padding:12px 20px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--card-line)}
+  body.crm .qd:not(.qd-peek):not(.qd-pal) .qd-acts .btn:not(.btn-ghost){flex:1;justify-content:center}
+  body.crm .qd .field-row{grid-template-columns:1fr 1fr;gap:12px}
+}
+
+/* ---------- Ctrl+K: one field, rows with an icon for what each is ---------- */
+body.crm .qd-pal{border-radius:16px}
+body.crm .pal{padding:8px 8px 8px 16px;gap:10px;border-color:var(--card-line)}
+body.crm .pal input#pal-q{flex:1;min-width:0;min-height:44px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:0;font-size:1rem}
+body.crm .pal-ico{display:grid;color:var(--muted)}
+body.crm .pal-k{border-color:var(--card-line);border-radius:6px;background:var(--crm-bg)}
+body.crm .pal-x{display:none}
+body.crm .pal-list{padding:6px}
+body.crm .pal-i{align-items:center;gap:12px;padding:8px 10px;border-radius:10px;min-height:44px}
+body.crm .pal-i.is-on,body.crm .pal-i:hover{background:var(--crm-bg)}
+body.crm .pal-i.is-on{box-shadow:none;background:var(--tint-accent)}
+body.crm .pal-ic{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--track);color:var(--ink-2)}
+body.crm .pal-ic .ico{width:16px;height:16px}
+body.crm .pal-i.is-on .pal-ic{background:var(--card);color:var(--accent)}
+body.crm .pal-action .pal-ic{color:var(--accent)}
+body.crm .pal-action .pal-t::before{content:none}
+body.crm .pal-t{flex:1;font-size:.9375rem}
+body.crm .pal-s{font-size:.8125rem;color:var(--muted)}
+@media (pointer:coarse),(max-width:767px){body.crm .pal-k{display:none}body.crm .pal-x{display:grid}}
+@media (max-width:767px){
+  body.crm .qd.qd-pal{width:100%;max-width:100%;margin:0 0 auto;max-height:88dvh;border-radius:0 0 20px 20px;animation:a-down .22s var(--ease)}
+  body.crm .pal-list{max-height:calc(88dvh - 64px)}
+  body.crm .pal-s{max-width:40%}
+}
+
+/* ---------- Toasts: a rounded snackbar; on a phone at the bottom, above the menu ---------- */
+body.crm .toast{border-radius:12px;padding:12px 16px;font-size:.875rem;font-weight:500;line-height:1.4;max-width:min(520px,calc(100vw - 32px));box-shadow:0 10px 30px rgba(0,0,0,.22)}
+body.crm .toast-btn{border-radius:6px;border-color:rgba(255,255,255,.45);min-height:32px;padding:0 10px}
+@media (max-width:767px){
+  body.crm .toast{top:auto;bottom:calc(80px + env(safe-area-inset-bottom));width:max-content;transform:translate(-50%,16px)}
+  body.crm .toast.is-on{transform:translate(-50%,0)}
+}
+
+/* ---------- Today ---------- */
+body.crm .today-head{align-items:flex-end;margin-bottom:16px;gap:12px 24px}
+body.crm .today-head .board-tools{margin:0}
+/* The counters: a row of pills (count first) that jump to their list; they scroll sideways on a phone. */
+body.crm .stats.today-stats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;padding:0;border:0;background:none}
+body.crm .today-stats .stat{display:inline-flex;align-items:center;gap:8px;flex:none;min-height:36px;padding:0 14px 0 5px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);box-shadow:var(--shadow-1);font:inherit;color:var(--ink);cursor:pointer;transition:border-color .12s var(--ease),background-color .12s var(--ease),transform .08s var(--ease)}
+body.crm .today-stats .stat:hover{border-color:var(--ctrl-line);background:var(--ctrl-hover)}
+body.crm .today-stats .stat:active{transform:scale(.97)}
+body.crm .today-stats .stat-dd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 7px;border-radius:999px;background:var(--track);color:var(--ink);font-size:.8125rem;font-weight:700;line-height:1}
+body.crm .today-stats .stat-dt{font-size:.8125rem;font-weight:600;color:var(--ink-2);white-space:nowrap}
+body.crm .today-stats .tone-danger .stat-dd{background:var(--c-danger-bg);color:var(--c-danger-fg)}
+body.crm .today-stats .tone-warn .stat-dd{background:var(--c-warn-bg,var(--c-olive-bg));color:var(--c-warn-fg,var(--c-olive-fg))}
+body.crm .today-stats .tone-info .stat-dd{background:var(--c-info-bg);color:var(--c-info-fg)}
+@media (max-width:767px){
+  body.crm .stats.today-stats{flex-wrap:nowrap;overflow-x:auto;margin-inline:calc(-1 * var(--margin,16px));padding:2px var(--margin,16px) 4px;scrollbar-width:none;scroll-padding-inline:16px}
+  body.crm .stats.today-stats::-webkit-scrollbar{display:none}
+  body.crm .today-head{flex-wrap:nowrap;align-items:center}
+  body.crm .today-head .eyebrow{font-size:.6875rem}
+}
+/* Section titles stay in view under the app bar while their list scrolls. */
+body.crm .today>.today-sec>.panel-h,body.crm #my-work .today-sec:not(.is-empty)>.panel-h{position:sticky;top:var(--bar-h);z-index:3;margin:0 0 8px;padding:8px 0;background:var(--crm-bg)}
+body.crm .today{gap:0}
+body.crm .today-sec{margin-bottom:28px}
+body.crm .today-row{min-height:56px;align-content:center;transition:background-color .12s var(--ease)}
+body.crm .today-row:active{background:var(--track)}
+body.crm .today-t{font-size:.9375rem}
+body.crm .today-age{font-size:.8125rem;color:var(--ink-2);font-variant-numeric:tabular-nums}
+/* What is clear: one quiet line with a tick, not a dashed box. */
+body.crm .today-clear{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);color:var(--ink-2)}
+body.crm .today-clear p{margin:0;font-size:.8125rem;line-height:1.55}
+body.crm .today-clear strong{color:var(--c-ok-fg)}
+body.crm .today-ok{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:999px;background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .today-ok .ico{width:16px;height:16px;stroke-width:2.2}
+/* Nothing at all to do: an empty state with an icon and one action. */
+body.crm .empty-state{display:grid;justify-items:center;gap:12px;padding:40px 16px;margin-bottom:16px;text-align:center;border:1px dashed var(--ctrl-line);border-radius:var(--r-m)}
+body.crm .empty-state>.ico{width:48px;height:48px;padding:12px;box-sizing:border-box;border-radius:999px;background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .empty-state .today-done{font-size:1.0625rem}
+body.crm .field-strip .note{margin:0;padding:12px 16px;border:1px dashed var(--ctrl-line);border-radius:var(--r-m);color:var(--ink-2);font-size:.875rem}
+
+/* ---------- My work ---------- */
+body.crm #my-work .dash-head{margin-bottom:16px}
+body.crm #my-work .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+body.crm #my-work .stat{padding:10px 12px}
+body.crm #my-work .stat dt{font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.crm #my-work .stat dd{font-size:1.375rem}
+@media (min-width:768px){body.crm #my-work .stats{min-width:440px}}
+@media (max-width:767px){
+  body.crm #my-work .stat dt{white-space:normal;line-height:1.2;min-height:2.4em}
+  body.crm .quick-task input#qt-mw-due{max-width:8.25rem;font-size:.875rem}
+}
+body.crm .mw-tools{display:flex;align-items:center;gap:8px;margin-bottom:16px}
+body.crm .mw-tools select{width:auto;max-width:60vw}
+/* Adding a task: one field with a plus and the date tucked in at the end. */
+body.crm .quick-task{align-items:center;gap:8px;margin:0 0 24px;padding:4px 4px 4px 12px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);box-shadow:var(--shadow-1);transition:border-color .12s,box-shadow .12s}
+body.crm .quick-task:focus-within{border-color:var(--accent);box-shadow:var(--ring)}
+body.crm .qt-ic{display:grid;flex:none;color:var(--accent)}
+body.crm .quick-task input#qt-mw{flex:1;min-width:0;border:0;background:transparent;box-shadow:none;outline:0;padding-inline:0}
+body.crm .quick-task input#qt-mw-due{flex:none;width:auto;max-width:9.5rem;min-height:calc(var(--ctl-h) - 4px);border:0;border-radius:var(--r-s);background:var(--crm-bg);color:var(--ink-2);font-size:.8125rem;box-shadow:none}
+/* An empty bucket is one line: its name, a zero and a quiet word, so the full ones stand out. */
+body.crm .today-sec.is-empty{display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:10px 16px;border:1px dashed var(--card-line);border-radius:var(--r-m)}
+body.crm .today-sec.is-empty>.panel-h{margin:0;font-size:.875rem;font-weight:600;color:var(--ink-2)}
+body.crm .today-sec.is-empty>.note{margin:0 0 0 auto;padding:0;border:0;background:none;font-size:.8125rem;color:var(--muted);text-align:right}
+body.crm .today-sec.is-empty+.today-sec:not(.is-empty){margin-top:20px}
+/* Hand over: folded away until someone needs it. */
+body.crm .ho-fold{padding:0}
+body.crm .ho-fold>summary{display:flex;align-items:center;gap:10px;margin:0;padding:14px 16px;min-height:48px;cursor:pointer;list-style:none;font-size:.9375rem}
+body.crm .ho-fold>summary::-webkit-details-marker{display:none}
+body.crm .ho-fold>summary .ico{color:var(--ink-2)}
+body.crm .ho-fold>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--ink-2);border-bottom:2px solid var(--ink-2);transform:rotate(45deg) translateY(-2px);transition:transform .15s var(--ease)}
+body.crm .ho-fold[open]>summary::after{transform:rotate(225deg)}
+body.crm .ho-fold>form{display:grid;gap:12px;padding:0 16px 16px}
+
+/* ---------- Dark mode for the parts above ---------- */
+html[data-theme=dark] body.crm .notif-panel,html[data-theme=dark] body.crm .usermenu-panel,html[data-theme=dark] body.crm .qd{box-shadow:0 16px 48px rgba(0,0,0,.6);border-color:var(--card-line)}
+html[data-theme=dark] body.crm .qd::backdrop{background:rgba(0,0,0,.6)}
+html[data-theme=dark] body.crm .btn.crm-new{box-shadow:0 6px 18px rgba(0,0,0,.5);color:#1c1b1a}
+html[data-theme=dark] body.crm .today-stats .stat,html[data-theme=dark] body.crm .quick-task{box-shadow:none}
+html[data-theme=dark] body.crm .btn.btn-text,html[data-theme=dark] body.crm .btn.btn-text:hover{background-color:transparent;color:var(--accent)}
+html[data-theme=dark] body.crm .btn.btn-text:hover{background-color:var(--tint-accent)}
+/* ==================== END CRM UI 2 — A ==================== */
+/* ==================== CRM UI 2 — B (project card, tasks, costs, quote editor) ====================
+   Owner 28.11.2026: "not those big rectangular buttons; modern and intuitive". The card reads top-down: title, one
+   brick action, round icon actions with a label, figures, a strip of small chips, pill tabs, a timeline. Fewer boxes:
+   space and type carry the hierarchy. Screen only, under body.crm: the printed quote (.offer) is untouched. */
+@media screen{
+/* Header: the name, the facts in one quiet line, the next move as a soft pill. */
+body.crm .project-card .breadcrumb{margin-bottom:8px}
+body.crm .project-head{display:block;margin-bottom:16px}
+body.crm .project-head .app-h1{margin:0;text-wrap:balance}
+body.crm .ph-meta{margin:6px 0 0;color:var(--ink-2);line-height:1.45}
+body.crm .ph-ref{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+body.crm .project-head .next-move{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:10px 0 0;padding:6px 12px;border-radius:999px;background:var(--track);color:var(--ink);font-size:.875rem;line-height:1.35}
+body.crm .project-head .next-move .next-l{font-weight:600;color:var(--ink-2)}
+body.crm .project-head .next-move.is-late,body.crm .project-head .next-move.is-none{background:var(--c-danger-bg);color:var(--c-danger-fg)}
+body.crm .project-head .next-move.is-none .next-l{color:var(--c-danger-fg)}
+body.crm .project-head .next-move .linkish{font-weight:700;color:inherit}
+/* Actions: round icons with a label under them (call, directions, photo, more), the next stage as one brick pill. */
+body.crm .ph-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 20px;margin-top:16px}
+body.crm .project-head .head-acts{display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+body.crm .ph-act{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:64px;padding:0 2px;background:none;border:0;color:var(--ink);font:inherit;font-size:.75rem;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
+body.crm .ph-act::-webkit-details-marker{display:none}
+body.crm .ph-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:999px;background:var(--card);border:1px solid var(--card-line);box-shadow:var(--shadow-1);color:var(--accent);transition:background-color .15s,border-color .15s,transform .1s}
+body.crm .ph-act:hover .ph-ico{background:var(--tint-accent);border-color:var(--tint-accent)}
+body.crm .ph-act:active .ph-ico{transform:scale(.94)}
+body.crm .ph-act:hover{color:var(--ink)}
+body.crm .ph-act:focus-visible{outline:none}
+body.crm .ph-act:focus-visible .ph-ico,body.crm .head-photo:focus-within .ph-ico{outline:2px solid var(--accent);outline-offset:2px}
+body.crm .ph-next{min-height:44px;padding:0 16px 0 20px;border-radius:999px;gap:10px;font-size:.9375rem;font-weight:700;box-shadow:0 1px 2px rgba(28,27,26,.12),0 4px 12px rgba(139,58,38,.18)}
+body.crm .ph-next .ico{flex:none}
+html[data-theme=dark] body.crm .ph-next{box-shadow:none}
+/* "More": a dropdown on a computer, a sheet from the bottom on a phone. */
+body.crm .ph-more{position:relative}
+body.crm .ph-more:not([open]) .ph-menu{display:none}
+body.crm .ph-more[open] .ph-ico{background:var(--ink);border-color:var(--ink);color:var(--card)}
+body.crm .ph-menu{position:absolute;z-index:61;top:calc(100% + 8px);left:0;min-width:250px;display:grid;gap:2px;padding:6px;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2)}
+body.crm .ph-menu button,body.crm .ph-menu a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;font-size:.9375rem;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+body.crm .ph-menu .ico{color:var(--ink-2);flex:none}
+body.crm .ph-menu button:hover,body.crm .ph-menu a:hover{background:var(--ctrl-hover);color:var(--ink)}
+body.crm .ph-menu button:focus-visible,body.crm .ph-menu a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (max-width:767px){
+  body.crm .project-head .app-h1{font-size:1.625rem}
+  body.crm .ph-bar{gap:16px}
+  body.crm .project-head .head-acts{width:100%;justify-content:space-around;gap:0}
+  body.crm .ph-act{flex:1 1 0;min-width:0}
+  body.crm .ph-ico{width:48px;height:48px}
+  body.crm .ph-next{width:100%;justify-content:center;min-height:48px}
+  body.crm .ph-more{position:static;flex:1 1 0;display:flex;justify-content:center}
+  body.crm .ph-more[open]::before{content:"";position:fixed;inset:0;z-index:60;background:rgba(20,20,19,.38)}
+  body.crm .ph-menu{position:fixed;top:auto;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));min-width:0;padding:8px;border-radius:16px}
+  body.crm .ph-menu button,body.crm .ph-menu a{min-height:52px;font-size:1rem}
+}
+/* Key figures: compact cells; the date and the owner look like values you can tap, not boxed fields. */
+body.crm .project-card .key-numbers{margin-bottom:12px}
+body.crm .project-card .key-numbers>div{padding:12px 16px}
+body.crm .project-card .key-numbers dt{font-size:.75rem;font-weight:600;letter-spacing:.02em;color:var(--ink-2);margin-bottom:4px}
+body.crm .project-card .key-numbers dd{font-size:1rem;font-weight:600;margin:0}
+body.crm .project-card .key-numbers :is(input.head-due,select.head-owner){width:100%;max-width:100%;min-height:36px;padding:4px 10px;border:1px solid transparent;border-radius:var(--r-s);background-color:var(--ctrl-hover);color:var(--ink);font:inherit;font-size:.9375rem;font-weight:600}
+body.crm .project-card .key-numbers select.head-owner{padding-right:2rem;background-position:right 8px center}
+body.crm .project-card .key-numbers :is(input.head-due,select.head-owner):hover{border-color:var(--ctrl-line)}
+body.crm .project-card .key-numbers input.head-due.is-late{background-color:var(--c-danger-bg);color:var(--c-danger-fg);border-color:transparent}
+@media (max-width:600px){body.crm .project-card .key-numbers>div{padding:10px 14px}body.crm .project-card .key-numbers>div:first-child{grid-column:auto}body.crm .project-card .key-numbers dd{font-size:.9375rem}}
+/* Quick actions: one strip of small chips with an icon; it scrolls sideways on a phone. */
+body.crm .project-card .quick-bar{gap:8px;padding:2px 2px 10px;margin:0 0 8px}
+body.crm .qa{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px 0 11px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:.875rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:background-color .15s,border-color .15s}
+body.crm .qa .ico{width:18px;height:18px;color:var(--accent);flex:none}
+body.crm .qa:hover{background:var(--tint-accent);border-color:var(--tint-accent)}
+body.crm .qa:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:767px){body.crm .project-card .quick-bar{margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}}
+/* Stages of the project: folded under one line, the current stage is already in the figures above. */
+body.crm .ph-stages .pipeline{border:0;box-shadow:none;border-radius:0;background:none;padding:4px 16px 16px}
+/* Tabs: a grey track with the open one raised in white; a count as a small pill; scrolls sideways on a phone. */
+body.crm .project-card .crm-main{gap:12px}
+body.crm .project-card .crm-main>.now-card{margin:0}
+body.crm .project-card .tabpanel{margin:0}
+/* Small labels (client sees, staff only, counts): quiet filled pills, not outlined boxes. */
+body.crm .project-card :is(.fold>summary,.pq-list,.cost-list) .tag:not(.tag-wait):not(.tag-late):not([class*=tone-]){border-color:transparent;background:var(--track);color:var(--ink-2);font-size:.6875rem;padding:1px 8px}
+body.crm .project-card .feed-meta .tag{border-color:transparent;background:var(--c-info-bg);color:var(--c-info-fg);font-size:.6875rem;padding:1px 8px}
+body.crm .project-card .fold-body .parties-h{margin:12px 0 0}
+body.crm .project-card .tabs{position:relative;display:flex;gap:4px;margin:8px 0 0;padding:4px;border:0;border-radius:12px;background:var(--track);overflow-x:auto;scrollbar-width:none}
+body.crm .project-card .tabs::-webkit-scrollbar{display:none}
+body.crm .project-card .tabs [role=tab]{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;margin:0;padding:0 14px;border:0;border-radius:9px;color:var(--ink-2);font-size:.875rem;font-weight:600}
+body.crm .project-card .tabs [role=tab]:hover{color:var(--ink);background:color-mix(in srgb,var(--card) 50%,transparent)}
+body.crm .project-card .tabs [role=tab][aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow-1)}
+body.crm .project-card .tabs [role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .tab-n{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--card-line);color:var(--ink-2);font-size:.6875rem;font-weight:700}
+body.crm [role=tab][aria-selected=true] .tab-n{background:var(--tint-accent);color:var(--accent)}
+@media (max-width:767px){body.crm .project-card .tabs{margin-inline:-16px;border-radius:0;padding-inline:12px}}
+@media (min-width:768px){body.crm .project-card .tabs{flex-wrap:wrap}}
+/* Activity: the compose box, filter chips, then a timeline of round icons on one thin line. */
+body.crm .project-card .activity{background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);padding:16px}
+body.crm .project-card .feed-compose{margin:0;padding:10px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);gap:8px}
+body.crm .project-card .feed-compose textarea{border-color:transparent;min-height:64px;resize:vertical}
+body.crm .project-card .feed-compose-acts .tag-internal{border-color:transparent}
+body.crm .project-card .feed-filter{display:flex;flex-wrap:nowrap;gap:6px;margin:14px 0 4px;padding:0 0 4px;background:none;border-radius:0;overflow-x:auto;scrollbar-width:none}
+body.crm .project-card .feed-filter::-webkit-scrollbar{display:none}
+body.crm .project-card .feed-filter button{flex:none;min-height:34px;padding:0 12px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink-2);font-size:.8125rem;font-weight:600;box-shadow:none}
+body.crm .project-card .feed-filter button:hover{color:var(--ink);border-color:var(--ctrl-line)}
+body.crm .project-card .feed-filter button.is-on,body.crm .project-card .feed-filter button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--card);box-shadow:none}
+body.crm .project-card .feed-filter button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.crm .project-card .feed{margin:8px 0 0}
+body.crm .project-card .feed-i{position:relative;grid-template-columns:36px minmax(0,1fr);gap:12px;padding:10px 0;border:0;background:none}
+body.crm .project-card .feed-i::before{content:"";position:absolute;left:17.5px;top:0;bottom:0;width:1px;background:var(--card-line)}
+body.crm .project-card .feed-i:first-child::before{top:24px}
+body.crm .project-card .feed-i:last-child::before{bottom:auto;height:24px}
+body.crm .project-card .feed-i:only-child::before{display:none}
+body.crm .project-card .feed-icon{position:relative;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:999px;background:var(--c-neutral-bg);color:var(--c-neutral-fg);box-shadow:0 0 0 4px var(--card)}
+body.crm .project-card .feed-icon .ico{width:18px;height:18px}
+body.crm .project-card .feed-stage .feed-icon{background:var(--tint-accent);color:var(--accent)}
+body.crm .project-card :is(.feed-mail,.feed-booking) .feed-icon{background:var(--c-info-bg);color:var(--c-info-fg)}
+body.crm .project-card .feed-money .feed-icon{background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .project-card .feed-task .feed-icon{background:var(--c-sea-bg);color:var(--c-sea-fg)}
+body.crm .project-card :is(.feed-change,.feed-note) .feed-icon{background:var(--c-plum-bg);color:var(--c-plum-fg)}
+body.crm .project-card .feed-main{gap:3px;padding-top:7px}
+body.crm .project-card .feed-t{font-weight:600;line-height:1.35}
+body.crm .project-card .feed-b{color:var(--ink-2);line-height:1.45}
+body.crm .project-card :is(.feed-note,.feed-message) .feed-b{margin-top:2px;padding:8px 12px;border-radius:4px 12px 12px 12px;background:var(--crm-bg);color:var(--ink)}
+body.crm .project-card .feed-meta{font-size:.75rem;color:var(--muted)}
+body.crm .project-card .feed-mail:hover .feed-t{text-decoration:underline;text-underline-offset:3px}
+/* Side panels: cards that fold, with a chevron; fields as one column of labels over inputs with even spacing. */
+body.crm .project-card .crm-side{gap:12px}
+body.crm .project-card :is(.crm-main,.crm-side,.crm-main>*,.crm-side>*){min-width:0}
+body.crm .project-card .fold{padding:0}
+body.crm .project-card .fold>summary{min-height:52px;padding:12px 16px;margin:0;font-size:1rem;border-radius:var(--r-m);gap:8px;justify-content:flex-start}
+body.crm .project-card .fold>summary:hover{background:var(--ctrl-hover)}
+body.crm .project-card .fold>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .project-card .fold>summary::after{content:"";margin-left:auto;flex:none;width:8px;height:8px;border-right:2px solid var(--ink-2);border-bottom:2px solid var(--ink-2);transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+body.crm .project-card .fold[open]>summary::after{content:"";transform:translateY(2px) rotate(-135deg)}
+body.crm .project-card .fold[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+body.crm .project-card .fold-body{gap:14px;padding:4px 16px 16px}
+body.crm .project-card .ctl[data-stage]{gap:14px;padding:16px}
+body.crm .project-card .ctl>.panel-h,body.crm .project-card .fold-body>.panel-h,body.crm .project-card .fold-body form>.panel-h{margin:0}
+body.crm .project-card .fold-body .panel-h,body.crm .project-card .tasks .panel-h,body.crm .project-card [data-costs] h3.panel-h{font-size:.9375rem}
+body.crm .project-card :is(form[data-dates],form[data-booking-add],.task-form,form[data-cost-ask],form[data-cost-add],.fold-body form){display:grid;gap:14px}
+body.crm .project-card .field{gap:6px}
+body.crm .project-card .field>label{font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+body.crm .project-card .field .hint{font-size:.8125rem;line-height:1.4}
+body.crm .project-card .field-row{gap:14px}
+body.crm .project-card :is(.ctl,.fold-body,.task-form,[data-costs]) .btn[type=submit]{justify-self:start}
+body.crm .project-card .consent{align-items:center;min-height:32px;color:var(--ink)}
+body.crm .project-card .task-form{margin-top:4px;padding-top:16px;border-top:1px solid var(--card-line)}
+/* Quotes & costs tab. */
+body.crm .project-card .pq{gap:12px}
+body.crm .project-card .pq-head{flex-wrap:wrap}
+body.crm .project-card .pq-head .panel-h{margin:0}
+body.crm .project-card .pq-list{gap:0;border:1px solid var(--card-line);border-radius:var(--r-m);overflow:hidden}
+body.crm .project-card .pq-list li{padding:12px 14px;gap:8px}
+body.crm .project-card .pq-list li+li{border-top:1px solid var(--card-line)}
+body.crm .project-card .pq-list a{font-weight:700}
+body.crm .project-card .pq-total{font-variant-numeric:tabular-nums}
+body.crm .project-card [data-costs]{gap:14px;margin-top:12px}
+body.crm .project-card [data-costs]>.panel-h{margin:0}
+body.crm .project-card .cost-sum{gap:0;margin:0;padding:4px 14px;border-radius:var(--r-m);background:var(--crm-bg)}
+body.crm .project-card .cost-sum>div{padding:8px 0;align-items:baseline}
+body.crm .project-card .cost-sum>div+div{border-top:1px solid var(--card-line)}
+body.crm .project-card .cost-sum dd{font-weight:600;font-variant-numeric:tabular-nums}
+body.crm .project-card .cost-sum>div:last-child dd{font-size:1.125rem}
+body.crm .project-card .cost-cat{margin:6px 0 0}
+body.crm .project-card .cost-list{gap:0;margin:0;border:1px solid var(--card-line);border-radius:var(--r-m);overflow:hidden}
+body.crm .project-card .cost-list li{padding:12px 14px;border-top:0;gap:10px}
+body.crm .project-card .cost-list li+li{border-top:1px solid var(--card-line)}
+body.crm .project-card .cost-acts{gap:8px}
+body.crm .project-card :is(.cost-ask,form[data-cost-add]){margin:0;padding:16px;border:0;border-radius:var(--r-m);background:var(--crm-bg)}
+body.crm .project-card :is(.cost-ask,form[data-cost-add]) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background-color:var(--card)}
+body.crm .project-card [data-costs] .hint{margin:0}
+/* Openings tab: the head on one line, the help as small print. */
+body.crm .project-card [data-openings-tab]{gap:12px}
+body.crm .project-card [data-openings-tab] .pq-head .btn-row{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Tasks everywhere (project card, My work, Today): a large round tick, the title strong, the rest quiet. */
+body.crm .task-check{gap:12px;align-items:flex-start;min-height:44px;cursor:pointer}
+body.crm .task-check>input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:24px;height:24px;min-height:0;margin:0;border:2px solid var(--ctrl-line);border-radius:999px;background:var(--card) no-repeat center/14px 14px;cursor:pointer;transition:background-color .15s,border-color .15s}
+body.crm .task-check>input[type=checkbox]:hover{border-color:var(--c-ok-line)}
+body.crm .task-check>input[type=checkbox]:checked{border-color:var(--c-ok-line);background-color:var(--c-ok-line);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+body.crm .task-check>input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.crm .task-check>span{padding-top:1px;min-width:0}
+body.crm .task-check strong{font-weight:600}
+body.crm .task.is-late .task-check>input[type=checkbox]:not(:checked){border-color:var(--c-danger-line)}
+body.crm .task>.q-icon{flex:none;min-width:36px;min-height:36px;border:0;border-radius:999px;color:var(--muted);background:none;font-size:1.25rem;line-height:1}
+body.crm .task>.q-icon:hover{background:var(--c-danger-bg);color:var(--c-danger-fg)}
+body.crm .task>.q-icon:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+body.crm .task-edit,body.crm .task-cl{margin-left:36px}
+body.crm .task-edit>summary,body.crm .task-cl>summary,body.crm .task-done>summary{display:inline-flex;align-items:center;min-height:32px;cursor:pointer;list-style:none;font-weight:600;color:var(--accent)}
+body.crm :is(.task-edit,.task-cl,.task-done)>summary::-webkit-details-marker{display:none}
+body.crm .task-done>summary{margin:4px 0;color:var(--ink-2)}
+body.crm .task-cl>summary .task-cl-n{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.8125rem}
+body.crm .task-cl>summary .task-cl-n.is-all{background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .task-cl-list label{align-items:center;gap:10px;min-height:40px}
+body.crm .task-cl-list input[type=checkbox]{appearance:none;-webkit-appearance:none;width:22px;height:22px;margin:0;border:2px solid var(--ctrl-line);border-radius:6px;background:var(--card) no-repeat center/13px 13px;cursor:pointer}
+body.crm .task-cl-list input[type=checkbox]:checked{border-color:var(--c-ok-line);background-color:var(--c-ok-line);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+body.crm .task-cl-list input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Quote editor and list: the steps as numbered pills, every block of fields a card, choices as tappable cards. */
+body.crm .q-list{gap:10px}
+body.crm .q-item{padding:14px 16px;border:1px solid var(--card-line)}
+body.crm .q-item-name{font-size:1.125rem;font-weight:700}
+body.crm .q-item-total{font-family:var(--font);font-weight:700;font-variant-numeric:tabular-nums}
+body.crm .q-item .btn-row{gap:8px}
+body.crm .q-steps{gap:4px}
+body.crm .q-step{gap:10px;min-height:44px;padding:0 12px;border-radius:var(--r-s);color:var(--ink-2);font-weight:600}
+body.crm .q-step span{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:999px;background:var(--track);color:var(--ink-2);font-family:var(--font);font-size:.6875rem;font-weight:700;flex:none}
+body.crm .q-step:hover{background:var(--ctrl-hover);color:var(--ink)}
+body.crm .q-step[aria-current]{background:var(--tint-accent);color:var(--accent);font-weight:700}
+body.crm .q-step[aria-current] span{background:var(--accent);color:#fff}
+html[data-theme=dark] body.crm .q-step[aria-current] span{color:#1c1b1a}
+body.crm .q-step:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .q-head .eyebrow{color:var(--accent)}
+body.crm .q-head h2{font-weight:700}
+body.crm .q-main{display:grid;gap:12px;align-content:start;min-width:0}
+body.crm .q-main>.q-head{margin-bottom:4px}
+body.crm .q-main>.q-sub,body.crm .q-locked>.q-sub{margin:12px 0 0}
+body.crm :is(.q-main,.q-locked,.q-stack)>:is(.q-grid,.field){background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);padding:16px}
+body.crm .q-locked{display:grid;gap:12px}
+body.crm :is(.q-main,.q-locked)>:is(.btn,button,a){justify-self:start}
+body.crm .q-box{padding:16px}
+body.crm .q-box .q-sub:first-child{margin-top:0}
+body.crm .q-grid{gap:14px 16px}
+body.crm :is(.q-grid,.q-desk .q-box,.project-card) .field{align-content:start}
+body.crm .q-desk .field label,body.crm .q-lab{font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+body.crm .q-cards{gap:10px;margin:0}
+body.crm .q-card{position:relative;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;padding:14px 44px 14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);box-shadow:var(--shadow-1);transition:border-color .15s,background-color .15s}
+body.crm .q-card::after{content:"";position:absolute;top:14px;right:14px;width:20px;height:20px;border-radius:999px;border:2px solid var(--ctrl-line);box-sizing:border-box}
+body.crm .q-card:hover{border-color:var(--ctrl-line)}
+body.crm .q-card[aria-pressed=true]{border-color:var(--accent);background:var(--tint-accent);box-shadow:inset 0 0 0 1px var(--accent)}
+body.crm .q-card[aria-pressed=true]::after{border:6px solid var(--accent);background:var(--card)}
+body.crm .q-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.crm .q-card strong{font-size:1rem;font-weight:700}
+body.crm .q-aside{padding:16px}
+body.crm .q-sum-v{font-family:var(--font);font-weight:700;font-size:1.5rem;font-variant-numeric:tabular-nums}
+body.crm .q-sum-list li span:last-child{font-family:var(--font);font-variant-numeric:tabular-nums}
+body.crm .q-foot{padding:10px 12px;margin-top:20px;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2);bottom:12px}
+body.crm .q-foot-total strong{font-family:var(--font);font-weight:700;font-variant-numeric:tabular-nums}
+body.crm .q-foot .btn{border-radius:999px}
+@media (max-width:1023px){
+  body.crm .q-steps{gap:6px;margin-inline:-16px;padding:0 16px 4px;scrollbar-width:none}
+  body.crm .q-steps::-webkit-scrollbar{display:none}
+  body.crm .q-step{flex:none;border:1px solid var(--card-line);border-radius:999px;background:var(--card);padding:0 14px 0 6px}
+  body.crm .q-step[aria-current]{border-color:var(--accent)}
+}
+@media (max-width:767px){
+  body.crm .q-foot{bottom:calc(76px + env(safe-area-inset-bottom));margin-inline:-4px}
+  body.crm .q-head h2{font-size:1.625rem}
+}
+}
+@media screen and (pointer:coarse){
+  body.crm .qa,body.crm .project-card .tabs [role=tab],body.crm .project-card .feed-filter button{min-height:44px}
+  body.crm .project-card .key-numbers :is(input.head-due,select.head-owner){min-height:44px}
+  body.crm .task>.q-icon{min-width:44px;min-height:44px}
+  body.crm :is(.task-edit,.task-cl,.task-done)>summary{min-height:44px}
+}
+/* ==================== END CRM UI 2 — B ==================== */
+/* ==================== CRM UI 2 — C: data views (board, sheet, calendar, dashboard, companies, mail, on site) ====================
+   Owner 28.11.2026: "not rigid big rectangular buttons; modern and intuitive", mostly on a phone. Fewer frames, more
+   hierarchy: tools as small pills with icons, rows as cards on a phone, quiet headers, one accent per state. */
+body.crm{--c2-soft:color-mix(in srgb,var(--track) 60%,var(--crm-bg));--c2-sel:color-mix(in srgb,var(--c-info-bg) 75%,var(--card))}
+html[data-theme=dark] body.crm{--c2-soft:#1a1917}
+
+/* --- Board: columns are soft lanes with a sticky header and a count pill; cards are compact and lift on hover. --- */
+body.crm .board{gap:12px;padding:2px 2px 14px}
+body.crm .board .col{width:280px;background:var(--c2-soft);border:0;border-radius:14px;padding:0 8px 10px;gap:8px;box-shadow:none}
+body.crm .board .col-empty{width:200px}
+body.crm .col-h{position:sticky;top:0;z-index:2;margin:0 -8px;padding:12px 12px 6px;background:var(--c2-soft);border-radius:14px 14px 0 0;box-shadow:inset 0 3px 0 var(--st,var(--ctrl-line));font-size:.8125rem;font-weight:700;color:var(--ink);gap:8px}
+body.crm .col-dot{width:10px;height:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--st,var(--muted)) 22%,transparent)}
+body.crm .col-h .col-n{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--card);color:var(--ink-2);font-family:var(--font);font-size:.75rem;font-weight:700;box-shadow:var(--shadow-1)}
+body.crm .col-wait{font-size:.75rem}
+body.crm .col-empty::after{content:"";display:block;min-height:56px;border:1.5px dashed var(--ctrl-line);border-radius:10px;opacity:.7}
+body.crm .col.is-over{background:var(--tint-accent);box-shadow:inset 0 0 0 2px var(--accent)}
+body.crm .kcard{gap:3px;padding:10px 12px 10px 14px;border:1px solid var(--card-line);border-left:1px solid var(--card-line);border-radius:10px;background:var(--card);box-shadow:inset 3px 0 0 var(--st,var(--ctrl-line)),var(--shadow-1);font-size:.8125rem;color:var(--ink)}
+body.crm .kcard:hover{border-color:var(--ctrl-line);border-left-color:var(--ctrl-line);box-shadow:inset 3px 0 0 var(--st,var(--ctrl-line)),0 4px 14px rgba(28,27,26,.10)}
+body.crm .kcard:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px;border-color:var(--accent)}
+body.crm .kcard.is-overdue{box-shadow:inset 3px 0 0 var(--c-danger-line),var(--shadow-1)}
+body.crm .kcard-ref{font-size:.6875rem;letter-spacing:.02em;color:var(--muted);padding-right:30px}
+body.crm .kcard-name{font-size:.875rem;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.crm .kcard-client{font-size:.8125rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.crm .kcard-tags{gap:4px;margin-top:4px}
+body.crm .kcard-tags .tag,body.crm .kcard-client .tag{font-size:.6875rem;padding:1px 8px}
+body.crm .kcard-foot{align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--card-line);font-size:.75rem;color:var(--ink-2)}
+body.crm .kcard-foot>span:first-child{display:inline-flex;align-items:center;gap:6px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+body.crm .kcard-foot>span:last-child{text-align:right}
+body.crm .kcard .avatar{width:24px;height:24px;font-size:10px;box-shadow:0 0 0 2px var(--card)}
+body.crm .kpeek{top:6px;right:6px;width:30px;height:30px;color:var(--ink-2);box-shadow:none}
+@media (hover:none),(max-width:1099px){body.crm .kpeek{top:0;right:0;width:44px;height:44px;border:0;background:transparent;opacity:1;color:var(--muted)}}
+@media (max-width:767px){
+  body.crm .board{scroll-snap-type:x mandatory;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  body.crm .board .col{width:calc(100vw - 64px);max-width:340px;max-height:none;scroll-snap-align:start}
+  body.crm .kcard{padding:12px 14px 12px 16px}
+  body.crm .kcard-name{font-size:.9375rem}
+  /* The board's figures as one sideways strip of small tiles, so the lanes start on the first screen. */
+  body.crm .dash-head>.stats{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-inline:-16px;padding:2px 16px 4px;scrollbar-width:none;width:calc(100% + 32px);max-width:none}
+  body.crm .dash-head>.stats::-webkit-scrollbar{display:none}
+  body.crm .dash-head>.stats .stat{flex:none;min-width:128px;padding:10px 14px}
+  body.crm .dash-head>.stats dd{font-size:1.25rem}
+}
+
+/* --- Sheet: tools as pills with icons; a quiet header; rows 40 px with a hover; the chosen cell in blue. --- */
+body.crm .grid{position:relative;min-width:0}
+body.crm .grid>*{min-width:0}
+body.crm .grid-tools{gap:8px 10px;padding:10px 12px}
+body.crm .grid-count{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.75rem;font-weight:700}
+body.crm .grid-tools-r{gap:6px}
+body.crm .grid-tools-r select{min-height:34px;border-radius:999px;font-weight:600;font-size:.8125rem;padding-left:14px;max-width:220px}
+body.crm .g-tool{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;box-shadow:none;font-size:.8125rem}
+body.crm .g-tool .ico{width:16px;height:16px;color:var(--ink-2)}
+body.crm .g-mode{display:none}
+body.crm .g-chip{border:0;border-radius:999px;background:var(--c-info-bg);color:var(--c-info-fg);font-weight:600;min-height:28px;padding:0 10px}
+body.crm .g-table{font-size:.8125rem}
+body.crm .g-table th,body.crm .g-table td{height:40px;border-right-color:transparent;background-color:var(--card)}
+body.crm .g-table thead th{background:var(--card);border-bottom:1px solid var(--ctrl-line);border-right-color:var(--card-line)}
+body.crm .g-th{height:40px;font-size:.75rem;font-weight:700;color:var(--ink-2);letter-spacing:.01em}
+body.crm .g-table thead th[aria-sort=ascending] .g-th,body.crm .g-table thead th[aria-sort=descending] .g-th{color:var(--ink)}
+body.crm .g-filter{top:9px;width:22px;height:22px;border-radius:6px;color:var(--muted)}
+body.crm .g-filter.is-on{color:var(--c-info-fg);background:var(--c-info-bg)}
+body.crm .g-table tbody tr:hover>*{background-color:var(--ctrl-hover)}
+body.crm .g-table tbody th{font-size:.75rem;color:var(--ink-2)}
+body.crm .g-table td a,body.crm .g-table th a{text-decoration:none}
+body.crm .g-table td.g-title a{font-weight:600}
+body.crm .g-table td a:hover,body.crm .g-table th a:hover{text-decoration:underline}
+body.crm .g-table tfoot td{background:var(--c2-soft);border-top:1px solid var(--ctrl-line);font-variant-numeric:tabular-nums}
+body.crm .g-table tbody tr>.is-sel{background-color:var(--c2-sel)}
+body.crm .g-table .is-active{box-shadow:inset 0 0 0 2px var(--c-info-line);border-radius:2px}
+body.crm .g-table tr.is-overdue th{box-shadow:inset 3px 0 0 var(--c-danger-line)}
+body.crm .g-table .cf-danger{color:var(--c-danger-fg);font-weight:600}
+body.crm .g-table .cf-warn{color:var(--c-warn-fg);font-weight:600}
+body.crm .grid-status{padding:0 12px;font-weight:600}
+body.crm .g-pop{padding:12px;gap:8px;border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2)}
+body.crm .g-pop-list li{min-height:32px}
+body.crm .g-pop-q{border-radius:999px}
+@media (max-width:767px){
+  body.crm .g-pop{border-radius:16px 16px 12px 12px}
+  body.crm .g-pop-list li{min-height:44px}
+  body.crm .g-tool{min-height:44px;width:44px;padding:0;justify-content:center}
+  body.crm .g-tool .ico{width:20px;height:20px}
+  body.crm .g-tool .g-bt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+  body.crm .g-mode{display:inline-flex}
+  body.crm .g-mode[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}
+  body.crm .g-mode[aria-pressed=true] .ico{color:var(--card)}
+  body.crm .grid-tools-r{margin-left:0;width:100%;flex-wrap:nowrap}
+  body.crm .grid-tools-r select{flex:1;min-width:0;max-width:none;min-height:44px}
+  /* Rows as cards: the reference small on top, the project as the title, the other cells as label and value. */
+  body.crm .grid.is-cards{background:transparent;border:0;box-shadow:none}
+  body.crm .grid.is-cards .grid-tools{padding:0 0 10px}
+  body.crm .grid.is-cards .grid-scroll{overflow:visible;max-height:none;border:0;background:transparent}
+  body.crm .grid.is-cards :is(.g-table,thead,tbody,tfoot){display:block;width:100%;min-width:0}
+  body.crm .grid.is-cards colgroup{display:none}
+  body.crm .grid.is-cards thead tr{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+  body.crm .grid.is-cards thead tr::-webkit-scrollbar{display:none}
+  body.crm .grid.is-cards thead th{position:relative;left:auto;flex:none;display:flex;align-items:center;height:auto;padding:0 2px 0 0;border:1px solid var(--ctrl-line);border-radius:999px;background:var(--card);overflow:visible}
+  body.crm .grid.is-cards thead th[aria-sort=ascending],body.crm .grid.is-cards thead th[aria-sort=descending]{border-color:var(--accent);background:var(--tint-accent)}
+  body.crm .grid.is-cards .g-th{width:auto;height:42px;padding:0 4px 0 14px;font-size:.8125rem}
+  body.crm .grid.is-cards .g-filter{position:static;width:40px;height:40px;border-radius:999px}
+  body.crm .grid.is-cards .g-resize{display:none}
+  body.crm .grid.is-cards tbody tr{display:flex;flex-wrap:wrap;align-items:stretch;margin:0 0 10px;padding:6px;background:var(--card);border:1px solid var(--card-line);border-radius:14px;box-shadow:var(--shadow-1)}
+  body.crm .grid.is-cards tbody tr.is-overdue{box-shadow:inset 4px 0 0 var(--c-danger-line),var(--shadow-1)}
+  body.crm .grid.is-cards :is(tbody,tfoot) :is(th,td){position:relative;left:auto;display:flex;flex-direction:column;justify-content:center;gap:1px;height:auto;min-height:48px;padding:6px 8px;border:0;border-radius:8px;background:transparent;white-space:normal;overflow:hidden;font-size:.875rem;box-shadow:none;font-family:var(--font)}
+  body.crm .grid.is-cards :is(tbody,tfoot) :is(th,td)::before{content:attr(data-label);font-size:.6875rem;font-weight:600;letter-spacing:.03em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.crm .grid.is-cards tbody td{flex:1 1 30%;min-width:96px}
+  body.crm .grid.is-cards tbody th{flex:1 1 100%;min-height:36px;padding-bottom:0;font-family:var(--mono);font-size:.75rem}
+  body.crm .grid.is-cards tbody .g-title{flex:1 1 100%;min-height:40px;padding-top:0;font-size:1rem}
+  /* Blank cells gather at the foot of the card as small "+ field" chips: still a tap away, without the bulk. */
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor)){order:9;flex:0 0 auto;min-width:0;flex-direction:row;align-items:center;min-height:36px;margin:4px 3px 0;padding:0 12px;border:1px dashed var(--ctrl-line);border-radius:999px;font-size:.75rem}
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor))::before{content:"+ " attr(data-label);font-size:.75rem;letter-spacing:0;color:var(--ink-2)}
+  body.crm .grid.is-cards tbody td:has(>.g-empty):not(:has(.g-editor))>.g-empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .grid.is-cards tbody td:has(.g-editor){order:9;flex:1 1 100%}
+  body.crm .grid.is-cards tbody td.is-ro:has(>.g-empty){display:none}
+  body.crm .grid.is-cards tbody .g-title a{font-weight:700}
+  body.crm .grid.is-cards tbody th::before,body.crm .grid.is-cards tbody .g-title::before{display:none}
+  body.crm .grid.is-cards .num{text-align:left}
+  body.crm .grid.is-cards tbody tr:hover>*{background-color:transparent}
+  body.crm .grid.is-cards tbody tr>.is-sel{background-color:var(--c2-sel)}
+  body.crm .grid.is-cards tbody .is-active{box-shadow:inset 0 0 0 2px var(--c-info-line)}
+  /* Until the person taps into the sheet, the remembered cursor stays quiet. */
+  body.crm .grid.is-cards:not(:focus-within) tbody .is-active{box-shadow:none}
+  body.crm .grid.is-cards:not(:focus-within) tbody tr>.is-sel{background-color:transparent}
+  body.crm .grid.is-cards tfoot tr{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));padding:6px;border-radius:14px;background:var(--c2-soft)}
+  body.crm .grid.is-cards tfoot td{border:0}
+  body.crm .grid.is-cards tfoot td:empty{display:none}
+  body.crm .grid.is-cards tfoot td:first-child{grid-column:1/-1;min-height:32px;font-weight:700}
+  body.crm .grid.is-cards tfoot td:first-child::before{display:none}
+  body.crm .grid.is-cards .g-none{padding:20px;border:1.5px dashed var(--ctrl-line);border-radius:14px;text-align:center}
+  body.crm .grid.is-cards .grid-status{padding:0}
+}
+/* --- Calendar: quiet weekday header, the day as a number (today in brick), events as soft rounded chips. --- */
+body.crm .cal-tools{gap:8px;align-items:center}
+body.crm .cal-tools select{min-height:36px;border-radius:999px;font-weight:600;font-size:.8125rem;padding-left:14px}
+body.crm .cal-legend{gap:6px 14px;margin:12px 0 10px;font-size:.75rem}
+body.crm .cal-legend li::before{width:10px;height:10px;border:0;border-radius:999px;background:var(--k-line)}
+body.crm .cal-legend li.is-clash::before{background:transparent;box-shadow:inset 0 0 0 2px var(--c-danger-line)}
+body.crm .cal{border-top:1px solid var(--card-line);border-left:1px solid var(--card-line)}
+body.crm .cal-h{padding:10px 10px 8px;border:0;border-bottom:1px solid var(--card-line);background:var(--card);font-size:.6875rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+body.crm .cal-d{gap:6px;padding:8px;border-right:1px solid var(--card-line);border-bottom:1px solid var(--card-line);background:var(--card)}
+body.crm .cal-d.is-weekend{background:color-mix(in srgb,var(--c2-soft) 55%,var(--card))}
+body.crm .cal-d.is-out{background:var(--c2-soft)}
+body.crm .cal-d.is-out .cal-dn{color:var(--ink-2);font-weight:500}
+body.crm .cal-d:nth-child(7n+7){border-right:0}
+body.crm .cal-n{display:flex;align-items:center;gap:6px;color:var(--ink-2);font-size:.75rem}
+body.crm .cal-dn{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 4px;border-radius:999px;font-size:.875rem;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+body.crm .cal-wd{display:none}
+body.crm .cal-d.is-today{background:color-mix(in srgb,var(--tint-accent) 45%,var(--card))}
+body.crm .cal-d.is-today .cal-n{padding:0;background:none;color:var(--accent)}
+body.crm .cal-d.is-today .cal-dn{background:var(--accent);color:#fff}
+html[data-theme=dark] body.crm .cal-d.is-today .cal-dn{color:#1c1b1a}
+body.crm .cal-es{display:grid;gap:4px;min-width:0}
+body.crm .cal-e{gap:1px;padding:6px 8px 6px 10px;border:0;border-radius:8px;background:var(--k-bg,var(--c-neutral-bg));box-shadow:inset 3px 0 0 var(--k-line,var(--c-neutral-line));font-size:.75rem;line-height:1.3}
+body.crm .cal-e:hover{box-shadow:inset 3px 0 0 var(--k-line),0 0 0 1px var(--k-line);color:var(--ink)}
+body.crm .cal-e:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px}
+body.crm .cal-e .cal-k{font-size:.6875rem;font-weight:700;letter-spacing:.02em}
+body.crm .cal-p{font-weight:600;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.crm .cal-w{font-size:.6875rem}
+body.crm .cal-e.is-client{background:var(--card);box-shadow:inset 0 0 0 1px var(--k-line),inset 3px 0 0 var(--k-line);opacity:.85}
+body.crm .cal-e.is-clash{outline:0;box-shadow:inset 3px 0 0 var(--c-danger-line),inset 0 0 0 2px var(--c-danger-line)}
+@media (max-width:767px){
+  /* A phone reads the week as an agenda: the date in a column on the left, the day's work on the right. */
+  body.crm .cal-tools{flex-wrap:wrap}
+  body.crm .cal-tools select{flex:1 1 0;min-width:0;min-height:44px}
+  body.crm .cal-tools .g-tool{flex:none}
+  body.crm .cal{border:1px solid var(--card-line)}
+  body.crm .cal-d{display:grid;grid-template-columns:52px 1fr;align-items:start;gap:10px;padding:12px;border-right:0}
+  body.crm .cal-d:not(:has(.cal-e)):not(.is-today){display:none}
+  body.crm .cal-d.is-weekend,body.crm .cal-d.is-out{background:var(--card)}
+  body.crm .cal-d:last-child{border-bottom:0}
+  body.crm .cal-n{flex-direction:column;align-items:center;gap:0}
+  body.crm .cal-dn{min-width:40px;height:40px;font-size:1.125rem}
+  body.crm .cal-wd{display:block;font-size:.6875rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:center;white-space:nowrap}
+  body.crm .cal-d.is-today .cal-wd{color:var(--accent)}
+  body.crm .cal-e{padding:10px 12px 10px 14px;font-size:.8125rem;min-height:44px}
+  body.crm .cal-e .cal-k{font-size:.75rem}
+}
+
+/* --- Timeline: one card, quiet week heads, rounded bars, today as a brick line. --- */
+body.crm .tl-scroll{border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);box-shadow:var(--shadow-1)}
+body.crm .tl-head,body.crm .tl-row{min-height:40px;border-bottom:1px solid var(--card-line)}
+body.crm .tl-row:last-child{border-bottom:0}
+body.crm .tl-row:hover{background:var(--ctrl-hover)}
+body.crm .tl-head{background:var(--c2-soft);font-size:.6875rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+body.crm .tl-w{border-left-color:var(--card-line)}
+body.crm .tl-name{position:sticky;left:0;z-index:2;background:inherit;font-weight:600;font-size:.8125rem}
+body.crm .tl-row .tl-name{background:var(--card)}
+body.crm .tl-name:hover{color:var(--accent)}
+body.crm .tl-bar{height:26px;line-height:26px;margin:0 2px;padding:0 8px;border:0;border-radius:999px;box-shadow:inset 3px 0 0 var(--k-line,var(--c-neutral-line));font-size:.6875rem;font-weight:600;color:var(--k-fg,var(--ink));min-width:max-content;position:relative;z-index:1}
+body.crm .tl-w,body.crm .tl-head .tl-name{grid-row:1}
+body.crm .tl-bar:hover{box-shadow:inset 0 0 0 1px var(--k-line)}
+body.crm .tl-today{width:2px;border-radius:2px}
+@media (max-width:767px){body.crm .tl-head,body.crm .tl-row{grid-template-columns:140px repeat(var(--tl-days),minmax(10px,1fr))}}
+/* --- Dashboard: tiles with a quiet label, a large figure and a dot for its tone; columns for money by month. --- */
+body.crm .dash-tiles{gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+body.crm .dash-tile{gap:4px;padding:14px 16px;border-top:1px solid var(--card-line);align-content:start;position:relative;transition:border-color .15s,box-shadow .15s}
+body.crm .dash-tile .stat-dt{display:flex;align-items:center;gap:6px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .dash-tile[class*=tone-] .stat-dt::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--dot,var(--muted));flex:none}
+body.crm .dash-tile.tone-ok{--dot:var(--c-ok-line)}body.crm .dash-tile.tone-info{--dot:var(--c-info-line)}body.crm .dash-tile.tone-warn{--dot:var(--c-warn-line)}body.crm .dash-tile.tone-danger{--dot:var(--c-danger-line)}
+body.crm .dash-v{font-size:1.75rem;font-weight:700;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+body.crm .dash-tile .note{font-size:.75rem;color:var(--muted);margin:0}
+body.crm .dash-tile.is-link::after{content:"";position:absolute;top:16px;right:14px;width:7px;height:7px;border-top:1.6px solid var(--muted);border-right:1.6px solid var(--muted);transform:rotate(45deg)}
+body.crm .dash-tile.is-link:hover{border-color:var(--ctrl-line);box-shadow:0 4px 14px rgba(28,27,26,.10)}
+body.crm .dash-tile.is-link:focus-visible{outline:3px solid var(--tint-accent);outline-offset:1px;border-color:var(--accent)}
+body.crm .dash-grid{gap:16px;margin-top:16px}
+body.crm .dash-grid>.ctl{padding:18px;margin:0;align-content:start;align-self:stretch}
+body.crm .dash-grid>.ctl>.note{margin:12px 0 0;font-size:.75rem;color:var(--muted)}
+body.crm .dash-grid>.ctl:not(.dash-wide)>.hint{margin:0;padding:14px 16px;border:1px dashed var(--ctrl-line);border-radius:10px;color:var(--ink-2)}
+body.crm .dash-grid .panel-h{margin-bottom:14px}
+body.crm .dash-bars{gap:10px}
+body.crm .dash-bars li{grid-template-columns:minmax(80px,32%) 1fr auto;gap:10px;font-size:.8125rem}
+body.crm .dash-bar{height:8px;border-radius:999px;background:var(--track);overflow:hidden}
+body.crm .dash-bar span{border-radius:999px}
+body.crm .dash-bn{font-weight:700}
+/* The funnel: each step a bar from the left, the share that went on under it. */
+body.crm .dash-funnel{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+body.crm .dash-funnel li{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:baseline}
+body.crm .dash-fl{grid-row:1;grid-column:1;font-size:.8125rem;font-weight:600;color:var(--ink-2)}
+body.crm .dash-fn{grid-row:1;grid-column:2;font-size:1.125rem;font-weight:700;font-variant-numeric:tabular-nums}
+body.crm .dash-fb{grid-row:2;grid-column:1/-1;height:12px;border-radius:999px;background:var(--track);overflow:hidden}
+body.crm .dash-fb span{display:block;height:100%;border-radius:999px;background:var(--c-info-line)}
+body.crm .dash-funnel li:last-child .dash-fb span{background:var(--c-ok-line)}
+body.crm .dash-fc{grid-row:1;grid-column:1;justify-self:end;font-size:.6875rem;font-weight:600;color:var(--muted)}
+/* Columns: value on top, a rounded column, the month below; a zero month is a thin line. */
+body.crm .dash-cols{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;align-items:end;min-height:180px}
+body.crm .dash-cols li{display:grid;grid-template-rows:auto 130px auto;gap:6px;justify-items:center;min-width:0}
+body.crm .dash-cv{font-size:.6875rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body.crm .dash-cols li.is-zero .dash-cv{color:var(--muted);font-weight:500}
+body.crm .dash-col{display:flex;align-items:flex-end;width:100%;max-width:44px;height:100%;border-bottom:1px solid var(--ctrl-line)}
+body.crm .dash-col span{display:block;width:100%;min-height:2px;border-radius:8px;background:var(--c-info-line)}
+body.crm .bars-ok .dash-col span{background:var(--c-ok-line)}
+body.crm .dash-cl{font-size:.6875rem;color:var(--ink-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* Tables of figures: proportional digits that line up, a quiet head, rows split by thin lines. */
+body.crm .dash-table{font-size:.8125rem;font-variant-numeric:tabular-nums}
+body.crm .dash-table :is(th,td){padding:10px 12px;border-top:1px solid var(--card-line);font-family:var(--font)}
+body.crm .dash-table thead th{border-top:0;font-size:.6875rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+body.crm .dash-table .num{text-align:right}
+body.crm .dash-table tbody tr:hover{background:var(--ctrl-hover)}
+body.crm .dash-table tfoot :is(th,td){border-top:1px solid var(--ctrl-line);font-weight:700}
+body.crm .dash-pipe-t th[scope=row] a{text-decoration:none;font-weight:600;color:var(--ink)}
+body.crm .dash-pipe-t th[scope=row] a:hover{color:var(--accent)}
+body.crm .dash-mini{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:76px}
+body.crm .dash-mini::before{content:"";width:calc(var(--w) * .44);max-width:44px;height:6px;border-radius:999px;background:var(--c-info-line);opacity:.8}
+@media (max-width:767px){
+  body.crm .dash-tiles{grid-template-columns:1fr 1fr;gap:8px}
+  body.crm .dash-tile{padding:12px 14px}
+  body.crm .dash-v{font-size:1.375rem}
+  body.crm .dash-grid{grid-template-columns:1fr}
+  body.crm .dash-cols{gap:4px}
+  body.crm .dash-cols li{grid-template-rows:auto 110px auto}
+}
+@media (max-width:600px){
+  /* A table of figures on a phone: each row a compact block, its figures three to a line, label over value. */
+  body.crm .dash-table.has-labels:not(.co-table) tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;padding:12px 14px;border-bottom:1px solid var(--card-line)}
+  body.crm .dash-table.has-labels:not(.co-table) tbody tr:last-child{border-bottom:0}
+  body.crm .dash-table.has-labels:not(.co-table) tbody :is(th,td){display:flex;flex-direction:column;gap:1px;padding:0;border:0;text-align:left;justify-content:flex-start}
+  body.crm .dash-table.has-labels:not(.co-table) tbody th{grid-column:1/-1;font-size:.875rem}
+  body.crm .dash-table.has-labels:not(.co-table) tbody th::before{display:none}
+  body.crm .dash-table.has-labels:not(.co-table) tbody td[data-label]::before{font-size:.6875rem;font-weight:600;color:var(--muted)}
+  body.crm .dash-table.has-labels:not(.co-table) .dash-mini{justify-content:flex-start;min-width:0}
+  body.crm .dash-table.has-labels:not(.co-table) .dash-mini::before{display:none}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot{display:block}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot tr{display:flex;justify-content:space-between;padding:12px 14px}
+  body.crm .dash-table.has-labels:not(.co-table) tfoot td:empty{display:none}
+  body.crm .site-ops .dash-table.has-labels tbody tr{grid-template-columns:auto 1fr auto auto;align-items:center;padding:8px 0}
+  body.crm .site-ops .dash-table.has-labels tbody th{grid-column:auto}
+  body.crm .site-ops .dash-table.has-labels tbody td::before{display:none}
+  body.crm .co-table.has-labels tbody :is(th,td)::before{display:none}
+  body.crm .co-table.has-labels tbody :is(th,td){display:block}
+}
+
+/* --- Companies: rows with an initials circle and the kind as a pill; the add form on one line. --- */
+body.crm .co-new{max-width:none;padding:14px 16px}
+body.crm .co-new .panel-h{font-size:.9375rem;margin-bottom:8px}
+body.crm .co-new-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+body.crm .co-new-row .field{margin:0}
+body.crm .co-new-row .btn{min-height:38px;border-radius:999px;padding:0 18px}
+body.crm .co-table{border:1px solid var(--card-line);box-shadow:var(--shadow-1)}
+body.crm .co-table th[scope=row]{font-family:var(--font)}
+body.crm .co-name{display:inline-flex;align-items:center;gap:10px;font-weight:600;color:var(--ink);text-decoration:none}
+body.crm .co-name:hover span{color:var(--accent);text-decoration:underline}
+body.crm .co-av{width:32px;height:32px;font-size:11px;flex:none}
+body.crm .co-av-l{width:52px;height:52px;font-size:17px;border-radius:14px}
+body.crm .co-kind{background:var(--track);color:var(--ink-2)}
+body.crm .co-contact{color:var(--ink-2)}
+body.crm .co-head{justify-content:flex-start;align-items:center;gap:14px}
+body.crm .co-person{align-items:center;gap:12px}
+body.crm .co-person>span:nth-child(2){flex:1;min-width:0}
+body.crm .co-person>span:nth-child(2) .note{display:block;margin-top:2px}
+body.crm [data-person-add]{display:grid;gap:10px;margin-top:12px}
+body.crm [data-person-add] .btn{justify-self:start;border-radius:999px}
+body.crm .co-dupes .dupe{border-top-color:var(--card-line);padding:10px 0}
+@media (max-width:767px){
+  body.crm .co-new-row{grid-template-columns:1fr 1fr}
+  body.crm .co-new-row .field:first-child{grid-column:1/-1}
+  body.crm .co-new-row .btn{min-height:44px}
+  /* The list as cards on a phone: the name with its circle, kind and count under it. */
+  body.crm .co-table,body.crm .co-table tbody{display:block}
+  body.crm .co-table thead{display:none}
+  body.crm .co-table tr{display:grid;grid-template-columns:auto 1fr auto;column-gap:12px;padding:12px 14px;border-top:1px solid var(--card-line)}
+  body.crm .co-table tr:first-child{border-top:0}
+  body.crm .co-table tbody tr{border-bottom:0}
+  body.crm .co-table :is(th,td){padding:0;border:0}
+  body.crm .co-table th[scope=row]{grid-column:1/3}
+  body.crm .co-table .co-name{min-height:44px}
+  body.crm .co-table .co-n{grid-column:3;grid-row:1;align-self:center;color:var(--muted)}
+  body.crm .co-table .co-kind-c{grid-column:2/4;padding-left:0}
+  body.crm .co-table .co-contact{grid-column:2/4;font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.crm .co-table .co-kind-c,body.crm .co-table .co-contact{margin-left:42px;grid-column:1/4}
+}
+
+/* --- Mail: one card of rows as in a mail client; the sender's circle, a line of the text, unread in bold. --- */
+body.crm .mail-list{gap:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overflow:hidden}
+body.crm .mail-list>.mail,body.crm .mail-list>.mail-thread{border:0;border-radius:0;box-shadow:none;background:transparent}
+body.crm .mail-list>*+*{border-top:1px solid var(--card-line)}
+body.crm .mail{border-left:0}
+body.crm .mail summary{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"av who when" "av subj subj" "av snip snip";gap:2px 12px;align-items:center;padding:12px 16px;list-style:none;position:relative}
+body.crm .mail summary::-webkit-details-marker{display:none}
+body.crm .mail summary:hover{background:var(--ctrl-hover)}
+body.crm .mail summary:focus-visible{outline:3px solid var(--tint-accent);outline-offset:-3px}
+body.crm .mail-av{grid-area:av;align-self:start;width:40px;height:40px;font-size:13px}
+body.crm .mail-dir{position:absolute;left:44px;top:38px;display:grid;place-items:center;width:18px;height:18px;border-radius:999px;background:var(--card);box-shadow:0 0 0 1px var(--card-line);font-size:11px;line-height:1;color:var(--ink-2)}
+body.crm .mail-who{grid-area:who;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mail-who strong{color:var(--ink);font-weight:600}
+body.crm .mail-addr{color:var(--muted)}
+body.crm .mail-when{grid-area:when;grid-column:auto;grid-row:auto;font-size:.75rem;color:var(--muted);white-space:nowrap}
+body.crm .mail-subj{grid-area:subj;font-size:.875rem;font-weight:500;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mail-snip{grid-area:snip;font-size:.8125rem;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mail.is-waiting>summary .mail-who strong,body.crm .mail.is-waiting>summary .mail-subj{font-weight:700}
+body.crm .mail.is-waiting>summary::before{content:"";position:absolute;left:5px;top:50%;width:7px;height:7px;margin-top:-3px;border-radius:999px;background:var(--c-info-line)}
+body.crm .mail[open]>summary{background:var(--c2-soft)}
+body.crm .mail[open]>summary .mail-snip{display:none}
+body.crm .mail-body{padding:12px 16px 16px 68px;gap:10px}
+body.crm .mail-text{border-top:0;padding:0;font-size:.875rem;line-height:1.55;color:var(--ink)}
+body.crm .mail-body>.btn{justify-self:start;border-radius:999px}
+body.crm .mail-assign{gap:8px}
+body.crm .mail-assign .btn{border-radius:999px;box-shadow:none}
+body.crm .mail-thread{padding:0;gap:0}
+body.crm .mail-thread.is-waiting{box-shadow:inset 3px 0 0 var(--c-info-line)}
+body.crm .mail-thread-h{margin:0;padding:12px 16px 4px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mail-thread>.mail{border:0;box-shadow:none;border-radius:0;margin-left:0}
+body.crm .mail-thread>.mail summary{padding-left:28px}
+body.crm .mail-thread>.mail .mail-dir{left:56px}
+body.crm .mail-panel .mail-list{margin-bottom:8px}
+body.crm .mail-side .ctl{padding:16px}
+@media (min-width:1100px){
+  body.crm .mail-view{display:grid;grid-template-columns:minmax(0,1fr) 360px;column-gap:24px;align-items:start}
+  body.crm .mail-view>*{grid-column:1/-1}
+  body.crm .mail-view>.mail-list,body.crm .mail-view>.callout{grid-column:1}
+  body.crm .mail-view>.mail-side{grid-column:2;grid-row:span 2;margin-top:0;grid-template-columns:1fr}
+}
+@media (max-width:767px){
+  body.crm .mail summary{grid-template-columns:36px minmax(0,1fr) auto;padding:12px}
+  body.crm .mail-av{width:36px;height:36px;font-size:12px}
+  body.crm .mail-dir{left:36px;top:34px}
+  body.crm .mail-thread>.mail .mail-dir{left:52px}
+  body.crm .mail-addr{display:none}
+  body.crm .mail-body{padding:12px}
+  body.crm .mail-view{margin:0}
+}
+
+/* --- On site: a card per visit with the kind as a pill, the job as a title, actions as round pills. --- */
+body.crm .site-card{padding:16px}
+body.crm .site>.hint{margin:0 0 16px;color:var(--ink-2)}
+body.crm .site-card>.hint{margin:0;font-size:.8125rem;color:var(--muted)}
+body.crm .site-when{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .site-when .tag{font-size:.75rem}
+body.crm .site-h{font-size:1.0625rem;font-weight:700;letter-spacing:-.01em;margin:6px 0 12px}
+body.crm .site-h a{text-decoration:none;color:var(--ink)}
+body.crm .site-h a:hover{color:var(--accent)}
+body.crm .site-acts{gap:8px}
+body.crm .site-acts .btn{border-radius:999px;min-height:40px;padding:0 16px;box-shadow:none}
+body.crm .site-acts .btn .ico{width:18px;height:18px}
+body.crm .site-ops{margin:0 0 12px;border-radius:10px;background:var(--c2-soft);padding:4px 12px}
+body.crm .site-ops summary{min-height:40px;display:flex;align-items:center;font-weight:600;color:var(--ink-2);cursor:pointer}
+body.crm .site-ops .dash-table{background:transparent}
+body.crm .site-ops .dash-table :is(th,td){padding:8px 6px}
+body.crm .ho-form fieldset{margin-bottom:18px}
+body.crm .ho-form .task-cl-list{list-style:none;padding:0;margin:0;display:grid;gap:0;border:1px solid var(--card-line);border-radius:var(--r-m);overflow:hidden}
+body.crm .ho-form .task-cl-list li+li{border-top:1px solid var(--card-line)}
+body.crm .ho-form .task-cl-list label{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 14px;cursor:pointer}
+body.crm .ho-form .task-cl-list label:hover{background:var(--ctrl-hover)}
+body.crm .ho-form .task-cl-list input{width:20px;height:20px;flex:none}
+body.crm .ho-form .task-cl-list label:has(input:checked){background:color-mix(in srgb,var(--c-ok-bg) 70%,var(--card))}
+body.crm .ho-sig{border:1.5px dashed var(--ctrl-line);border-radius:var(--r-m)}
+@media (max-width:767px){body.crm .site-acts .btn{min-height:44px}body.crm .site-card{padding:14px}}
+
+/* --- Enquiries: one card of rows, the new ones marked by a dot, the name first. --- */
+body.crm .enq-list{gap:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overflow:hidden}
+body.crm .enq-list>.enq{border:0;border-radius:0;box-shadow:none;background:transparent}
+body.crm .enq-list>.enq+.enq{border-top:1px solid var(--card-line)}
+body.crm .enq.is-new{border-left:0}
+body.crm .enq summary{padding:12px 16px;gap:2px 12px;position:relative;list-style:none}
+body.crm .enq summary::-webkit-details-marker{display:none}
+body.crm .enq summary:hover{background:var(--ctrl-hover)}
+body.crm .enq summary:focus-visible{outline:3px solid var(--tint-accent);outline-offset:-3px}
+body.crm .enq.is-new>summary::before{content:"";position:absolute;left:5px;top:20px;width:7px;height:7px;border-radius:999px;background:var(--c-info-line)}
+body.crm .enq-ref{font-family:var(--mono);font-size:.6875rem;color:var(--muted)}
+body.crm .enq-name{font-size:.9375rem}
+body.crm .enq[open]>summary{background:var(--c2-soft)}
+body.crm .enq-body{padding:14px 16px 16px}
+/* ==================== END CRM UI 2 — C ==================== */
+
+/* ==================== CRM UI 2 — integration (after A, B, C) ==================== */
+@media (max-width:767px){body.crm .btn.crm-new{border-radius:999px}}
+/* The board's tools: the search as a rounded field with its icon; grouping and CSV small, on one line. */
+body.crm .board-tools input#crm-q{flex:1 1 220px;min-height:40px;border-radius:999px;border-color:transparent;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%236f6a62' stroke-width='1.8' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") no-repeat 14px 50%;padding-left:42px;box-shadow:var(--shadow-1)}
+body.crm .board-tools select#list-group{width:auto;flex:0 1 auto;min-height:40px;border-radius:999px}
+body.crm .board-tools [data-list-csv]{border-radius:999px;min-height:40px}
+@media (max-width:767px){body.crm .board-tools{display:flex;flex-wrap:wrap;gap:8px}body.crm .board-tools input#crm-q{flex-basis:100%}body.crm .board-tools select#list-group{flex:1 1 auto}}
+/* ==================== CRM UI 3 — E (flows) ====================
+   Forms on the project card and on site, for a thumb (js/portal/flows.js): an error is written under its field, a form
+   opened from a quick action comes up as a sheet with its save button on the bottom edge, the next contact's fields
+   follow their tick. Phone first; a computer keeps the side forms. */
+body.crm .field-err{display:block;margin-top:6px;font-size:.8125rem;line-height:1.35;font-weight:500;color:var(--c-danger-fg)}
+body.crm .field-err::before{content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;border-radius:50%;background:currentColor;vertical-align:middle}
+body.crm label.consent+.field-err{margin:-4px 0 4px}
+body.crm [aria-invalid=true]:not([type=checkbox]):not([type=radio]){border-color:var(--c-danger-line)!important;box-shadow:0 0 0 3px var(--c-danger-bg)}
+body.crm input[type=checkbox][aria-invalid=true]{outline:2px solid var(--c-danger-line);outline-offset:2px}
+body.crm canvas[aria-invalid=true]{outline:2px solid var(--c-danger-line);outline-offset:2px}
+html[data-theme=dark] body.crm .field-err{color:#f0a493}
+html[data-theme=dark] body.crm [aria-invalid=true]:not([type=checkbox]):not([type=radio]){box-shadow:0 0 0 3px rgba(240,164,147,.25)}
+body.crm .task-form [data-plan-fields] input:disabled{opacity:.5}
+body.crm .pay-act{margin-left:6px;vertical-align:middle}
+body.crm .e-sheet-head{display:none}
+@media (max-width:767px){
+  body.crm.e-sheet-open{overflow:hidden}
+  body.crm .e-sheet-bg{position:fixed;inset:0;z-index:80;background:rgba(20,18,16,.45);animation:e-fade .2s ease}
+  body.crm form.e-sheet.e-sheet{position:fixed;left:0;right:0;bottom:0;z-index:81;display:grid;gap:16px;align-content:start;max-height:88dvh;margin:0;padding:0 20px calc(16px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:var(--card)!important;color:var(--ink);border:0;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:e-up .24s var(--ease, ease);transition:transform .2s ease}
+  body.crm .e-sheet .e-sheet-head{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -20px;padding:24px 12px 8px 20px;background:var(--card);touch-action:none}
+  body.crm .e-sheet .e-sheet-head .qd-grip{display:block;position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line)}
+  body.crm .e-sheet .e-sheet-head .qd-x{width:44px;height:44px}
+  body.crm .e-sheet>.panel-h,body.crm .e-sheet>h3.panel-h{display:none}
+  body.crm .e-sheet .field{margin:0}
+  body.crm .e-sheet .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  body.crm .e-sheet .field-row:has(.linker){grid-template-columns:1fr}
+  /* the save stays on the bottom edge while the form scrolls under it */
+  body.crm .e-sheet>button[type=submit]{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;justify-content:center;border-radius:999px;box-shadow:0 0 0 8px var(--card),0 12px 0 8px var(--card)}
+  body.crm .e-sheet.is-flash{animation:none}
+  /* the handover record: the save right under the signature (not pinned: a bar over the signature box gets in the
+     way of the finger), the signature box full width */
+  body.crm .ho-acts{display:flex;gap:8px}
+  body.crm .ho-acts .btn{flex:1;justify-content:center;border-radius:999px}
+  body.crm .ho-sig{width:100%;height:auto;touch-action:none}
+  /* long notes and messages get room for a thumb */
+  body.crm .composer textarea,body.crm .feed-compose textarea{min-height:88px}
+}
+@keyframes e-up{from{transform:translateY(100%)}}
+@keyframes e-fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){body.crm form.e-sheet,body.crm .e-sheet-bg{animation:none}}
+
+/* ==================== CRM UI 3 — F (data views) ====================
+   Deep audit 28.11.2026 of the data views on a computer (1366 and 1920 wide) and on a phone: a wide screen is used
+   for two panes where they help (enquiries and mail: the list on the left, the open one beside it), the sheet gets
+   compact rows and readable figures, the board says what each lane is worth and folds empty lanes, the dashboard's
+   charts stand on a scale. Only presentation: no data or logic changes. */
+
+/* --- Master and detail (enquiries, mail). The list keeps its rows; on a computer the open row's content shows in
+   a pane beside the list (details::details-content placed in the second column); elsewhere it folds open. --- */
+body.crm .md-pick,body.crm .enq-read-h,body.crm .mail-read-h{display:none}
+body.crm .enq-invite input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;margin:0}
+body.crm .enq-st{display:inline-flex;align-items:center;min-height:22px;padding:0 9px;border-radius:999px;font-size:.75rem;font-weight:650;background:var(--c-neutral-bg);color:var(--c-neutral-fg)}
+body.crm .enq-st.tone-info{background:var(--c-info-bg);color:var(--c-info-fg)}
+body.crm .enq-st.tone-ok{background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .enq-body>.spec{max-width:760px}
+body.crm .enq-body>.spec th[scope=row]{width:34%;color:var(--ink-2);font-weight:500}
+body.crm .enq-body>.spec td{font-family:var(--font)}
+@media (min-width:1100px){
+  @supports selector(::details-content){
+    body.crm .md-list{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);grid-template-rows:repeat(var(--md-n),auto) 1fr;column-gap:20px;align-items:start;overflow:visible;background:transparent;border:0;border-radius:0;box-shadow:none}
+    /* The list column as one card behind the rows, as tall as the pane beside it. */
+    body.crm .md-list{position:relative}
+    body.crm .md-list::before{content:"";position:absolute;inset:0;grid-column:1/2;grid-row:1/-1;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
+    body.crm .md-list>details,body.crm .md-list>.mail-thread{display:contents}
+    body.crm .md-list>details>summary,body.crm .md-list>.mail-thread>details>summary,body.crm .md-list>.mail-thread>.mail-thread-h{grid-column:1;position:relative;z-index:1;margin:0 1px;border-top:1px solid var(--card-line)}
+    body.crm .md-list>:first-child>summary,body.crm .md-list>.mail-thread:first-child>.mail-thread-h{border-top:0;border-radius:var(--r-m) var(--r-m) 0 0}
+    body.crm .md-list>details[open]>summary,body.crm .md-list>.mail-thread>details[open]>summary{background:var(--c2-sel);box-shadow:inset 3px 0 0 var(--accent)}
+    body.crm .md-list>details::details-content,body.crm .md-list>.mail-thread>details::details-content{grid-column:2;grid-row:1/-1;align-self:start;position:sticky;top:calc(var(--bar-h,56px) + 12px);max-height:calc(100vh - var(--bar-h,56px) - 28px);overflow:auto;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1);overscroll-behavior:contain}
+    body.crm .md-list>details:not([open])::details-content,body.crm .md-list>.mail-thread>details:not([open])::details-content{display:none}
+    body.crm .md-list>.md-pick{position:relative;display:grid;place-items:center;grid-column:2;grid-row:1/-1;align-self:stretch;min-height:280px;margin:0;padding:24px;border:1.5px dashed var(--ctrl-line);border-radius:var(--r-m);color:var(--muted);font-size:.875rem;text-align:center}
+    body.crm .md-list:has(details[open])>.md-pick{display:none}
+    body.crm .md-list .enq-read-h,body.crm .md-list .mail-read-h{display:block;padding-bottom:12px;border-bottom:1px solid var(--card-line)}
+    body.crm .md-list .enq-read-h h2,body.crm .md-list .mail-read-h h2{margin:0 0 4px;font-size:1.25rem;font-weight:700;letter-spacing:-.015em;line-height:1.25}
+    body.crm .md-list .enq-read-h .note,body.crm .md-list .mail-read-h .note{margin:0;font-size:.8125rem;line-height:1.8;color:var(--ink-2)}
+    body.crm .md-list .enq-body{padding:20px 24px 24px;gap:18px}
+    body.crm .md-list .mail-body{padding:20px 24px 24px}
+    body.crm .md-list .mail-text{max-width:72ch}
+    /* In the list column the rows are narrower: the reference and the status stack. */
+    body.crm .md-list .enq summary{grid-template-columns:minmax(0,1fr) auto}
+    body.crm .md-list .enq summary .enq-ref{grid-column:1}
+    body.crm .md-list .enq summary .enq-name{grid-column:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    body.crm .md-list .enq summary .enq-meta{grid-column:1}
+    body.crm .md-list .enq summary .enq-foot{grid-column:2;grid-row:1/4}
+    body.crm .md-list .mail summary .mail-addr{display:none}
+    /* Mail: the list and pane take the width; the mailboxes and contacts sit at the side on a wide screen, below on a laptop. */
+    body.crm .mail-view{display:block}
+    body.crm .mail-view>.mail-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:20px}
+  }
+}
+@media (min-width:1600px){
+  @supports selector(::details-content){
+    body.crm .mail-view{display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:20px;align-items:start}
+    body.crm .mail-view>*{grid-column:1/-1}
+    body.crm .mail-view>.mail-list,body.crm .mail-view>.callout{grid-column:1}
+    body.crm .mail-view>.mail-side{grid-column:2;grid-row:span 3;margin-top:0;grid-template-columns:1fr}
+    body.crm .md-list{grid-template-columns:minmax(340px,420px) minmax(0,1fr)}
+  }
+}
+body.crm .md-empty{border:1.5px dashed var(--ctrl-line);background:transparent;box-shadow:none;color:var(--ink-2)}
+
+/* --- Sheet: figures in the interface font with digits that line up; compact rows; a shadow by the pinned column;
+   filter marks as small icons; the keyboard said once under the sheet. --- */
+body.crm .g-table .num,body.crm .g-table tfoot td{font-family:var(--font);font-variant-numeric:tabular-nums;letter-spacing:0}
+body.crm .g-table tfoot td:first-child{font-family:var(--font);font-weight:700}
+body.crm .g-table thead th.num .g-th{justify-content:flex-end;padding-right:6px}
+body.crm .g-filter{display:inline-grid;place-items:center;padding:0;opacity:.55;transition:opacity .12s}
+body.crm .g-table thead th:hover .g-filter,body.crm .g-filter:focus-visible,body.crm .g-filter.is-on{opacity:1}
+body.crm .g-filter .ico{width:14px;height:14px}
+body.crm .g-th:focus-visible,body.crm .g-filter:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
+body.crm .g-sort{color:var(--accent);font-size:.625rem}
+body.crm .grid-scroll{max-height:max(360px,calc(100vh - 300px))}
+body.crm .grid-scroll.is-scrolled-x .g-table :is(tbody th,thead th:first-child,tfoot td:first-child){box-shadow:6px 0 8px -6px rgba(28,27,26,.22)}
+html[data-theme=dark] body.crm .grid-scroll.is-scrolled-x .g-table :is(tbody th,thead th:first-child,tfoot td:first-child){box-shadow:6px 0 8px -6px rgba(0,0,0,.7)}
+body.crm .grid-scroll.is-scrolled-x .g-table tr.is-overdue th{box-shadow:inset 3px 0 0 var(--c-danger-line),6px 0 8px -6px rgba(28,27,26,.22)}
+body.crm .grid.is-compact .g-table{font-size:.78125rem}
+body.crm .grid.is-compact .g-table :is(th,td){height:30px}
+body.crm .grid.is-compact .g-th{height:30px}
+body.crm .grid.is-compact .g-filter{top:4px}
+body.crm .grid.is-compact .g-table .badge{min-height:20px;padding-block:0;font-size:.6875rem}
+body.crm .g-density[aria-pressed=true]{background:var(--c2-sel);border-color:var(--c-info-line)}
+body.crm .grid-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:8px 12px 10px}
+body.crm .grid-foot .grid-status{padding:0;margin-left:auto}
+body.crm .grid-keys{margin:0;font-size:.6875rem;color:var(--muted)}
+@media (hover:none),(pointer:coarse){body.crm .grid-keys{display:none}}
+@media (max-width:767px){
+  body.crm .grid.is-cards .grid-foot{padding:0}
+  body.crm .grid.is-cards .grid-keys{display:none}
+  body.crm .grid.is-cards .g-filter{opacity:1}
+  /* On a phone the sort and filter pills scroll in one row; the density switch belongs to the table view only. */
+  body.crm .grid.is-cards .g-density{display:none}
+}
+
+/* --- Board: lanes say their value and how many are late; empty lanes fold to a strip on a computer and open
+   while a card is dragged, so more of the pipeline fits without scrolling sideways. --- */
+body.crm .col-h{flex-wrap:wrap;row-gap:2px}
+body.crm .col-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .col-sum{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:2px 10px;padding-left:18px;font-size:.75rem;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}
+body.crm .col-late{color:var(--c-danger-fg)}
+body.crm .board{scrollbar-width:thin;scrollbar-color:var(--ctrl-line) transparent}
+@media (min-width:1100px) and (hover:hover) and (pointer:fine){
+  body.crm .board .col.col-empty{width:46px;padding:0 0 10px;opacity:1;transition:width .18s var(--ease,ease)}
+  body.crm .board .col.col-empty .col-h{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:10px;margin:0;padding:14px 0 12px;border-radius:14px;min-height:180px}
+  body.crm .board .col.col-empty .col-t{writing-mode:vertical-rl;white-space:nowrap;overflow:visible;font-size:.75rem;color:var(--ink-2)}
+  body.crm .board .col.col-empty .col-n{order:-1;box-shadow:none;background:transparent;color:var(--ink-2)}
+  body.crm .board .col.col-empty .col-wait{writing-mode:horizontal-tb}
+  body.crm .board .col.col-empty::after{display:none}
+  body.crm #app.is-dragging .board .col.col-empty{width:200px;padding:0 8px 10px}
+  body.crm #app.is-dragging .board .col.col-empty .col-h{flex-direction:row;min-height:0;padding:12px 12px 6px;margin:0 -8px}
+  body.crm #app.is-dragging .board .col.col-empty .col-t{writing-mode:horizontal-tb}
+  body.crm #app.is-dragging .board .col.col-empty .col-n{order:0}
+  body.crm #app.is-dragging .board .col.col-empty::after{display:block}
+}
+@media (prefers-reduced-motion:reduce){body.crm .board .col.col-empty{transition:none}}
+
+/* --- Dashboard: nine figures on one line on a computer; the charts on a scale with gridlines; rows of three. --- */
+@media (min-width:1200px){
+  body.crm .dash-tiles{grid-template-columns:repeat(9,minmax(0,1fr));gap:10px}
+  body.crm .dash-tile{padding:12px 14px}
+  body.crm .dash-v{font-size:clamp(1.25rem,1.45vw,1.75rem)}
+}
+/* On a phone the nine figures as three short rows of three, so the charts start on the second screen. */
+@media (max-width:767px){
+  body.crm .dash-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  body.crm .dash-tile{padding:10px;gap:2px;min-width:0}
+  body.crm .dash-tile .stat-dt{font-size:.6875rem;line-height:1.2;padding-right:8px}
+  body.crm .dash-tile[class*=tone-] .stat-dt::before{width:6px;height:6px}
+  body.crm .dash-v{font-size:1.0625rem;overflow-wrap:anywhere}
+  body.crm .dash-tile .note{font-size:.6875rem;line-height:1.25}
+  body.crm .dash-tile.is-link::after{top:12px;right:8px;width:5px;height:5px}
+}
+@media (min-width:1100px){
+  body.crm .dash-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.crm .dash-money{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+body.crm .dash-money,body.crm .dash-stages{margin-top:16px}
+body.crm .dash-pipe-cash{display:grid}
+body.crm .dash-pipe-cash>.ctl{margin:0;padding:18px;align-content:start}
+body.crm .dash-pipe-cash>.ctl>.note{margin:12px 0 0;font-size:.75rem;color:var(--muted)}
+body.crm .dash-pipe-cash .panel-h{margin-bottom:14px}
+body.crm .dash-chart{--ch:140px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+body.crm .dash-axis{display:flex;flex-direction:column;justify-content:space-between;height:var(--ch);margin-top:22px;font-size:.625rem;font-weight:600;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+body.crm .dash-axis span{transform:translateY(-50%);line-height:1}
+body.crm .dash-axis span:last-child{transform:translateY(50%)}
+body.crm .dash-chart .dash-cols{min-height:0;gap:6px;background:linear-gradient(var(--card-line),var(--card-line)) 0 22px/100% 1px no-repeat,linear-gradient(var(--card-line),var(--card-line)) 0 calc(22px + var(--ch) / 2)/100% 1px no-repeat}
+body.crm .dash-chart .dash-cols li{grid-template-rows:16px var(--ch) auto;gap:6px;border-radius:8px}
+body.crm .dash-chart .dash-cv{line-height:16px}
+body.crm .dash-chart .dash-col{max-width:none;justify-content:center;border-bottom:1px solid var(--ink-2)}
+body.crm .dash-chart .dash-col span{width:min(36px,70%);border-radius:6px 6px 2px 2px;transition:filter .12s}
+body.crm .dash-chart li:hover .dash-col span{filter:brightness(1.12)}
+body.crm .dash-chart li.is-now .dash-cl{font-weight:700;color:var(--ink)}
+body.crm .dash-chart li.is-zero .dash-cv{color:var(--muted)}
+body.crm .dash-chart li.is-zero .dash-col span{display:none}
+@media (min-width:1200px) and (max-width:1499px){body.crm .dash-tile{padding:10px 12px}body.crm .dash-tile .stat-dt{font-size:.6875rem}}
+body.crm .dash-table th.num{text-align:right}
+body.crm .wl-0{color:var(--muted)}
+@media (max-width:767px){body.crm .dash-chart{--ch:110px}}
+
+/* --- Timeline: the project's reference over its name, room for both; today as a faint line on every row. --- */
+body.crm .tl-head,body.crm .tl-row{grid-template-columns:260px repeat(var(--tl-days),minmax(10px,1fr))}
+body.crm .tl-row{min-height:52px}
+body.crm .tl-row .tl-name{display:grid;align-content:center;gap:1px;align-self:stretch;padding:6px 12px;border-right:1px solid var(--card-line);text-decoration:none}
+body.crm .tl-ref{font-family:var(--mono);font-size:.6875rem;font-weight:400;color:var(--muted)}
+body.crm .tl-pn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+body.crm .tl-row .tl-name:hover .tl-pn{color:var(--accent)}
+body.crm .tl-w{padding:0 8px;line-height:40px}
+body.crm .tl-head .tl-today{align-self:end;width:8px;height:8px;margin:0 0 4px -3px;border-radius:999px}
+body.crm .tl-now{grid-row:1;justify-self:start;align-self:stretch;width:2px;background:var(--accent);opacity:.3;pointer-events:none}
+body.crm .tl-bar{grid-row:1;align-self:center}
+@media (max-width:767px){body.crm .tl-head,body.crm .tl-row{grid-template-columns:132px repeat(var(--tl-days),minmax(10px,1fr))}body.crm .tl-row .tl-name{padding:6px 8px}body.crm .tl-pn{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+
+/* --- Calendar: a week fills the height of a laptop, so a busy day is not squeezed. --- */
+@media (min-width:768px){
+  body.crm .cal-week .cal-d{min-height:clamp(160px,calc(100vh - 420px),340px)}
+  body.crm .cal-month .cal-d{min-height:112px}
+  body.crm .cal-todo{max-width:none}
+  body.crm .cal-todo .today-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:0 16px}
+}
+
+/* --- Stage playbook: the stages as numbered cards side by side; a task added on one line. --- */
+body.crm .pb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:16px;align-items:start}
+body.crm .pb-stage{margin:0;padding:16px;gap:10px}
+body.crm .pb-stage .panel-h{display:flex;align-items:center;gap:10px;margin:0;font-size:.9375rem}
+body.crm .pb-step{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.75rem;font-weight:700;flex:none}
+body.crm .pb-name{flex:1;min-width:0}
+body.crm .pb-stage>.hint{margin:0;font-size:.8125rem;color:var(--muted)}
+body.crm .pb-stage .task-list{margin:0}
+body.crm .pb-stage .task{padding:8px 0;gap:8px}
+body.crm .pb-stage .task .btn{border-radius:999px}
+body.crm .pb-stage .task-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin:0;padding-top:12px;border-top:1px solid var(--card-line)}
+body.crm .pb-stage .task-form .field-row{display:grid;grid-template-columns:minmax(0,1fr) 104px 92px;gap:8px;margin:0}
+body.crm .pb-stage .task-form .field{margin:0;min-width:0}
+body.crm .pb-stage .task-form label{font-size:.75rem;line-height:1.25}
+body.crm .pb-stage .task-form .field-row{align-items:end}
+@media (pointer:fine){body.crm .pb-stage .task-form :is(input,select){height:var(--ctl-h,38px);min-height:0}}
+body.crm .pb-stage .task-form .btn{border-radius:999px;min-height:var(--ctl-h,38px)}
+@media (max-width:600px){body.crm .pb-stage .task-form{grid-template-columns:1fr}body.crm .pb-stage .task-form .field-row{grid-template-columns:1fr 1fr}body.crm .pb-stage .task-form .field-row .field:first-child{grid-column:1/-1}body.crm .pb-stage .task-form .btn{justify-self:start;min-height:44px;padding-inline:20px}}
+
+/* --- Inbox and automations: one readable column, left-aligned with the title and its button. --- */
+body.crm #inbox,body.crm #automations{max-width:1120px}
+body.crm .inbox-list{max-width:none}
+body.crm .inbox-i{transition:border-color .12s,box-shadow .12s}
+body.crm .inbox-i:hover{border-color:var(--ctrl-line)}
+body.crm .inbox-main{min-width:0}
+body.crm .rules{max-width:none}
+/* The rule's switch as a switch: a pill with a knob, green when on. */
+body.crm .rule-sw input{appearance:none;-webkit-appearance:none;position:relative;width:40px;height:24px;min-height:0;max-height:24px;min-width:40px;padding:0;border:0;align-self:center;margin:0;border-radius:999px;background:var(--ctrl-line);cursor:pointer;transition:background .15s;flex:none}
+body.crm .rule-sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+body.crm .rule-sw input:checked{background:var(--c-ok-line)}
+body.crm .rule-sw input:checked::after{transform:translateX(16px)}
+body.crm .rule-sw input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (pointer:coarse){body.crm .rule-sw{min-width:44px;min-height:44px;justify-content:center}}
+@media (prefers-reduced-motion:reduce){body.crm .rule-sw input,body.crm .rule-sw input::after{transition:none}}
+
+/* --- Companies: a hover on the rows; the card opens with the kind, the ways to reach them and three figures. --- */
+body.crm .co-table tbody tr:hover{background:var(--ctrl-hover)}
+body.crm .co-head{flex-wrap:wrap}
+body.crm .co-head-t{flex:1 1 320px;min-width:0}
+body.crm .co-head-t .note{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 0}
+body.crm .co-reach{color:var(--ink-2)}
+body.crm .co-stats{display:flex;flex-wrap:wrap;gap:10px;margin:0;align-self:center}
+body.crm .co-stats .stat{min-width:96px}
+@media (max-width:767px){body.crm .co-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:8px}body.crm .co-stats .stat{min-width:0;padding:10px 12px}}
+
+/* --- On site: two visits side by side on a wide screen. --- */
+@media (min-width:1280px){
+  body.crm .site{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;align-items:start}
+  body.crm .site>:not(.site-card){grid-column:1/-1}
+  body.crm .site>.site-card{margin-top:0;margin-bottom:16px}
+}
+/* ==================== END CRM UI 3 — F ==================== */
+
+/* ==================== CRM UI 3 — D (consistency) ====================
+   Audit 28.11.2026 (Pixel 7 and 1366×860, light and dark, EN and PL). One set of tokens for the whole CRM, and the
+   places that did not follow it: type from 10 to 26 px in 14 sizes, uppercase mono labels next to sentence-case
+   ones, references in a typewriter face, controls of 32/34/36/38/40 px side by side in one toolbar, counters in white
+   on the light brick of dark mode (2.7:1), touch targets of 36–40 px on a phone, icon strokes of 1.5–2 px in one
+   set, and a dimmed old page while a view loads (now a skeleton of the view). ==================== */
+body.crm{
+  /* space 4/8/12/16/24/32 */
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
+  /* type: label 12, small 13, body-s 14, body 15, lead 17, title 20 (page titles keep their clamp) */
+  --fs-1:.75rem;--fs-2:.8125rem;--fs-3:.875rem;--fs-4:.9375rem;--fs-5:1.0625rem;--fs-6:1.25rem;
+  /* corners: chip/kbd, control, card, dialog, sheet, pill */
+  --r-xs:6px;--r-s:8px;--r-m:12px;--r-l:16px;--r-xl:20px;--r-pill:999px;
+  --skel:color-mix(in srgb,var(--ink) 8%,var(--card));--skel-hi:color-mix(in srgb,var(--ink) 3%,var(--card));
+}
+
+/* ---------- Type: nothing below 12 px; one label style (sentence case, text font) instead of uppercase mono ---------- */
+body.crm :where(button,input,select,textarea){font-family:inherit}
+body.crm :is(.eyebrow,.field-k,.cal-h,.cal-wd,.tl-w,.dash-table thead th,.doc-kind,.pipeline-phase-title,.q-sum-k){text-transform:none;letter-spacing:0;font-family:var(--font)}
+body.crm .eyebrow{font-size:var(--fs-2);font-weight:600;color:var(--ink-2)}
+body.crm :is(.field-k,.cal-h,.cal-wd,.dash-table thead th,.doc-kind,.pipeline-phase-title){font-size:var(--fs-1);font-weight:600}
+body.crm :is(.tag,.cal-w,.cal-e .cal-k,.kcard-ref,.enq-ref){font-size:var(--fs-1)}
+body.crm .avatar{font-size:11px;font-weight:700}
+/* Helper lines (hint, note) were 13, 14 or 15 px depending on the view: one size and colour. */
+body.crm :where(#app) :is(p.hint,p.note,span.hint):not(.offer *){font-size:var(--fs-2);line-height:1.5;color:var(--ink-2)}
+@media (max-width:767px){
+  body.crm .side-list a,body.crm .side-more{font-size:var(--fs-1)}
+  body.crm .today-head .eyebrow{font-size:var(--fs-2)}
+}
+/* References (BP-2026-0003): the text font with even figures, not a typewriter face. Keys (Ctrl K) keep the mono. */
+body.crm :is(.kcard-ref,.enq-ref,.pcard-ref,.g-table thead th:first-child,.crm-table th[scope=row],.crm-table th[scope=row] a,.g-table tbody th,.g-table tbody th a,.g-table tfoot td:first-child,.grid.is-cards tbody th,.ps-date,.tl-date,.num,.mono):not(.offer *){font-family:var(--font);font-variant-numeric:tabular-nums;letter-spacing:0}
+body.crm :is(.kcard-ref,.enq-ref){font-weight:600;color:var(--muted)}
+body.crm :is(.g-table tbody th,.crm-table th[scope=row]) a{font-weight:600}
+body.crm .g-table tfoot td:first-child{font-weight:700}
+
+/* ---------- Icons: one stroke for the whole set, whoever drew the icon ---------- */
+body.crm :where(svg.ico,.notif-btn svg,.q-icon svg,.icon-btn svg){stroke-width:1.75}
+
+/* ---------- Controls: one height per toolbar row (38 px with a mouse, 44 px on touch) ---------- */
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) :is(input:not([type=checkbox]):not([type=radio]),select,.btn){min-height:var(--ctl-h);height:var(--ctl-h)}
+body.crm .board-tools :is(input#crm-q,select#list-group,[data-list-csv]),body.crm .mw-tools select#mw-who{min-height:var(--ctl-h);height:var(--ctl-h)}
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg{min-height:var(--ctl-h);box-sizing:border-box;align-items:stretch}
+body.crm :is(.board-tools,.cal-tools,.mw-tools,.grid-tools,.dash-head) .seg :is(a,button){min-height:0;height:auto}
+body.crm .quick-task input#qt-mw-due{min-height:calc(var(--ctl-h) - 8px);height:calc(var(--ctl-h) - 8px)}
+/* On a phone a search in a toolbar takes the whole line (it stopped 20 px short of the cards under it). */
+@media (max-width:767px){body.crm .board-tools input[type=search]{max-width:none}}
+/* Touch: the visible pill stays compact, the target reaches 44 px. */
+@media (pointer:coarse){
+  body.crm .seg :is(a,button){position:relative;min-width:44px;justify-content:center}
+  body.crm .seg :is(a,button)::after{content:"";position:absolute;inset:-3px 0}
+  body.crm .notif-btn{width:44px;height:44px}
+  body.crm .usermenu summary{min-width:44px;min-height:44px;justify-content:center}
+  body.crm .demo-bar .linkish{display:inline-flex;align-items:center;min-height:32px;padding-inline:4px}
+  body.crm .breadcrumb a{display:inline-flex;align-items:center;min-height:32px}
+  body.crm .toast-btn{position:relative;min-height:36px;min-width:44px}
+  body.crm .toast-btn::after{content:"";position:absolute;inset:-4px}
+}
+/* A switch with more choices than fit a phone scrolls sideways inside its track instead of cutting the last ones. */
+@media (max-width:767px){
+  body.crm .seg{max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex-wrap:nowrap}
+  body.crm .seg::-webkit-scrollbar{display:none}
+  body.crm .seg :is(a,button){flex:none;white-space:nowrap}
+  body.crm .seg :is(a,button):focus-visible{outline-offset:-2px}
+}
+/* Pressed: everything round answers the finger the same way. */
+body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon){transition:background-color .15s var(--ease),transform .08s var(--ease)}
+body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon):active:not([disabled]){background:var(--track);transform:scale(.94)}
+/* Disabled fields read as disabled. */
+body.crm :is(input,select,textarea):disabled{background-color:var(--track);color:var(--muted);border-color:var(--card-line);cursor:not-allowed;opacity:1}
+body.crm .btn[disabled]:active{transform:none}
+
+/* ---------- The language switch in the menu: two pills, no outer frame, the text font ---------- */
+body.crm .side-foot .lang-switch{border:0;font-family:var(--font);font-weight:600}
+body.crm .side-foot .lang-switch a{justify-content:center;min-width:36px;padding:0 10px}
+@media (pointer:coarse){body.crm .side-foot .lang-switch a{min-height:40px;min-width:44px}}
+
+/* ---------- The demo note takes less of a phone screen ---------- */
+@media (max-width:767px){body.crm .demo-bar{padding:6px 16px;font-size:var(--fs-1);line-height:1.4}}
+
+/* ---------- Today on a phone: counters scroll edge to edge; the line under a title gets the full width ---------- */
+@media (max-width:767px){
+  body.crm .stats.today-stats{width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  body.crm .stats.today-stats::after{content:"";flex:0 0 4px}
+  body.crm .today-head{align-items:flex-end}
+  body.crm .today-row{column-gap:12px}
+  body.crm .today-row .today-age{grid-row:1;align-self:start;padding-top:2px}
+  body.crm .today-row .today-s{grid-column:1/-1}
+}
+body.crm .today>.note{margin-top:var(--sp-2);font-size:var(--fs-2)}
+
+/* ---------- Ctrl+K on a phone: a record's details go under its name instead of cutting both ---------- */
+@media (max-width:767px){
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person){display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:12px;row-gap:0}
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-ic{grid-row:1/3;align-self:center}
+  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-s{grid-column:2;max-width:none}
+}
+
+/* ---------- Notifications: one inset, quieter time ---------- */
+body.crm .notif-list a{padding-left:32px}
+body.crm .notif-list li.is-unread a::before{left:14px}
+body.crm .notif-body,body.crm .notif-time{font-size:var(--fs-2)}
+body.crm .notif-time{color:var(--muted)}
+
+/* ---------- Dark mode: text on the light brick is dark; the skip link stays readable ---------- */
+html[data-theme=dark] body.crm :is(.notif-count,.side-list .seg-count){color:#1c1b1a}
+html[data-theme=dark] body.crm .skip,html[data-theme=dark] body.crm .skip:focus{background:var(--ink);color:#1c1b1a}
+
+/* ---------- Loading: a skeleton of the view instead of a dimmed old page ---------- */
+body.crm.is-loading #app{opacity:1}
+body.crm .skel{display:grid;gap:var(--sp-4)}
+body.crm .skel-b{display:block;min-height:12px;border-radius:var(--r-s);background:linear-gradient(90deg,var(--skel) 0,var(--skel-hi) 40%,var(--skel) 80%) 0 0/300% 100%}
+body.crm .skel-b.is-t{height:30px;width:min(220px,55%)}
+body.crm .skel-b.is-e{height:12px;width:90px}
+body.crm .skel-row{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+body.crm .skel-row .skel-b{height:36px;width:150px;border-radius:var(--r-pill)}
+body.crm .skel-list{display:grid;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);overflow:hidden}
+body.crm .skel-list>div{display:grid;grid-template-columns:minmax(0,1fr) 60px;gap:8px 16px;padding:14px 16px;align-items:center}
+body.crm .skel-list>div+div{border-top:1px solid var(--card-line)}
+body.crm .skel-list .skel-b:nth-child(1){width:min(320px,70%)}
+body.crm .skel-list .skel-b:nth-child(2){grid-row:1/3;grid-column:2}
+body.crm .skel-list .skel-b:nth-child(3){width:min(200px,45%);height:10px;min-height:10px}
+body.crm .skel-board{display:grid;grid-auto-flow:column;grid-auto-columns:248px;gap:var(--sp-3);overflow:hidden}
+body.crm .skel-board>div{display:grid;gap:var(--sp-2);align-content:start;padding:var(--sp-2);border-radius:var(--r-m);background:var(--track);min-height:240px}
+body.crm .skel-board>div>.skel-b{height:16px;width:60%;margin:4px 4px 6px}
+body.crm .skel-card{display:grid;gap:10px;padding:12px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card)}
+body.crm .skel-card .skel-b{height:12px;margin:0;width:75%}
+body.crm .skel-card .skel-b:first-child{width:45%}
+body.crm .skel-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+body.crm .skel-figs .skel-b{height:72px;border-radius:var(--r-m)}
+@media (prefers-reduced-motion:no-preference){body.crm .skel-b{animation:d-shimmer 1.4s ease-in-out infinite}}
+@keyframes d-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+@media (max-width:767px){body.crm .skel-board{grid-auto-columns:78%}body.crm .skel-figs{grid-template-columns:1fr 1fr}}
+
+/* ---------- Error: the same card with its way out ---------- */
+body.crm #app .callout.tone-danger[role=alert]{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3);border-left-color:var(--c-danger-line);background:var(--c-danger-bg);color:var(--c-danger-fg)}
+
+/* ---------- Long Polish words wrap inside titles instead of pushing the page sideways ---------- */
+body.crm :is(.app-h1,.panel-h,.qd-h,.today-t,.kcard-name,.notif-title,.um-who strong,.field-p){overflow-wrap:anywhere}
+body.crm .panel-h{flex-wrap:wrap;row-gap:4px}
+/* ==================== END CRM UI 3 — D ==================== */
+
+/* ==================== CRM UI 3 — integration follow-ups ==================== */
+/* An empty list is a quiet dashed card, not a brick warning. */
+body.crm .callout.co-empty{border:1px dashed var(--ctrl-line);border-left-width:1px;background:transparent;box-shadow:none;color:var(--ink-2)}
+/* Add a company: the button stands level with the fields beside it. */
+body.crm .co-new-row{align-items:end}
+body.crm .co-new-row .btn{min-height:var(--ctl-h,38px);height:auto;align-self:end}
+@media (hover:none),(pointer:coarse){body.crm .co-new-row .btn{min-height:44px}}
+/* Kanban column titles stay on one line (long Polish and English names are cut with an ellipsis; the full name is the column's label). */
+body.crm .col-h .col-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+body.crm .col-h{min-width:0}
+
+/* ===== Mail client (agent B) =====
+   js/portal/mail.js (the Email view) and js/portal/mail-compose.js (writing). A computer: the list and the open
+   conversation side by side; a tablet or a phone: the list, then the conversation full width with a way back.
+   The composer is a panel on the right on a computer and a bottom sheet on a phone. ===== */
+body.crm .mx{--mx-gap:16px}
+body.crm .mx-head{align-items:flex-end;gap:12px;flex-wrap:wrap}
+body.crm .mx-head-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+body.crm .mx-head-acts .btn .ico,body.crm .mx-acts .btn .ico,body.crm .mx-msg-acts .btn .ico,body.crm .mx-c-foot .btn .ico,body.crm .mx-inline-acts .btn .ico,body.crm .mx-panel-acts .btn .ico{width:18px;height:18px}
+body.crm .mx-settings{display:grid;gap:12px;margin:0 0 var(--mx-gap)}
+body.crm .mx-settings[hidden]{display:none}
+@media (min-width:900px){body.crm .mx-settings{grid-template-columns:1fr 1fr;align-items:start}}
+body.crm .mx-settings .ctl{padding:16px;margin:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
+
+/* Tools: search, mailbox, folder, the two filters. */
+body.crm .mx-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px}
+body.crm .mx-search{flex:1 1 260px;min-width:0}
+body.crm .mx .mx-search input#mx-q{width:100%;min-height:40px;border:1px solid var(--card-line);border-radius:999px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%236f6a62' stroke-width='1.8' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") no-repeat 14px 50%;padding:0 14px 0 40px;box-shadow:var(--shadow-1)}
+body.crm .mx-search input:focus{border-color:var(--accent)}
+body.crm .mx-seg{flex:none}
+body.crm .mx-toggles{display:flex;gap:6px;flex-wrap:wrap}
+body.crm .mx-toggle{display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl-h-sm,32px);padding:0 12px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink-2);font:inherit;font-size:.8125rem;font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+body.crm .mx-toggle:hover{border-color:var(--ctrl-line);color:var(--ink)}
+body.crm .mx-toggle.is-on{background:var(--tint-accent);border-color:var(--accent);color:var(--accent)}
+body.crm .mx-tn{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.6875rem;font-weight:700}
+body.crm .mx-toggle.is-on .mx-tn{background:var(--accent);color:#fff}
+@media (max-width:767px){
+  body.crm .mx-tools{gap:8px}
+  body.crm .mx-search{flex-basis:100%}
+  body.crm .mx-head-acts .mx-set-btn span{display:none}
+  body.crm .mx-head-acts .mx-set-btn{width:var(--ctl-h-sm,32px);padding:0;justify-content:center}
+}
+
+/* The list and the reading pane. */
+body.crm .mx-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--mx-gap);align-items:start}
+body.crm .mx-list,body.crm .mx-thread,body.crm .mx-empty-pane{background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
+body.crm .mx-list{overflow:hidden}
+body.crm .mx-rows{list-style:none;margin:0;padding:0}
+body.crm .mx-rows>li+li{border-top:1px solid var(--card-line)}
+body.crm .mx-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"av who when" "av subj subj" "av snip snip" "av tags tags";column-gap:12px;row-gap:1px;padding:12px 14px 12px 12px;color:var(--ink);text-decoration:none;position:relative;transition:background-color .12s}
+body.crm .mx-row:hover{background:var(--ctrl-hover);color:var(--ink)}
+body.crm .mx-row.is-sel{background:var(--c2-sel,var(--tint-accent));box-shadow:inset 3px 0 0 var(--accent)}
+body.crm .mx-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .mx-av{grid-area:av;width:40px;height:40px;font-size:13px;align-self:start}
+body.crm .mx-row-who{grid-area:who;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+body.crm .mx-row.is-waiting .mx-row-who,body.crm .mx-row.is-waiting .mx-row-subj{color:var(--ink);font-weight:700}
+body.crm .mx-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+body.crm .mx-n{flex:none;font-size:.75rem;font-weight:600;color:var(--muted)}
+body.crm .mx-row-when{grid-area:when;display:flex;align-items:center;gap:4px;font-size:.75rem;color:var(--muted);white-space:nowrap}
+body.crm .mx-clip .ico,body.crm .mx-msg-snip .ico{width:14px;height:14px;vertical-align:-2px}
+body.crm .mx-row-subj{grid-area:subj;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem;font-weight:600}
+body.crm .mx-row-snip{grid-area:snip;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--muted)}
+body.crm .mx-you{color:var(--ink-2);font-weight:600}
+body.crm .mx-row-tags{grid-area:tags;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+body.crm .mx-ptag,body.crm .mx-loose,body.crm .mx-ok,body.crm .mx-pill{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 9px;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.2;white-space:nowrap;text-decoration:none}
+body.crm .mx-ptag{background:var(--c-info-bg);color:var(--c-info-fg)}
+body.crm a.mx-ptag:hover{background:var(--c-info-fg);color:#fff}
+body.crm .mx-loose{background:var(--track);color:var(--ink-2)}
+body.crm .mx-ok{background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .mx-pill{background:var(--track);color:var(--ink-2)}
+body.crm .mx-pill.is-wait{background:var(--tint-accent);color:var(--accent)}
+body.crm .mx-none{margin:0;padding:32px 20px;text-align:center;color:var(--muted)}
+body.crm .mx-empty-pane{display:none;place-items:center;align-content:center;gap:12px;min-height:360px;padding:24px;color:var(--muted);text-align:center;border-style:dashed;box-shadow:none;background:transparent}
+body.crm .mx-empty-ico{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:var(--track);color:var(--ink-2)}
+body.crm .mx-empty-ico .ico{width:26px;height:26px}
+body.crm .mx-empty-pane p{margin:0}
+
+/* Tablet and phone: one column; a conversation open = the conversation alone. */
+@media (max-width:1099px){
+  body.crm .mx.is-reading>:is(.mx-head,.mx-tools,.mx-settings){display:none}
+  body.crm .mx.is-reading .mx-list{display:none}
+  body.crm .mx:not(.is-reading) .mx-read{display:none}
+}
+/* Computer: two panes; the list scrolls by itself, the conversation stays in view beside it. */
+@media (min-width:1100px){
+  body.crm .mx-body{grid-template-columns:minmax(320px,400px) minmax(0,1fr)}
+  body.crm .mx-list{position:sticky;top:calc(var(--bar-h,56px) + 12px);max-height:calc(100dvh - var(--bar-h,56px) - 32px);overflow-y:auto;overscroll-behavior:contain}
+  body.crm .mx-empty-pane{display:grid}
+  body.crm .mx-back{display:none}
+}
+
+/* The conversation. */
+body.crm .mx-thread{overflow:hidden}
+body.crm .mx-th-h{display:flex;gap:8px;align-items:flex-start;padding:18px 20px 10px}
+body.crm .mx-th-title{min-width:0;flex:1}
+body.crm .mx-th-title h2{margin:0 0 8px;font-size:1.25rem;font-weight:700;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}
+body.crm .mx-th-title h2:focus{outline:none}
+body.crm .mx-th-tags{display:flex;gap:6px;flex-wrap:wrap;margin:0}
+body.crm .mx-back{flex:none;margin:-4px 0 0 -8px}
+body.crm .mx-th-done{flex:none}
+@media (max-width:767px){body.crm .mx-th-done span{display:none}body.crm .mx-th-done{width:40px;padding:0;justify-content:center}}
+body.crm .mx-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 20px 14px;border-bottom:1px solid var(--card-line)}
+body.crm .mx-more{position:relative;margin-left:auto}
+body.crm .mx-more>summary{list-style:none;cursor:pointer}
+body.crm .mx-more>summary::-webkit-details-marker{display:none}
+body.crm .mx-more-m{position:absolute;right:0;top:calc(100% + 6px);z-index:20;display:grid;min-width:220px;padding:6px;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2)}
+body.crm .mx-more-m:empty{display:none}
+body.crm .mx-more-m .linkish{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:var(--r-s);text-decoration:none;color:var(--ink);font-size:.875rem;text-align:left}
+body.crm .mx-more-m .linkish:hover{background:var(--ctrl-hover)}
+body.crm .mx-more-m .ico{width:18px;height:18px;flex:none}
+body.crm .mx-pin{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding:12px 20px;background:var(--crm-bg);border-bottom:1px solid var(--card-line)}
+body.crm .mx-pin[hidden]{display:none}
+body.crm .mx-pin .linker{flex:1 1 240px;margin:0}
+body.crm .mx-msgs{display:grid}
+body.crm .mx-msg+.mx-msg{border-top:1px solid var(--card-line)}
+body.crm .mx-msg-h{display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"av from when" "av to to";column-gap:12px;row-gap:2px;padding:14px 20px;cursor:pointer;list-style:none}
+body.crm .mx-msg-h::-webkit-details-marker{display:none}
+body.crm .mx-msg-h:hover{background:var(--ctrl-hover)}
+body.crm .mx-msg-h .mx-av{width:36px;height:36px;font-size:12px}
+body.crm .mx-msg-from{grid-area:from;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem}
+body.crm .mx-addr{color:var(--muted);font-size:.8125rem}
+body.crm .mx-msg-when{grid-area:when;font-size:.75rem;color:var(--muted);white-space:nowrap}
+body.crm .mx-msg-to,body.crm .mx-msg-snip{grid-area:to;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--muted)}
+body.crm .mx-msg:not([open]) .mx-msg-to{display:none}
+body.crm .mx-msg[open] .mx-msg-snip{display:none}
+body.crm .mx-msg[open]>.mx-msg-h:hover{background:transparent}
+body.crm .mx-msg-b{padding:0 20px 18px 68px;display:grid;gap:12px}
+body.crm .mx-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-width:72ch;color:var(--ink)}
+body.crm .mx-text a,body.crm .mx-quote-b a{color:var(--accent)}
+body.crm .mx-quote>summary{display:inline-grid;place-items:center;width:34px;height:20px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.6875rem;letter-spacing:.1em;cursor:pointer;list-style:none}
+body.crm .mx-quote>summary::-webkit-details-marker{display:none}
+body.crm .mx-quote>summary:hover{background:var(--ctrl-line)}
+body.crm .mx-quote-b{margin-top:8px;padding-left:12px;border-left:3px solid var(--card-line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem;color:var(--ink-2);max-width:72ch}
+body.crm .mx-msg-meta{margin:0;font-size:.75rem}
+body.crm .mx-msg-acts{display:flex;gap:6px;flex-wrap:wrap}
+body.crm .mx-msg:last-child .mx-msg-acts{display:none}
+@media (max-width:767px){
+  body.crm .mx-th-h{padding:12px 14px 8px}
+  body.crm .mx-acts{padding:0 14px 12px}
+  body.crm .mx-msg-h{padding:12px 14px}
+  body.crm .mx-msg-b{padding:0 14px 16px}
+  body.crm .mx-pin{padding:12px 14px}
+  /* The main actions on the bottom edge, over the menu bar, within reach of a thumb. */
+  body.crm .mx-acts{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:5;order:9;padding:10px 12px;border:0;border-top:1px solid var(--card-line);background:var(--card);box-shadow:0 -6px 16px rgba(28,27,26,.08);flex-wrap:nowrap}
+  body.crm .mx-thread{display:flex;flex-direction:column;overflow:visible}
+  body.crm .mx-acts .btn{flex:none}
+  body.crm .mx-pin{order:8}
+  body.crm .mx-acts .btn:not([data-mx-act=reply]) span{display:none}
+  body.crm .mx-acts .btn:not([data-mx-act=reply]){width:var(--ctl-h-sm,40px);padding:0;justify-content:center}
+  body.crm .mx-more-m{top:auto;bottom:calc(100% + 6px)}
+}
+
+/* Attachment chips: the kind of file in colour, the name, the size. */
+body.crm .mx-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+body.crm .mx-chip{display:inline-flex;align-items:center;gap:10px;max-width:min(100%,320px);min-height:44px;padding:6px 12px 6px 6px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;font-size:.8125rem;cursor:pointer;text-align:left;transition:border-color .15s,background-color .15s,box-shadow .15s}
+body.crm .mx-chip:hover{border-color:var(--ctrl-line);background:var(--ctrl-hover);box-shadow:var(--shadow-1)}
+body.crm .mx-chip-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+body.crm .mx-chip-s{flex:none;color:var(--muted);font-size:.75rem}
+body.crm .mx-fb{flex:none;display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 4px;border-radius:6px;font-size:.625rem;font-weight:800;letter-spacing:.03em;color:#fff;background:#4e4a44}
+body.crm .mx-fb-pdf{background:#b5402f}
+body.crm .mx-fb-img{background:#2f5d3a}
+body.crm .mx-fb-xls{background:#1e6a3f}
+body.crm .mx-fb-doc{background:#2b4c69}
+body.crm .mx-fb-zip{background:#7a4f00}
+body.crm .mx-fb-cad{background:#6a3a5e}
+
+/* On the project card: the same chips and actions under each email. */
+body.crm .mx-inline-acts,body.crm .mx-panel-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+body.crm .mx-panel-acts{margin:0 0 12px}
+body.crm .mail-body .mx-chips{margin:8px 0}
+body.crm .feed-mail-a{color:inherit;text-decoration:none}
+body.crm .feed-mail-a:hover{color:var(--accent);text-decoration:underline}
+body.crm .feed-i[data-feed-mail]{cursor:pointer}
+
+/* The composer. */
+body.mx-compose-open{overflow:hidden}
+.mx-cwrap{position:fixed;inset:0;z-index:90;display:flex;justify-content:flex-end}
+.mx-cbg{position:absolute;inset:0;background:rgba(20,18,16,.38);animation:mx-fade .2s ease}
+body.crm .mx-compose{position:relative;display:flex;flex-direction:column;width:min(640px,100vw);height:100%;background:var(--card);color:var(--ink);box-shadow:var(--shadow-2);animation:mx-left .24s var(--ease,ease)}
+body.crm .mx-cform{display:flex;flex-direction:column;min-height:0;height:100%}
+body.crm .mx-c-grip{display:none}
+body.crm .mx-c-head{display:flex;align-items:center;gap:12px;padding:16px 16px 12px 24px;border-bottom:1px solid var(--card-line)}
+body.crm .mx-c-head h2{margin:0;font-size:1.125rem;font-weight:700;letter-spacing:-.01em;flex:1}
+body.crm .mx-c-saved{opacity:0;transition:opacity .3s;font-size:.75rem}
+body.crm .mx-c-saved.is-on{opacity:1}
+body.crm .mx-c-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 24px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-content:start}
+body.crm .mx-rrow{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--card-line)}
+body.crm .mx-rl{flex:none;width:64px;font-size:.8125rem;font-weight:600;color:var(--muted)}
+body.crm .mx-rrow :is(select.mx-from,input.mx-subj){flex:1;min-width:0;border:0!important;background-color:transparent!important;padding:0!important;box-shadow:none!important;border-radius:0!important}
+body.crm .mx-rrow select.mx-from{cursor:pointer}
+body.crm .mx-rrow .mx-subj{font-weight:600}
+body.crm .mx-rrow :is(.mx-from,.mx-subj):focus{box-shadow:none;outline:none}
+body.crm .mx-rrow:focus-within{border-bottom-color:var(--accent)}
+body.crm .mx-rcpt{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;cursor:text}
+body.crm .mx-rcpt input{flex:1 1 140px;min-width:120px;border:0!important;background:transparent!important;padding:0!important;box-shadow:none!important;min-height:32px!important;border-radius:0!important}
+body.crm .mx-rcpt input:focus{box-shadow:none;outline:none}
+body.crm .mx-rchip{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-height:28px;padding:0 4px 0 10px;border-radius:999px;background:var(--track);color:var(--ink);font-size:.8125rem;font-weight:600}
+body.crm .mx-rchip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mx-rchip.is-ro{padding-right:10px}
+body.crm .mx-rchip-x{display:inline-grid;place-items:center;width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:var(--ink-2);font-size:1rem;line-height:1;cursor:pointer}
+body.crm .mx-rchip-x:hover{background:var(--ctrl-line);color:var(--ink)}
+body.crm .mx-ccbtn{flex:none;border:0;background:transparent;color:var(--accent);font:inherit;font-size:.8125rem;font-weight:600;padding:6px 8px;border-radius:6px;cursor:pointer}
+body.crm .mx-ccbtn:hover{background:var(--tint-accent)}
+body.crm .mx-sugg{position:absolute;left:64px;right:0;top:100%;z-index:10}
+body.crm .mx-rrow .field-err{position:absolute;left:74px;bottom:-18px;font-size:.75rem}
+body.crm .mx-c-text{margin:12px 0 0}
+body.crm .mx-c-text textarea{width:100%;min-height:220px;border:0!important;padding:4px 0!important;background:transparent!important;box-shadow:none!important;resize:vertical;font-size:.9375rem;line-height:1.6}
+body.crm .mx-c-text textarea:focus{box-shadow:none;outline:none}
+body.crm .mx-c-project{margin:8px 0 0;padding-top:12px;border-top:1px solid var(--card-line)}
+body.crm .mx-c-project .linker{margin:0}
+body.crm .mx-atts{margin:14px 0 0;padding:12px 14px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);min-width:0}
+body.crm .mx-atts legend{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:.875rem;font-weight:700}
+body.crm .mx-atts legend .ico{width:16px;height:16px}
+body.crm .mx-att-g{margin:8px 0 4px;font-size:.75rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+body.crm .mx-att-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+body.crm .mx-att-opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 10px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card);cursor:pointer}
+body.crm .mx-att-opt:has(input:checked){border-color:var(--accent);background:var(--tint-accent)}
+body.crm .mx-att-opt input{flex:none;width:18px;height:18px;accent-color:var(--accent)}
+body.crm .mx-att-opt .mx-fb{min-width:28px;height:28px}
+body.crm .mx-att-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;font-weight:600}
+body.crm .mx-att-s{flex:none;font-size:.75rem;color:var(--muted)}
+body.crm .mx-att-hint{margin:10px 0 0}
+body.crm .mx-warn{margin:10px 0 0;padding:10px 12px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.8125rem;font-weight:600;list-style:none}
+body.crm ul.mx-warn{display:grid;gap:4px}
+body.crm .mx-copy{margin:14px 0 0;align-items:center}
+body.crm .mx-c-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--card-line);background:var(--card)}
+body.crm .mx-c-foot .btn:last-child{min-width:160px;justify-content:center}
+/* Check and send. */
+body.crm .mx-rv-lead{margin:12px 0;padding:10px 12px;border-radius:var(--r-s);background:var(--c-info-bg);color:var(--c-info-fg);font-size:.875rem;font-weight:600}
+body.crm .mx-rv{display:grid;margin:0}
+body.crm .mx-rv-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid var(--card-line);align-items:baseline}
+body.crm .mx-rv dt{font-size:.8125rem;font-weight:600;color:var(--muted)}
+body.crm .mx-rv dd{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;overflow-wrap:anywhere}
+body.crm .mx-rv-files{list-style:none;margin:0;padding:0;display:grid;gap:6px;width:100%}
+body.crm .mx-rv-files li{display:flex;align-items:center;gap:10px;min-width:0}
+body.crm .mx-rv-files li>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:.875rem}
+body.crm .mx-rv-files .mx-fb{min-width:28px;height:28px}
+body.crm .mx-rv-text{margin:14px 0 10px;padding:14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-height:40vh;overflow-y:auto}
+@media (max-width:767px){
+  .mx-cwrap{align-items:flex-end;justify-content:stretch}
+  body.crm .mx-compose{width:100%;height:auto;max-height:94dvh;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:mx-up .24s var(--ease,ease);transition:transform .2s ease}
+  body.crm .mx-cform{height:auto;max-height:94dvh}
+  body.crm .mx-c-grip{display:block;position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ctrl-line);z-index:2}
+  body.crm .mx-c-head{padding:22px 8px 10px 16px;touch-action:none}
+  body.crm .mx-c-saved{display:none}
+  body.crm .mx-c-body{padding:0 16px 16px}
+  body.crm .mx-c-text textarea{min-height:160px}
+  body.crm .mx-c-foot{padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+  body.crm .mx-c-foot .btn:last-child{flex:1;min-height:48px;border-radius:999px}
+  body.crm .mx-rl{width:52px}
+  body.crm .mx-sugg{left:0}
+  body.crm .mx-rv-row{grid-template-columns:80px minmax(0,1fr)}
+}
+@keyframes mx-fade{from{opacity:0}}
+@keyframes mx-left{from{transform:translateX(24px);opacity:.6}}
+@keyframes mx-up{from{transform:translateY(40px);opacity:.6}}
+@media (prefers-reduced-motion:reduce){body.crm .mx-compose,.mx-cbg{animation:none}}
+
+/* ===== Mail feedback 29.11.2026 (BP-MAIL-07/09) ===== */
+/* Phone: switches and chips are 44 px targets; mailbox names stay whole (the row scrolls sideways); the floating "+"
+   gives way in Email, which has its own "New email". */
+@media (max-width:767px){
+  body.crm .mx-toggle{min-height:44px;padding:0 14px}
+  body.crm .mx-seg button{min-height:44px}
+  body.crm .mx-seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  body.crm .mx-seg::-webkit-scrollbar{display:none}
+  body.crm .mx-seg button{flex:none;white-space:nowrap}
+  body.crm .mx-head-acts .mx-set-btn{width:44px;min-height:44px}
+  body.crm:has([data-mx]) .btn.crm-new{display:none}
+  body.crm .mx-list{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+}
+/* "You have an email not sent yet": a small card in the middle of the screen. */
+body.crm dialog.mx-ask{max-width:min(440px,calc(100vw - 32px));padding:20px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);color:var(--ink);box-shadow:var(--shadow-2)}
+body.crm dialog.mx-ask::backdrop{background:rgba(20,20,19,.45)}
+body.crm dialog.mx-ask h2{font-size:1.0625rem;margin:0 0 6px}
+body.crm dialog.mx-ask p{margin:0 0 16px;color:var(--ink-2);overflow-wrap:anywhere}
+body.crm .mx-ask-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+body.crm .btn-text.is-danger{color:var(--c-danger-fg,#a1261b);font-weight:700}
+
+/* ===== Team inbox (0061, comprehensive test 29.11.2026: C1/C5/B5) ===== */
+body.crm .mx-row.is-unread .mx-row-who,body.crm .mx-row.is-unread .mx-row-subj{font-weight:800;color:var(--ink)}
+body.crm .mx-row.is-unread{background:color-mix(in srgb,var(--tint-accent) 45%,var(--card))}
+body.crm .mx-row .mx-dot{background:var(--accent)}
+body.crm .mx-wait{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
+body.crm .mx-who{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .mx-who-av{width:18px;height:18px;font-size:.5625rem}
+body.crm .mx-owner{display:inline-flex;align-items:center;gap:8px;margin-top:6px;font-size:.8125rem;color:var(--ink-2);font-weight:600}
+body.crm .mx-owner select{min-height:36px;padding-top:0;padding-bottom:0;font-size:.875rem}
+body.crm .mx-replying{margin:0 0 10px;padding:10px 14px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);border:1px solid var(--c-warn-line);font-weight:600}
+body.crm .mx-gone{margin:6px 0 0;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem}
+body.crm .mx-sync{font-size:.8125rem;white-space:nowrap}
+@media (max-width:767px){body.crm .mx-sync{display:none}}
