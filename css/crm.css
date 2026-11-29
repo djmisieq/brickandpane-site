@@ -1759,3 +1759,14 @@ body.crm .mx-replying{margin:0 0 10px;padding:10px 14px;border-radius:var(--r-s)
 body.crm .mx-gone{margin:6px 0 0;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem}
 body.crm .mx-sync{font-size:.8125rem;white-space:nowrap}
 @media (max-width:767px){body.crm .mx-sync{display:none}}
+
+/* Search in the app bar: the first hits while typing (BP-K-08). */
+body.crm .crm-gsearch{position:relative}
+body.crm .gs-pop{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:70;margin:0;padding:6px;list-style:none;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2);max-height:min(70vh,520px);overflow:auto}
+body.crm .gs-pop a{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:8px 10px;border-radius:var(--r-s);color:var(--ink);text-decoration:none}
+body.crm .gs-pop a:hover,body.crm .gs-pop a:focus-visible{background:var(--ctrl-hover);outline:none}
+body.crm .gs-k{grid-row:span 2;align-self:start;padding:2px 8px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.6875rem;font-weight:700;white-space:nowrap}
+body.crm .gs-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .gs-s{font-size:.8125rem;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .gs-pop a.gs-all{display:block;font-weight:700;color:var(--accent)}
+body.crm .gs-none{padding:10px;color:var(--ink-2)}

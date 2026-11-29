@@ -384,8 +384,42 @@ function bindSearch(typed) {
   if (typed) { f.q.value = typed.v; if (typed.focus) { f.q.focus(); try { f.q.setSelectionRange(typed.at, typed.at); } catch { /* search inputs in some browsers */ } } }
   else if (r.name === 'search') f.q.value = decodeURIComponent(r.id || '');
   f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.q.value.trim(); location.hash = `#/search/${encodeURIComponent(v)}`; });
-  // Results as you type (BP-K-08): the first letters open the finder with them; Enter in it still opens the full page.
-  f.q.addEventListener('input', () => { const v = f.q.value; if (!v.trim() || r.name === 'search') return; f.q.value = ''; palette(user, { q: v }); });
+  // Results as you type (BP-K-08): the first hits under the box (projects, people, emails, files, documents…);
+  // ↓ walks them, Enter on the box still opens the full page, Esc closes the list.
+  let pop = null, timer = 0, asked = '';
+  const KINDS = { project: 'Project', company: 'Company', person: 'Person', mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
+  const hrefOf = (h) => (h.kind === 'project' ? `#/p/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'person' ? '#/companies' : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : '#/my');
+  const close = () => { pop?.remove(); pop = null; f.q.setAttribute('aria-expanded', 'false'); };
+  f.q.setAttribute('aria-autocomplete', 'list'); f.q.setAttribute('aria-controls', 'gs-pop'); f.q.setAttribute('aria-expanded', 'false');
+  f.q.addEventListener('input', () => {
+    clearTimeout(timer);
+    const v = f.q.value.trim();
+    if (v.length < 2 || !store.search) { close(); return; }
+    timer = setTimeout(async () => {
+      if (v === asked && pop) return; asked = v;
+      const hits = (await store.search(v).catch(() => [])).slice(0, 8);
+      if (f.q.value.trim() !== v) return;
+      close();
+      pop = document.createElement('ul'); pop.className = 'gs-pop'; pop.id = 'gs-pop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', tr('Results'));
+      pop.innerHTML = hits.length
+        ? hits.map((h) => `<li role="option"><a href="${esc(hrefOf(h))}"><span class="gs-k">${esc(tr(KINDS[h.kind] || h.kind))}</span><span class="gs-t">${esc(h.title || tr('(no subject)'))}</span><span class="gs-s">${esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 90))}</span></a></li>`).join('') + `<li role="option"><a class="gs-all" href="#/search/${encodeURIComponent(v)}">${esc(tr('All results for “{q}”', { q: v }))}</a></li>`
+        : `<li class="gs-none">${esc(tr('Nothing found. Press Enter to search everywhere.'))}</li>`;
+      f.append(pop); f.q.setAttribute('aria-expanded', 'true');
+      pop.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });
+      pop.addEventListener('keydown', (e) => {
+        const links = [...pop.querySelectorAll('a')], i = links.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') { e.preventDefault(); links[Math.min(links.length - 1, i + 1)]?.focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) f.q.focus(); else links[i - 1].focus(); }
+        else if (e.key === 'Escape') { close(); f.q.focus(); }
+      });
+    }, 220);
+  });
+  f.q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && pop) { e.preventDefault(); pop.querySelector('a')?.focus(); }
+    else if (e.key === 'Escape') close();
+  });
+  f.addEventListener('focusout', () => setTimeout(() => { if (!f.contains(document.activeElement)) close(); }, 150));
+  f.addEventListener('submit', close);
 }
 
 async function enquiries() {

@@ -1758,3 +1758,11 @@ const PL_SEARCH = {
   "Notes, messages, tasks and openings": "Notatki, wiadomości, zadania i otwory",
 };
 Object.assign(PL, PL_SEARCH);
+
+// Search box results (BP-K-08).
+const PL_GS = {
+  "Results": "Wyniki",
+  "All results for “{q}”": "Wszystkie wyniki dla „{q}”",
+  "Nothing found. Press Enter to search everywhere.": "Nic nie znaleziono. Naciśnij Enter, aby szukać wszędzie.",
+};
+Object.assign(PL, PL_GS);
