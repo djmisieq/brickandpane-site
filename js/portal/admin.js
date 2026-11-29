@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView } from './mail.js';
+import { mailView, mailCounts } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -272,7 +272,7 @@ async function today() {
   const chaseToday = mine.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= new Date().toISOString().slice(0, 10)).sort(oldest((p) => p.internal.chase_on));
   // Sent quotes: chase after 3 days without an answer, and before they lapse (validity in the next 5 days).
   const chase = sent.filter((x) => daysSince(x.sentAt) >= 3 || (x.validUntil && new Date(`${x.validUntil}T23:59:59`) - Date.now() < 5 * DAY)).sort(oldest((x) => x.sentAt));
-  const loose = (mail || []).filter((m) => m.direction === 'in' && !m.dismissed && !(m.projects || []).length).length;
+  const loose = mailCounts(mail).loose; // conversations, as the Email view counts them
 
   const pname = (p) => `${esc(p.ref)} · ${esc(p.name)}`;
   const days = (iso) => (daysSince(iso) < 1 ? esc(ago(iso)) : tr('{n} d', { n: daysSince(iso) }));
@@ -319,7 +319,7 @@ async function today() {
         </section>`).join('')}
         ${filled.length ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
         ${clear.length ? `<div class="today-clear"><span class="today-ok" aria-hidden="true">${ICON.check}</span><p><strong>${tr('Clear:')}</strong> ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p></div>` : ''}
-        ${loose ? `<p class="note"><a href="#/mail">${tr(loose === 1 ? '1 email is not on any project yet' : '{n} emails are not on any project yet', { n: loose })}</a></p>` : ''}
+        ${loose ? `<p class="note"><a href="#/mail">${tr(loose === 1 ? '1 conversation is not on any project yet' : '{n} conversations are not on any project yet', { n: loose })}</a></p>` : ''}
       </div>
     </div>`;
   $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => document.getElementById(`t-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));

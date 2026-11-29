@@ -12,7 +12,7 @@ const mail = (from: string, to: string, subject: string, id: string, body = 'Hel
 
 // A fake IMAP server: folders of {uid, raw}; answers in 7-byte pieces so literals cross chunk borders.
 // A message may carry its BODYSTRUCTURE (bs) and its encoded MIME parts by section (parts).
-type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string> };
+type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string>; flags?: string };
 function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity = 77) {
   let push!: (b: Uint8Array) => void;
   const readable = new ReadableStream<Uint8Array>({ start(c) { push = (b) => { for (let i = 0; i < b.length; i += 7) c.enqueue(b.slice(i, i + 7)); }; } });
@@ -40,6 +40,10 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
       if (/^UID FETCH/i.test(cmd)) {
         const ids = cmd.match(/^UID FETCH ([\d,]+)/i)![1].split(',').map(Number);
         let out = '';
+        if (/\(UID FLAGS\)/i.test(cmd)) {
+          for (const [n, msg] of current.entries()) if (ids.includes(msg.uid)) out += `* ${n + 1} FETCH (UID ${msg.uid} FLAGS (${msg.flags ?? ''}))\r\n`;
+          return send(`${out}${tag} OK\r\n`);
+        }
         if (/BODYSTRUCTURE/i.test(cmd)) {
           for (const [n, msg] of current.entries()) if (ids.includes(msg.uid) && msg.bs) out += `* ${n + 1} FETCH (UID ${msg.uid} BODYSTRUCTURE ${msg.bs})\r\n`;
           return send(`${out}${tag} OK\r\n`);
@@ -85,7 +89,7 @@ function fakeDb(known: string[]) {
     const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v);
     let op: 'select' | 'update' = 'select'; let patch: Record<string, unknown> = {};
     const b = {
-      select: () => b, order: () => b,
+      select: () => b, order: () => b, limit: () => b,
       eq: (k: string, v: unknown) => { filters.push([k, v]); return b; },
       maybeSingle: async () => ({ data: rows().find(match) ?? null }),
       update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return b; },
@@ -98,7 +102,7 @@ function fakeDb(known: string[]) {
       },
       insert: async (r: Record<string, unknown>) => {
         if (r.message_id && rows().some((x) => x.message_id === r.message_id)) return { error: { code: '23505', message: 'dup' } };
-        rows().push(r); return { error: null };
+        rows().push({ id: r.id ?? crypto.randomUUID(), ...r }); return { error: null };
       },
       then: (res: (v: unknown) => void) => {
         if (op === 'update') { rows().filter(match).forEach((r) => Object.assign(r, patch)); return res({ error: null }); }
@@ -146,9 +150,9 @@ Deno.test('imap: only PEEK fetches are allowed', async () => {
 });
 
 Deno.test('sync: contact@ whole, kate@ only known people, read only, each mail once, resumes', async () => {
-  const boxes: Record<string, Record<string, { uid: number; raw: string }[]>> = {
+  const boxes: Record<string, Record<string, Msg[]>> = {
     'contact@brickandpane.co.uk': {
-      INBOX: [{ uid: 1, raw: mail('Stranger <new@gmail.com>', 'contact@brickandpane.co.uk', 'Sash windows?', 'm1@x') },
+      INBOX: [{ uid: 1, raw: mail('Stranger <new@gmail.com>', 'contact@brickandpane.co.uk', 'Sash windows?', 'm1@x'), flags: '\\Seen \\Answered' },
               { uid: 2, raw: mail('Client <client@gmail.com>', 'contact@brickandpane.co.uk', 'Re: quote', 'm2@x') }],
       Sent: [],
     },
@@ -185,6 +189,14 @@ Deno.test('sync: contact@ whole, kate@ only known people, read only, each mail o
     const again = await syncMail(db, connect) as Record<string, number>;
     eq(again.saved, 0);
     eq(db.t.mail_folder_state.map((s) => `${s.account_id}/${s.folder}:${s.last_uid}`).sort(), ['a1/INBOX:2', 'a1/Sent:0', 'a2/INBOX:6', 'a2/Sent:10']);
+    // 0061: what the mailbox says, read only — m1 read and answered in the webmail; m2 then moved out of INBOX there.
+    const m1 = db.t.mail_messages.find((m) => m.subject === 'Sash windows?')!, m2 = db.t.mail_messages.find((m) => m.subject === 'Re: quote')!;
+    eq([m1.seen_in_mailbox, m1.answered_in_mailbox, m1.in_mailbox], [true, true, true]);
+    eq([m2.seen_in_mailbox, m2.in_mailbox], [false, true]);
+    boxes['contact@brickandpane.co.uk'].INBOX.pop();
+    await syncMail(db, connect);
+    eq(m2.in_mailbox, false);
+    assert(!logs.flat().some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT /i.test(c)), 'flags are only read');
   } finally { Deno.env.get = get; }
 });
 

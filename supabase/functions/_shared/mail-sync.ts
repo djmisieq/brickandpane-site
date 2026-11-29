@@ -88,6 +88,27 @@ export async function loadKnown(supabase: Db): Promise<Known> {
   return { addrs: new Set(all.filter((a) => !a.startsWith('@'))), domains: all.filter((a) => a.startsWith('@')) };
 }
 
+// 0061: the mailbox's own state of the mails the CRM keeps from one folder (the newest 500): \Seen, \Answered, and
+// whether the mail is still in that folder. Only rows whose state changed are written.
+export async function checkFlags(supabase: Db, imap: Imap, accountId: string, folder: string, uidvalidity: number) {
+  const { data: rows } = await supabase.from('mail_messages').select('id, uid, seen_in_mailbox, answered_in_mailbox, in_mailbox')
+    .eq('account_id', accountId).eq('folder', folder).eq('uidvalidity', uidvalidity).order('uid', { ascending: false }).limit(500);
+  if (!rows?.length) return 0;
+  const all = new Set(await imap.search('ALL'));
+  const here = rows.filter((r: { uid: number }) => all.has(Number(r.uid)));
+  const flags = await imap.flags(here.map((r: { uid: number }) => Number(r.uid)));
+  const now = new Date().toISOString();
+  let changed = 0;
+  for (const r of rows as { id: string; uid: number; seen_in_mailbox: boolean | null; answered_in_mailbox: boolean | null; in_mailbox: boolean | null }[]) {
+    const f = flags.get(Number(r.uid));
+    const next = { in_mailbox: all.has(Number(r.uid)), seen_in_mailbox: f ? f.some((x) => x.toLowerCase() === '\\seen') : r.seen_in_mailbox, answered_in_mailbox: f ? f.some((x) => x.toLowerCase() === '\\answered') : r.answered_in_mailbox };
+    if (next.in_mailbox === r.in_mailbox && next.seen_in_mailbox === r.seen_in_mailbox && next.answered_in_mailbox === r.answered_in_mailbox) continue;
+    await supabase.from('mail_messages').update({ ...next, flags_at: now }).eq('id', r.id);
+    changed++;
+  }
+  return changed;
+}
+
 export async function syncMail(supabase: Db, connect: (host: string) => Promise<Imap> = (h) => Imap.connect(h)) {
   if (Deno.env.get('MAIL_SYNC') === 'off') return { skipped: 'off' };
   const started = Date.now();
@@ -147,6 +168,9 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
           await supabase.from('mail_folder_state').update({ last_uid: last }).eq('account_id', a.id).eq('folder', folder);
         }
         if (stop) break;
+        // What Zimbra says about the mails the CRM already has here (0061): read or answered in the webmail, or no longer
+        // in this folder (moved or deleted). EXAMINE + UID SEARCH ALL + UID FETCH (FLAGS): nothing in the mailbox changes.
+        await checkFlags(supabase, imap, a.id, folder, uidvalidity).catch((e) => console.log(JSON.stringify({ flags: 'failed', error: String(e?.message ?? e).slice(0, 200) })));
       }
       await supabase.from('mail_accounts').update({ last_run_at: new Date().toISOString(), last_error: null }).eq('id', a.id);
     } catch (e) {
