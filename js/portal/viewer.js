@@ -477,13 +477,14 @@ async function renderPdf(blob, host, v) {
     for (const p of pages) { if (p.n.getBoundingClientRect().top <= mid) n = p.k + 1; else break; }
     if (n !== cur) { cur = n; v.bar(); }
   };
-  v.stage.addEventListener('scroll', onScroll, { passive: true });
+  // capture: a scroll by keyboard (PageDown, arrows, Space) in any inner scroller moves the page number too (BP-MAIL-10)
+  v.stage.addEventListener('scroll', onScroll, { passive: true, capture: true });
   return {
     box: wrap,
     after() { size(); pages.forEach((p) => io.observe(p.n)); },
     zoom() { size(); seen.forEach((p) => draw(p)); },
     page: () => (pdf.numPages > 1 ? { n: cur, total: pdf.numPages } : null),
-    destroy() { alive = false; io.disconnect(); v.stage.removeEventListener('scroll', onScroll); pages.forEach(drop); task.destroy().catch(() => {}); },
+    destroy() { alive = false; io.disconnect(); v.stage.removeEventListener('scroll', onScroll, { capture: true }); pages.forEach(drop); task.destroy().catch(() => {}); },
   };
 }
 
@@ -605,7 +606,8 @@ async function renderSheet(blob, host, v, kind) {
     }
     tabs?.querySelectorAll('[role=tab]').forEach((b) => { const on = +b.dataset.k === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
   };
-  tabs?.addEventListener('click', (e) => { const b = e.target.closest('[role=tab]'); if (b) show(+b.dataset.k); });
+  // A click on a sheet hands the focus to the table, so ← → go on switching files (BP-MAIL-10); on a focused tab they switch sheets.
+  tabs?.addEventListener('click', (e) => { const b = e.target.closest('[role=tab]'); if (b) { show(+b.dataset.k); if (e.detail) panel.focus({ preventScroll: true }); } });
   tabs?.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault(); e.stopPropagation();

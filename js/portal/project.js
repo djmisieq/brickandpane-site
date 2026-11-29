@@ -199,7 +199,7 @@ function feed(d, ctx) {
     'supplier_quote.confirmed_on': (l) => (l.new_val ? tr('The supplier confirmed the order on {date}', { date: day(l.new_val) }) : ''),
     'supplier_quote.eta': (l) => (l.old_val ? tr('Delivery promised: {from} → {to}', { from: day(l.old_val), to: day(l.new_val) }) : tr('Delivery promised for {date}', { date: day(l.new_val) })),
   };
-  (log || []).forEach((l) => { const f = LOG[`${l.entity}.${l.field}`], t = f && !(l.entity === 'booking' && l.field !== 'added' && l.field !== 'removed') ? f(l) : ''; if (t) push(l.created_at, 'log', '⟲', esc(t), '', l.actor?.full_name || '', true); });
+  (log || []).forEach((l) => { const f = LOG[`${l.entity}.${l.field}`], t = f && !(l.entity === 'booking' && l.field !== 'added' && l.field !== 'removed') ? f(l) : ''; if (t) push(l.created_at, 'log', '⟲', l.entity === 'mail' && l.entity_id ? `<a href="#/mail/${encodeURIComponent(l.entity_id)}">${esc(t)}</a>` : esc(t), '', l.actor?.full_name || '', true); }); // a filed email opens in Email (BP-MAIL-05)
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 const FILTERS = { all: 'Everything', client: 'What the client sees', internal: 'Team only', mail: 'Email', task: 'Tasks', log: 'Changes to links and dates' };

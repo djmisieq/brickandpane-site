@@ -316,7 +316,16 @@ export const store = {
   async listMail({ pid = null, unassigned = false } = {}) {
     const [rows, done] = await Promise.all([sb.rpc('mail_list', { pid, unassigned, lim: 200 }).then(ok), sb.from('mail_messages').select('id, handled_at').not('handled_at', 'is', null).limit(2000).then(({ data }) => data || [])]);
     const at = new Map(done.map((m) => [m.id, m.handled_at]));
-    return (rows || []).map((m) => ({ ...m, handled_at: at.get(m.id) || null }));
+    // Direction from the mailbox and the folder (BP-MAIL-01): older rows marked every mail from @brickandpane.co.uk as
+    // outgoing, so a colleague's mail in contact@'s INBOX showed only under Sent and Reply went to contact@ itself.
+    return (rows || []).map((m) => {
+      const from = String(m.from_addr || '').toLowerCase(), box = String(m.account || '').toLowerCase();
+      // A colleague writing to a client with us in copy is still the company's outgoing mail; a colleague writing only to us is incoming.
+      const ours = (a) => String(a || '').toLowerCase().endsWith('@brickandpane.co.uk');
+      const colleague = ours(from) && from !== box, external = [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => !ours(a));
+      const out = from === box || m.folder === 'CRM' || /sent|wys[lł]ane/i.test(m.folder || '') || (colleague && external);
+      return { ...m, direction: out ? 'out' : 'in', internal: !out && colleague, handled_at: at.get(m.id) || null };
+    });
   },
   // Sheets (migration 0054): saved views and the openings schedule.
   async listViews(table) { const { data, error } = await sb.from('crm_views').select('*').eq('table_key', table).order('name'); if (error) return []; return data || []; },
@@ -529,27 +538,39 @@ export const store = {
 // Offline queue (UX audit U3). Without a connection, these changes are kept in this browser and sent, in order,
 // as soon as it is back; the page shows how many are waiting. Only simple, staff-side changes are queued:
 // tasks, notes and messages, the facts of a project. Nothing else is attempted offline.
+// navigator.onLine alone is not trusted (feedback BP-MAIL-03, 29.11.2026: Chrome on Windows reported "offline" with a
+// working connection): a change is always tried first and kept only when the request itself could not go out.
 const QUEUE_KEY = 'bp-crm-queue';
 const QUEUED = ['addTask', 'setTaskDone', 'updateTask', 'addMessage', 'updateInternal', 'updateProject'];
 const readQ = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } };
 const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* private mode: nothing kept */ } };
+const noNetwork = (err) => err instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message || err));
+// Can the CRM reach its server right now? Any answer (even an error status) means the network works.
+store.ping = async () => {
+  try { await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store' }); return true; } catch { return false; }
+};
 const real = {};
 QUEUED.forEach((name) => {
   real[name] = store[name].bind(store);
   store[name] = async (...args) => {
-    if (navigator.onLine === false) { writeQ([...readQ(), { name, args, at: new Date().toISOString() }]); dispatchEvent(new Event('bp-queue')); return null; }
-    return real[name](...args);
+    try { return await real[name](...args); } catch (err) {
+      if (!noNetwork(err)) throw err;
+      writeQ([...readQ(), { name, args, at: new Date().toISOString() }]); dispatchEvent(new Event('bp-queue')); return null;
+    }
   };
 });
 store.queued = () => readQ().length;
 let flushing = false;
 store.flushQueue = async () => {
-  if (flushing || navigator.onLine === false) return 0;
+  if (flushing || !readQ().length) return 0;
   flushing = true; let sent = 0, failed = 0;
   try {
     for (let q = readQ(); q.length; q = readQ()) {
       const [job, ...rest] = q;
-      try { await real[job.name](...job.args); sent += 1; } catch (err) { failed += 1; console.warn('Queued change not saved', job.name, err.message); }
+      try { await real[job.name](...job.args); sent += 1; } catch (err) {
+        if (noNetwork(err)) break; // still no connection: keep the rest for later
+        failed += 1; console.warn('Queued change not saved', job.name, err.message);
+      }
       writeQ(rest);
     }
   } finally { flushing = false; dispatchEvent(new CustomEvent('bp-queue', { detail: { sent, failed } })); }
@@ -557,5 +578,5 @@ store.flushQueue = async () => {
   return sent;
 };
 addEventListener('online', () => store.flushQueue());
-if (navigator.onLine !== false && readQ().length) setTimeout(() => store.flushQueue(), 1500);
+if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 

@@ -1646,3 +1646,13 @@ const PL_MAIL_SENT = {
   'Sent, but the copy could not be saved in the mailbox’s Sent folder.': 'Wysłane, ale nie udało się zapisać kopii w folderze Wysłane.',
 };
 Object.assign(PL, PL_MAIL_SENT);
+
+// Mail feedback 29.11.2026 (BP-MAIL-07/08).
+const PL_MAIL_FB = {
+  'You have an email not sent yet': 'Masz niewysłany mail',
+  'Discard it and start this one': 'Odrzuć go i zacznij nowy',
+  'Back to the draft': 'Wróć do szkicu',
+  'Discard for good?': 'Na pewno odrzucić?',
+  'Too large for the CRM: open it in Zimbra.': 'Za duży dla CRM: otwórz w Zimbrze.',
+};
+Object.assign(PL, PL_MAIL_FB);
