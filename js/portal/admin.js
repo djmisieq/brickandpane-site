@@ -84,7 +84,7 @@ async function draw(fromStore) {
   if (!user) { location.href = `login.html?next=${encodeURIComponent('admin.html' + (/^#\/[\w/-]*$/.test(location.hash) ? location.hash : ''))}`; return; }
   if (user.role !== 'staff') { app.innerHTML = `<div class="container section-tight"><p class="callout">${esc(tr('This area is for Brick & Pane staff.'))} <a href="portal.html">${tr('Go to your projects')}</a>.</p></div>`; await renderAppBar(bar, user, 'portal'); return; }
   // A live update redraws the page: fields the user has changed keep their values (lists too), others refill empty ones.
-  const keep = {}, dirty = new Set(), ticks = {}; if (fromStore) $$('textarea[id], input[id], select[id]', app).forEach((el) => { if (el.type !== 'file' && el.type !== 'checkbox' && el.value) keep[el.id] = el.value; if (el.dataset.dirty) dirty.add(el.id); if (el.type === 'checkbox' && el.dataset.dirty) ticks[el.id] = el.checked; });
+  const keep = {}, dirty = new Set(), ticks = {}; if (fromStore) $$('textarea[id], input[id], select[id]', app).forEach((el) => { if (el.closest('form[data-saving]')) return; if (el.type !== 'file' && el.type !== 'checkbox' && el.value) keep[el.id] = el.value; if (el.dataset.dirty) dirty.add(el.id); if (el.type === 'checkbox' && el.dataset.dirty) ticks[el.id] = el.checked; });
   const focused = document.activeElement?.id;
   // The app bar is drawn again on every update: what someone is typing in its search must survive that.
   const gq = $('#crm-gq', bar), typed = gq ? { v: gq.value, focus: document.activeElement === gq, at: gq.selectionStart } : null;
@@ -158,7 +158,10 @@ async function board(asList) {
   const grouped = group === 'none' ? [[null, sorted]] : [...sorted.reduce((m, p) => { const k = GROUPS[group][1](p); m.set(k, [...(m.get(k) || []), p]); return m; }, new Map())].sort((a, b) => GROUPS[group][2](a[1][0]) - GROUPS[group][2](b[1][0]));
   const th = (k, label) => `<th scope="col" aria-sort="${listSort.by === k ? (listSort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="th-sort" data-sort="${k}">${tr(label)}${listSort.by === k ? (listSort.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
   const open = all.filter((p) => !['completed', 'closed'].includes(p.stage));
-  const quoting = open.filter((p) => stage(p.stage).phase === 'Quotation');
+  // The figures leave test records out (BP-K-12) and say how many quoting projects have no value yet (BP-K-13).
+  const isTest = (p) => /\(test\)|^\s*test\b/i.test(p.name || '');
+  const quoting = open.filter((p) => stage(p.stage).phase === 'Quotation' && !isTest(p));
+  const noValue = quoting.filter((p) => !(Number(p.internal?.value_gbp) > 0)).length;
   const sum = (arr, w = false) => arr.reduce((t, p) => t + (Number(p.internal?.value_gbp) || 0) * (w ? (p.internal?.probability ?? 0) / 100 : 1), 0);
   const card = (p) => `
     <div class="kwrap"><button type="button" class="kpeek" data-peek="${esc(p.id)}" aria-label="${esc(tr('Preview {ref}', { ref: p.ref }))}" title="${esc(tr('Preview'))}">${ICON.eye}</button>
@@ -177,7 +180,7 @@ async function board(asList) {
           <div class="stat ${open.filter(isOverdue).length ? 'tone-danger' : 'is-zero'}"><dt>${tr('Overdue (with us)')}</dt><dd>${open.filter(isOverdue).length}</dd></div>
           <div class="stat"><dt>${tr('With us')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'us').length}</dd></div>
           <div class="stat"><dt>${tr('Waiting on client')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'you').length}</dd></div>
-          <div class="stat"><dt>${tr('Quotes in play')}</dt><dd>${fmtMoney(sum(quoting))}</dd></div>
+          <div class="stat"><dt>${tr('Quotes in play')}</dt><dd>${fmtMoney(sum(quoting))}</dd>${noValue ? `<span class="stat-note" title="${esc(tr('Enter the value in Commercial on the project card.'))}">${esc(tr('{n} without a value', { n: noValue }))}</span>` : ''}</div>
           <div class="stat"><dt>${tr('Weighted')}</dt><dd>${fmtMoney(sum(quoting, true))}</dd></div>
         </dl>
       </div>
@@ -589,6 +592,12 @@ function bindReqFiles() {
 }
 
 ['input', 'change'].forEach((type) => app.addEventListener(type, (ev) => { if (ev.target.matches?.('input, select, textarea')) ev.target.dataset.dirty = '1'; }));
+// A form emptied after saving stays empty through the live redraw (BP-K-18: the task and the supplier quote came back,
+// one click from a duplicate): reset() forgets what was typed.
+app.addEventListener('reset', (ev) => { [...(ev.target.elements || [])].forEach((el) => { delete el.dataset.dirty; }); }, true);
+// A form being saved is not carried into the redraw its own save causes (the redraw came before the form was emptied).
+// A failed save causes no redraw, so what was typed stays; the mark goes after a few seconds either way.
+app.addEventListener('submit', (ev) => { const f = ev.target; if (!(f instanceof HTMLFormElement) || f.matches('[data-gsearch]')) return; f.dataset.saving = '1'; setTimeout(() => { delete f.dataset.saving; }, 4000); }, true);
 let t = null;
 store.onChange(() => { clearTimeout(t); t = setTimeout(() => render(true), 120); });
 addEventListener('hashchange', () => render());

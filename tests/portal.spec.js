@@ -1688,8 +1688,11 @@ test('supplier order: an accepted supplier quote becomes an order with a PO numb
   const row = () => page.locator('[data-costs] [data-cost]', { hasText: 'Okna (TEST)' });
   await expect(row().locator('[data-cost-order]')).toHaveCount(0); // not before it is accepted
   await row().locator('[data-cost-set="accepted"]').click();
+  await row().locator('[data-cost-order]').click(); // the first click asks: it takes the next PO number (BP-K-30)
+  await expect(row().locator('[data-cost-order]')).toContainText('takes the next PO number');
   await row().locator('[data-cost-order]').click();
   await expect(page.locator('.toast').last()).toContainText('PO-');
+  await expect(row().locator('[data-cost-mail]')).toBeVisible();
   await expect(row()).toContainText(/PO-\d{4}-0001/);
   await row().locator('[name="eta"]').fill('2026-12-20');
   await row().locator('[data-cost-po] button[type="submit"]').click();

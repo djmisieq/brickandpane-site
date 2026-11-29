@@ -365,13 +365,15 @@ export async function projectQuotes(pid) {
   });
 }
 // "New quote" on a project card: client, site and openings come along, so nobody types them twice.
-export async function newQuoteFor(d) {
+export async function newQuoteFor(d, crm = null) {
   if (!quotes) await load();
   const p = d.project, c = p.owner && p.owner.role !== 'staff' ? p.owner : null, inv = (d.invites || [])[0];
+  // No portal client yet: the project's main contact or client company from People & companies (BP-K-09).
+  const k = c ? null : crm;
   const q = newQuote(quotes, firm);
   Object.assign(q, {
     projectId: p.id,
-    customerName: c?.company || c?.full_name || '', email: c?.email || inv?.email || '', phone: c?.phone || '',
+    customerName: c?.company || c?.full_name || k?.company || k?.name || '', email: c?.email || inv?.email || k?.email || '', phone: c?.phone || k?.phone || '',
     siteAddress: p.location || '', sameAddress: !p.location,
     audience: c?.account_type === 'homeowner' ? 'home' : c?.account_type === 'developer' ? 'developer' : 'architect',
     products: (d.openings || []).map((o) => ({ ...newProduct(), kind: KIND_OF[o.system] || 'casement', ref: o.ref || '', widthMm: o.width_mm ? String(o.width_mm) : '', heightMm: o.height_mm ? String(o.height_mm) : '', qty: Number(o.qty) || 1, notes: o.notes || '' })),
@@ -623,6 +625,8 @@ function dealFilesBlock(m) {
       <span class="q-item-meta">${esc([fmtDay(f.at), f.source === 'email' ? t('email', 'mail') : t('note', 'notatka'), f.title].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>${miss}`;
 }
 function dealPanel(q) {
+  // HubSpot is off (owner, 25.11.2026): no HubSpot box at all in the quote (BP-K-22).
+  if (!hub.on && !metaOf(q).hubspot_deal_id) return '';
   const m = metaOf(q), sent = sendsOf(q).length > 0;
   const top = `<div class="q-subrow"><h3 class="q-sub">${t('HubSpot deal', 'Deal w HubSpocie')}</h3>${statusTag(q)}</div>`;
   if (!hub.on) return `<section class="q-box q-deal" id="q-deal">${top}<p class="hint">${t('HubSpot is switched off. Link the quote to a project in step 01: it is sent and tracked in the CRM.', 'HubSpot jest wyłączony. Połącz ofertę z projektem w kroku 01: wysyłka i śledzenie są w CRM.')}</p></section>`;
@@ -653,7 +657,7 @@ function dealPanel(q) {
 function sendPanel(q) {
   const m = metaOf(q), sends = sendsOf(q), plan = sendPlan(q), pr = projectRow(q);
   const hist = sends.length ? `<ol class="q-sends">${sends.map((s, i) => {
-    const hubLine = !s.hubspot_deal_id ? `<span class="note">${t('No HubSpot deal: kept in the CRM only', 'Bez deala: tylko w CRM')}</span>`
+    const hubLine = !s.hubspot_deal_id ? (hub.on ? `<span class="note">${t('No HubSpot deal: kept in the CRM only', 'Bez deala: tylko w CRM')}</span>` : `<span class="note">${t('Saved in the CRM', 'Zapisana w CRM')}</span>`)
       : s.hubspot_note_id
       ? (s.hubspot_error ? `<span class="q-warn">${t('In HubSpot, with a problem', 'W HubSpocie, z problemem')}: ${esc(s.hubspot_error)}</span>` : `<span class="q-ok">${t('In HubSpot', 'W HubSpocie')}${s.hubspot_stage_moved ? ` · ${t('deal moved to Quote sent', 'deal przeszedł na Quote sent')}` : ''}</span>`)
       : `<span class="q-warn">${t('Not in HubSpot yet', 'Jeszcze nie w HubSpocie')}${s.hubspot_error ? `: ${esc(s.hubspot_error)}` : ''}</span> <button type="button" class="btn btn-sm btn-ghost" data-act="send-retry" data-v="${esc(s.id)}">${t('Retry', 'Ponów')}</button>`;

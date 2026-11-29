@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1241,4 +1241,36 @@ test('team mail: my reads are mine, the team sees them; an assignee is told; rep
     assert.equal((await db.query('select count(*)::int n from public.mail_replying')).rows[0].n, 0);
     await fails('insert into public.mail_reads (message_id) values ($1)', [M]);
   }
+});
+
+// 0063 (29.11.2026, BP-K-21, C8): nobody is told about their own action; a client's new email tells the project's assignee.
+test('notifications: never for your own action (security alerts aside); a new client email reaches the assignee', async () => {
+  const { db, as } = await setup();
+  await as(S);
+  const P = (await db.query(`insert into public.projects (name, owner_id, assignee_id) values ('Hartley', $1, $1) returning id`, [S])).rows[0].id;
+  await db.exec('reset role');
+  assert.equal((await db.query(`select count(*)::int n from public.notifications where user_id = $1 and type = 'new_project'`, [S])).rows[0].n, 0);
+  await db.query("select set_config('request.jwt.claim.sub', '', false)"); // mail-sync files mail as the service, with no user
+  const acc = (await db.query(`select id from public.mail_accounts where address = 'contact@brickandpane.co.uk'`)).rows[0].id;
+  await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, body_text, sent_at, project_id)
+    values ($1, 'INBOX', 1, 7, 'n1@x', 'in', 'client@gmail.com', array['contact@brickandpane.co.uk'], 'Door sizes', 'Hi', now(), $2)`, [acc, P]);
+  await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, body_text, sent_at, project_id)
+    values ($1, 'INBOX', 1, 8, 'n2@x', 'in', 'kate@brickandpane.co.uk', array['contact@brickandpane.co.uk'], 'Internal', 'Hi', now(), $2)`, [acc, P]);
+  const n = (await db.query(`select user_id, title from public.notifications where type = 'mail'`)).rows;
+  assert.deepEqual(n.map((x) => [x.user_id, x.title]), [[S, 'New email: Door sizes']]);
+});
+
+// 0064 (29.11.2026, BP-K-12): "(TEST)" records stay out of the owner's numbers.
+test('owner dashboard: test projects, their instalments and test enquiries are left out', async () => {
+  const { db, as } = await setup();
+  const real = (await db.query(`insert into public.projects (name, owner_id) values ('Hartley', $1) returning id`, [A])).rows[0].id;
+  const fake = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) Kompleks', $1) returning id`, [A])).rows[0].id;
+  await db.query(`insert into public.payments (project_id, label, amount, due_date) values ($1, 'Deposit', 1000, now() + interval '5 days'), ($2, 'Deposit', 5000, now() + interval '5 days')`, [real, fake]);
+  await db.query(`insert into public.contact_requests (name, email, company, consent_at) values ('TEST Kowalski', 't@x.com', '', now()), ('Jo', 'jo@x.com', '', now())`);
+  await as(S);
+  const d = (await db.query('select public.owner_dashboard(90) d')).rows[0].d;
+  assert.equal(Number(d.due_30), 1000);
+  assert.equal(d.projects_new, 1);
+  assert.equal(d.enquiries, 1);
+  assert.equal((await db.query(`select public.is_test_name('Testing Ltd') a, public.is_test_name('TEST Pomiar') b, public.is_test_name('Okna (test) 2') c`)).rows[0].a, false);
 });

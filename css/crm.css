@@ -1770,3 +1770,10 @@ body.crm .gs-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-spac
 body.crm .gs-s{font-size:.8125rem;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.crm .gs-pop a.gs-all{display:block;font-weight:700;color:var(--accent)}
 body.crm .gs-none{padding:10px;color:var(--ink-2)}
+
+/* Payment schedule on the project card: the instalments above the form (BP-K-11). */
+body.crm .pay-mini{list-style:none;margin:0 16px 8px;padding:0;display:grid;gap:6px}
+body.crm .pay-mini li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 12px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card)}
+body.crm .pay-mini .note{grid-column:1/-1;font-size:.8125rem}
+body.crm .fold>.hint{margin:0 16px 8px}
+body.crm .stat-note{display:block;margin-top:2px;font-size:.75rem;color:var(--ink-2)}
