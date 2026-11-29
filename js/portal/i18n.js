@@ -1954,3 +1954,8 @@ const PL_ENQ = {
   "Enquiry added.": "Dodano zapytanie.",
 };
 Object.assign(PL, PL_ENQ);
+
+const PL_SITE = {
+  "On site, no visit booked": "Na budowie, bez umówionej wizyty",
+};
+Object.assign(PL, PL_SITE);
