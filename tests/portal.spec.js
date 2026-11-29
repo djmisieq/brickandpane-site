@@ -429,7 +429,7 @@ test('CRM views never scroll sideways, whatever the width (8 tabs in the view sw
   }
 });
 
-test('mail: a reply is written on the project and goes only after the tick that it was checked', async ({ page }) => {
+test('mail: a reply is written on the project and goes only from the check screen', async ({ page }) => {
   await page.goto('/admin.html#/board');
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
@@ -438,18 +438,17 @@ test('mail: a reply is written on the project and goes only after the tick that 
   const first = panel.locator('details.mail:not(.is-out)', { hasText: 'threshold detail' }).first();
   await first.locator(':scope > summary').click();
   await first.locator('[data-mail-reply]').click();
-  const form = panel.locator('[data-mail-compose]');
-  await expect(form.locator('#mc-subj')).toHaveValue('Re: Hartley Road: threshold detail');
-  await expect(form.locator('#mc-to')).toHaveValue(/@/);
-  await expect(form.locator('#mc-text')).toHaveValue(/> Hi Kate,/);
-  await form.locator('#mc-text').fill('Hi Anna,\n\nThe flush threshold is in the revised quote.\n\nKate');
-  // Without the tick nothing goes.
-  await form.locator('button[type="submit"]').click();
-  await expect(page.locator('.toast').last()).toContainText('Tick that you checked');
-  await form.locator('input[name="confirm"]').check();
-  await form.locator('button[type="submit"]').click();
+  // Mail client (agent B): one composer for the whole CRM; "Review and send" leads to the check screen.
+  const form = page.locator('[data-mx-compose]');
+  await expect(form.locator('#mx-c-subj')).toHaveValue('Re: Hartley Road: threshold detail');
+  await expect(form.locator('[data-rcpt="to"] .mx-rchip')).toHaveText([/@/]);
+  await expect(form.locator('#mx-c-text')).toHaveValue(/> Hi Kate,/);
+  await form.locator('#mx-c-text').fill('Hi Anna,\n\nThe flush threshold is in the revised quote.\n\nKate');
+  await form.locator('[data-mx-review]').click();
+  await expect(form.locator('[data-mx-review-step]')).toContainText('Nothing has gone yet');
+  await form.locator('[data-mx-send]').click();
   await expect(page.locator('.toast').last()).toContainText('Sent.');
-  await expect(panel.locator('[data-mail-compose]')).toHaveCount(0);
+  await expect(page.locator('[data-mx-compose]')).toHaveCount(0);
   await expect(panel.locator('details.mail.is-out').first()).toContainText('Re: Hartley Road: threshold detail');
 });
 
@@ -810,10 +809,12 @@ test('mail: the client’s email shows on the project, the rest waits in Email; 
 
   // The supplier matches no project: it waits in Email until the team adds its domain to the project.
   await page.goto('/admin.html#/mail');
-  const list = page.locator('.mail-list');
+  await page.locator('[data-mx-toggle="loose"]').click();
+  const list = page.locator('.mx-list');
   await expect(list).toContainText('Offer for frames');
   await expect(list).not.toContainText('threshold detail');
-  await page.locator('details.mail', { hasText: 'Offer for frames' }).locator('summary').click();
+  await page.locator('.mx-row', { hasText: 'Offer for frames' }).click();
+  await page.locator('.mx-more > summary').click();
   await page.locator('[data-mail-known]').click();
   await expect(page.locator('#mc-match')).toHaveValue('jan@okna-demo.pl');
   await page.locator('#mc-match').fill('@okna-demo.pl');
@@ -821,7 +822,8 @@ test('mail: the client’s email shows on the project, the rest waits in Email; 
   await page.locator('#mc-label').fill('Okna (demo)');
   await page.locator('#mc-label').press('Enter'); // on the phone layout the page still moves under a click here
   await expect(page.locator('.toast').last()).toContainText('Contact added.');
-  await expect(page.locator('.callout')).toContainText('Every email is on a project.');
+  await page.goto('/admin.html#/mail');
+  await expect(page.locator('.mx-none')).toContainText('Every email is on a project.');
   await page.goto('/admin.html#/board');
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
   await expect(page.locator('[data-mail-panel]')).toContainText('Offer for frames');
@@ -1950,11 +1952,11 @@ test('dashboard: money by month as columns, the funnel with the share that went 
 
 test('mail reads like a mail client: the sender’s initials, the subject and a line of the text', async ({ page }) => {
   await staffOn(page, '#/mail');
-  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
+  const m = page.locator('.mx-row', { hasText: 'Offer for frames' });
   await expect(m.locator('.mail-av')).toHaveText(/^[A-Z]{1,2}$/);
-  await expect(m.locator('.mail-snip')).not.toBeEmpty();
-  await m.locator('summary').click();
-  await expect(m.locator('.mail-text')).toBeVisible();
+  await expect(m.locator('.mx-row-snip')).not.toBeEmpty();
+  await m.click();
+  await expect(page.locator('.mx-thread .mail-text')).toBeVisible();
 });
 // ==================== END tests C
 // ==================== CRM UI 3 — tests E ====================
@@ -2059,11 +2061,11 @@ test('enquiries on a computer: the list on the left, the open enquiry in the pan
 test('mail on a computer reads in a pane beside the list', async ({ page }) => {
   test.skip(!wide(page), 'two panes on a computer');
   await staffOn(page, '#/mail');
-  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
-  await m.locator('summary').click();
-  const s = await m.locator('summary').boundingBox(), t = await m.locator('.mail-text').boundingBox();
+  const m = page.locator('.mx-row', { hasText: 'Offer for frames' });
+  await m.click();
+  const s = await m.boundingBox(), t = await page.locator('.mx-thread .mail-text').boundingBox();
   expect(t.x).toBeGreaterThan(s.x + s.width - 1);
-  await expect(m.locator('.mail-read-h h2')).toHaveText('Offer for frames');
+  await expect(page.locator('.mx-thread h2')).toHaveText('Offer for frames');
 });
 
 test('board: a lane shows its value and what is late; an empty lane folds on a computer', async ({ page }) => {

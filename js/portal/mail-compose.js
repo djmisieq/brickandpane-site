@@ -1,0 +1,369 @@
+// Mail client (agent B, 29.11.2026): writing an email from the CRM: new, reply, reply all, forward. STAFF ONLY.
+// One composer for the Email view and the project card: a panel on the right on a computer, a bottom sheet on a
+// phone. Nothing is sent from the form itself: "Review" shows the recipients, the subject, the files and the text
+// once more, and only the button on that screen calls mail-send with confirm:true (UX audit 27.11, F5).
+// Files go BY REFERENCE: an attachment of an email already in the CRM or a document of the project. Nothing is
+// uploaded from the computer here (it would copy files the CRM already keeps; put a new file in Documents first).
+// What is typed is kept in this browser (localStorage) until it is sent or discarded.
+import { store } from './store.js';
+import { esc, fmtDate, $, $$, toast } from './core.js';
+import { tr } from './i18n.js';
+import { linker, bindLinkers } from './linker.js';
+import { invalid, clearForm } from './flows.js';
+
+// ---------- small shared parts (the Email view uses them too) ----------
+const svg = (d, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const MI = {
+  reply: svg('<path d="M10 7 5 12l5 5"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>'),
+  replyAll: svg('<path d="M11 7 6 12l5 5"/><path d="M7 7l-5 5 5 5"/><path d="M6 12h8a5 5 0 0 1 5 5v1"/>'),
+  forward: svg('<path d="m14 7 5 5-5 5"/><path d="M19 12h-9a5 5 0 0 0-5 5v1"/>'),
+  pin: svg('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/>'),
+  done: svg('<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/>'),
+  undo: svg('<path d="M9 8 5 12l4 4"/><path d="M5 12h9a5 5 0 0 1 0 10h-2"/>'),
+  back: svg('<path d="M15 5 8 12l7 7"/>'),
+  clip: svg('<path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/>'),
+  pen: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  send: svg('<path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/>'),
+  person: svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.5-3.6 3.3-5.5 7-5.5s6.5 1.9 7 5.5"/>'),
+  cog: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
+  hide: svg('<path d="M4 4l16 16"/><path d="M10.6 6.1A9 9 0 0 1 12 6c5.5 0 9 6 9 6a15 15 0 0 1-2.7 3.4M6.6 7.6C4 9.3 3 12 3 12s3.5 6 9 6a8.6 8.6 0 0 0 4-.9"/>'),
+};
+export const fmtSize = (n) => (!n ? '' : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+export const LIMIT = 10 * 1024 * 1024; // what most mail servers take in one email
+// The kind of file, from its type or its name: a coloured badge in the chip says it at a glance.
+export function fileKind(a) {
+  const t = String(a.type || '').toLowerCase(), n = String(a.name || '').toLowerCase(), ext = (n.match(/\.([a-z0-9]{1,5})$/) || [])[1] || '';
+  if (t.includes('pdf') || ext === 'pdf') return { k: 'pdf', label: 'PDF' };
+  if (t.startsWith('image/') || /^(jpe?g|png|gif|webp|heic|bmp|tiff?)$/.test(ext)) return { k: 'img', label: ext ? ext.toUpperCase().replace('JPEG', 'JPG') : 'IMG' };
+  if (/sheet|excel|csv/.test(t) || /^(xlsx?|csv|ods)$/.test(ext)) return { k: 'xls', label: ext ? ext.toUpperCase() : 'XLS' };
+  if (/word|document|rtf|text\//.test(t) || /^(docx?|odt|rtf|txt)$/.test(ext)) return { k: 'doc', label: ext ? ext.toUpperCase() : 'DOC' };
+  if (/zip|compressed|rar|7z/.test(t) || /^(zip|rar|7z|gz)$/.test(ext)) return { k: 'zip', label: 'ZIP' };
+  if (/dwg|dxf|cad/.test(t) || /^(dwg|dxf|skp|ifc)$/.test(ext)) return { k: 'cad', label: ext.toUpperCase() };
+  return { k: 'file', label: ext ? ext.toUpperCase().slice(0, 4) : tr('File') };
+}
+export const fileBadge = (a) => { const f = fileKind(a); return `<span class="mx-fb mx-fb-${f.k}" aria-hidden="true">${esc(f.label)}</span>`; };
+
+// An attachment of an email: the file itself (a Blob). Newer store: mailAttachment(id, i); older: a signed URL.
+export async function attachmentBlob(m, i) {
+  if (store.mailAttachment) return store.mailAttachment(m.id, i);
+  const a = (m.attachments || [])[i];
+  if (a?.path && store.mailFileUrl) { const url = await store.mailFileUrl(a.path); if (url) return (await fetch(url)).blob(); }
+  throw new Error(a && !a.path ? 'This file is kept in Zimbra only.' : 'Files are not stored in demo mode.');
+}
+// A chip opens the viewer (js/portal/viewer.js, when it is there) with every file of the email, so one can page
+// through them; without it the file is saved (a blob URL), as before.
+export async function openAttachment(m, index) {
+  const items = (m.attachments || []).map((a, i) => ({ name: a.name, type: a.type, size: a.size, load: () => attachmentBlob(m, i) }));
+  if (!items[index]) return;
+  const v = await import('./viewer.js').catch(() => null);
+  if (v?.openViewer) { v.openViewer(items, index); return; }
+  try {
+    const blob = await items[index].load();
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = items[index].name || 'attachment'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+}
+
+// ---------- addresses ----------
+export const OUR = /@brickandpane\.co\.uk$/i;
+const EMAIL = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
+const splitAddrs = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean);
+const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+
+let boxes = null; // the company mailboxes that can send
+export const loadBoxes = async () => (boxes ||= store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : []);
+let book = null, bookAt = 0; // address book: people, companies and who wrote to us
+async function addressBook() {
+  if (book && Date.now() - bookAt < 60e3) return book;
+  const [people, cos, mail] = await Promise.all([
+    store.listPeople ? store.listPeople().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listMail ? store.listMail({}).catch(() => []) : [],
+  ]);
+  const m = new Map();
+  const add = (email, name, sub = '') => { const e = String(email || '').trim(); if (!EMAIL.test(e) || m.has(e.toLowerCase())) return; m.set(e.toLowerCase(), { email: e, name: name || '', sub }); };
+  people.forEach((p) => add(p.email, p.full_name, p.job_title || ''));
+  cos.forEach((c) => add(c.email, c.name, tr('Company')));
+  mail.forEach((x) => { if (x.direction === 'in') add(x.from_addr, x.from_name); else (x.to_addrs || []).forEach((a) => add(a, '')); });
+  book = [...m.values()]; bookAt = Date.now(); return book;
+}
+
+// ---------- state and draft ----------
+const KEY = 'bp-crm-mail-draft-v1';
+let st = null; // the email being written
+const saveDraft = () => { try { if (st) localStorage.setItem(KEY, JSON.stringify({ ...st, step: 'edit' })); else localStorage.removeItem(KEY); } catch { /* private window: kept in memory only */ } };
+export function savedDraft() { if (st) return st; try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
+const discard = () => { st = null; saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); };
+
+const docsOf = new Map(); // project id → its documents (those with a file)
+async function loadDocs(pid) {
+  if (!pid) return [];
+  if (!docsOf.has(pid)) docsOf.set(pid, store.getProject(pid).then((d) => (d?.documents || []).filter((x) => x.kind !== 'link')).catch(() => []));
+  return docsOf.get(pid);
+}
+
+// Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '' } = {}) {
+  await loadBoxes();
+  const has = (a) => boxes.some((b) => b.toLowerCase() === String(a || '').toLowerCase());
+  const from = m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
+  const who = m ? (m.from_name || m.from_addr) : '';
+  const subj = String(m?.subject || '');
+  const quote = (t) => String(t || '').split('\n').map((l) => `> ${l}`).join('\n');
+  let toL = splitAddrs(to), ccL = [], subject = '', text = '';
+  if (m && (mode === 'reply' || mode === 'replyAll')) {
+    toL = m.direction === 'in' ? [m.from_addr] : [...(m.to_addrs || [])];
+    if (mode === 'replyAll') {
+      const mine = (a) => has(a) || a.toLowerCase() === from.toLowerCase();
+      const rest = uniq([...(m.direction === 'in' ? m.to_addrs || [] : []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => t.toLowerCase() === a.toLowerCase()));
+      ccL = rest;
+    }
+    subject = /^\s*re\s*:/i.test(subj) ? subj : `Re: ${subj}`;
+    text = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`;
+  } else if (m && mode === 'forward') {
+    subject = /^\s*(fwd?|fw)\s*:/i.test(subj) ? subj : `Fwd: ${subj}`;
+    text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${m.body_text || ''}`;
+  }
+  const project = pid || (m?.projects || [])[0] || m?.project_id || null;
+  const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
+  st = {
+    mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
+    project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: true, step: 'edit', showCc: ccL.length > 0,
+  };
+  if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
+  saveDraft(); open();
+}
+// Back to a draft kept in this browser.
+export function resume() { const d = savedDraft(); if (!d) return; st = { ...d, step: 'edit' }; open(); }
+
+// ---------- the panel ----------
+let wrap = null;
+const mode = () => ({ new: 'New email', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' }[st?.mode] || 'New email');
+function close({ keep = true } = {}) {
+  if (!wrap) return;
+  if (!keep) discard(); else { saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); }
+  const back = wrap._back;
+  $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); });
+  wrap.remove(); wrap = null; document.body.classList.remove('mx-compose-open');
+  if (back?.isConnected) back.focus({ preventScroll: true });
+}
+function open() {
+  const back = document.activeElement;
+  if (!wrap) {
+    wrap = document.createElement('div'); wrap.className = 'mx-cwrap'; wrap._back = back;
+    wrap.innerHTML = `<div class="mx-cbg" data-mx-close aria-hidden="true"></div><section class="mx-compose" role="dialog" aria-modal="true" aria-labelledby="mx-c-h" data-mx-compose></section>`;
+    document.body.append(wrap);
+    [...document.body.children].forEach((el) => { if (el !== wrap && !el.inert && el.tagName !== 'SCRIPT' && !el.classList.contains('toast')) { el.inert = true; el.setAttribute('data-mx-inert', ''); } });
+    document.body.classList.add('mx-compose-open');
+    $('[data-mx-close]', wrap).addEventListener('click', () => close());
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.target.closest('[data-linker]:has(.linker-list:not([hidden]))') && !e.target.closest('.mx-rcpt.is-suggesting')) { e.preventDefault(); close(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && st?.step === 'edit') { e.preventDefault(); toReview(); }
+    });
+    // Pulled down by its handle on a phone, it closes (the draft stays).
+    const panel = $('.mx-compose', wrap); let y0 = null, dy = 0;
+    panel.addEventListener('touchstart', (e) => { if (!e.target.closest('.mx-c-grip, .mx-c-head') || e.target.closest('button')) return; y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
+    panel.addEventListener('touchmove', (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = `translateY(${dy}px)`; }, { passive: true });
+    panel.addEventListener('touchend', () => { if (y0 == null) return; y0 = null; panel.style.transition = ''; panel.style.transform = ''; if (dy > 90) close(); });
+  }
+  draw();
+}
+
+const chip = (a, kind) => `<span class="mx-rchip" data-addr="${esc(a)}"><span>${esc(a)}</span><button type="button" class="mx-rchip-x" data-rcpt-del="${esc(kind)}" aria-label="${esc(tr('Remove {who}', { who: a }))}">×</button></span>`;
+const rcptField = (kind, label) => `<div class="mx-rrow" data-rcpt="${kind}">
+    <label class="mx-rl" for="mx-c-${kind}">${esc(tr(label))}</label>
+    <div class="mx-rcpt">${st[kind].map((a) => chip(a, kind)).join('')}<input id="mx-c-${kind}" type="text" inputmode="email" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mx-c-${kind}-list" ${kind === 'to' && !st.to.length ? `placeholder="${esc(tr('Name or email address'))}"` : ''}></div>
+    ${kind === 'to' && !st.showCc ? `<button type="button" class="mx-ccbtn" data-mx-cc>${tr('Cc')}</button>` : ''}
+    <ul class="linker-list mx-sugg" role="listbox" id="mx-c-${kind}-list" hidden></ul>
+  </div>`;
+
+function attsHtml(docs) {
+  const pickedMail = st.mailAtts, total = totalSize(docs);
+  const row = (a, key, sub = '') => `<li><label class="mx-att-opt"><input type="checkbox" data-pick="${esc(key)}" ${st.picks[key] ? 'checked' : ''}>${fileBadge(a)}<span class="mx-att-n">${esc(a.name)}</span><span class="mx-att-s">${esc([sub, fmtSize(a.size)].filter(Boolean).join(' · '))}</span></label></li>`;
+  return `<fieldset class="mx-atts" data-mx-atts>
+    <legend>${MI.clip}<span>${tr('Attachments')}</span>${total.n ? ` <span class="mx-pill">${tr('{n} files · {size}', { n: total.n, size: fmtSize(total.bytes) })}</span>` : ''}</legend>
+    ${pickedMail.length ? `<p class="mx-att-g">${tr('From the email')}</p><ul class="mx-att-list">${pickedMail.map((a) => row(a, a.key)).join('')}</ul>` : ''}
+    ${st.project_id ? (docs == null ? `<p class="hint">${tr('Loading…')}</p>` : docs.length ? `<p class="mx-att-g">${tr('From the project’s documents')}</p><ul class="mx-att-list">${docs.map((d) => row({ name: d.title, size: d.size_bytes, type: d.mime || d.content_type || '' }, `doc:${d.id}`, d.version || '')).join('')}</ul>` : `<p class="hint">${tr('This project has no documents yet.')}</p>`)
+      : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
+    ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
+    <p class="hint mx-att-hint">${tr('A file from your computer: put it in the project’s Documents first, then attach it here.')}</p>
+  </fieldset>`;
+}
+let docsNow = null;
+function totalSize(docs = docsNow) {
+  let n = 0, bytes = 0;
+  st.mailAtts.forEach((a) => { if (st.picks[a.key]) { n += 1; bytes += a.size || 0; } });
+  (docs || []).forEach((d) => { if (st.picks[`doc:${d.id}`]) { n += 1; bytes += d.size_bytes || 0; } });
+  return { n, bytes };
+}
+const chosen = () => [
+  ...st.mailAtts.filter((a) => st.picks[a.key]).map((a) => ({ ref: { kind: 'mail', message_id: a.message_id, index: a.index }, name: a.name, size: a.size, type: a.type })),
+  ...(docsNow || []).filter((d) => st.picks[`doc:${d.id}`]).map((d) => ({ ref: { kind: 'doc', document_id: d.id }, name: d.title, size: d.size_bytes, type: d.mime || '' })),
+];
+
+function draw() {
+  const panel = $('.mx-compose', wrap);
+  if (st.step === 'review') { drawReview(panel); return; }
+  const opts = (boxes || []).map((a) => `<option value="${esc(a)}" ${a === st.from ? 'selected' : ''}>${esc(a)}</option>`).join('');
+  panel.innerHTML = `<form class="mx-cform" data-mx-form novalidate>
+    <span class="mx-c-grip" aria-hidden="true"></span>
+    <header class="mx-c-head"><h2 id="mx-c-h">${tr(mode())}</h2>
+      <span class="mx-c-saved note" data-mx-saved>${tr('Draft saved in this browser')}</span>
+      <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}" title="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
+    <div class="mx-c-body">
+      <div class="mx-rrow"><label class="mx-rl" for="mx-c-from">${tr('From')}</label><select id="mx-c-from" name="from" class="mx-from">${opts || `<option value="">${tr('No mailbox connected.')}</option>`}</select></div>
+      ${rcptField('to', 'To')}
+      ${st.showCc ? rcptField('cc', 'Cc') : ''}
+      <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
+      <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="10" placeholder="${esc(tr('Write your message…'))}">${esc(st.text)}</textarea></div>
+      <div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>
+      <div data-mx-atts-slot>${attsHtml(st.project_id ? null : [])}</div>
+      <label class="consent mx-copy"><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Put a copy in the mailbox it is sent from')}</span></label>
+    </div>
+    <footer class="mx-c-foot">
+      <button type="button" class="btn btn-sm btn-text" data-mx-discard>${tr('Discard')}</button>
+      <button type="submit" class="btn" data-mx-review>${tr('Review and send')}</button>
+    </footer>
+  </form>`;
+  bind(panel);
+  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
+  const f = $(first, panel); f?.focus({ preventScroll: true });
+  if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
+}
+function bindAtts(panel) {
+  $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; saveDraft(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
+}
+function bind(panel) {
+  const f = $('[data-mx-form]', panel);
+  const saved = $('[data-mx-saved]', panel);
+  const touch = () => { saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
+  f.from.addEventListener('change', () => { st.from = f.from.value; touch(); });
+  f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
+  f.text.addEventListener('input', () => { st.text = f.text.value; touch(); });
+  f.copy_me.addEventListener('change', () => { st.copy_me = f.copy_me.checked; touch(); });
+  $('[data-mx-x]', panel).addEventListener('click', () => close());
+  $('[data-mx-discard]', panel).addEventListener('click', () => { close({ keep: false }); toast(tr('Draft discarded.')); });
+  $('[data-mx-cc]', panel)?.addEventListener('click', () => { st.showCc = true; commitTyped(f); draw(); $('#mx-c-cc')?.focus(); });
+  $$('[data-rcpt]', panel).forEach((row) => bindRcpt(row, touch));
+  bindLinkers(panel);
+  const lk = $('.mx-c-project [data-linker]', panel);
+  lk.addEventListener('linker:pick', (e) => { st.project_id = e.detail.id; st.project_label = e.detail.label; touch(); redrawAtts(panel); });
+  $('[data-linker-input]', lk).addEventListener('input', (e) => { if (!e.target.value.trim() && st.project_id) { st.project_id = null; st.project_label = ''; touch(); redrawAtts(panel); } });
+  bindAtts(panel);
+  f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
+}
+function redrawAtts(panel) {
+  const slot = $('[data-mx-atts-slot]', panel); docsNow = null;
+  slot.innerHTML = attsHtml(st.project_id ? null : []);
+  loadDocs(st.project_id).then((docs) => { docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+}
+// Recipients as chips: type a name or an address, pick from the CRM's people and companies; Enter, a comma or
+// leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
+function bindRcpt(row, touch) {
+  const kind = row.dataset.rcpt, input = $('input', row), list = $('.mx-sugg', row), box = $('.mx-rcpt', row);
+  let items = [], active = -1;
+  const shut = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); box.classList.remove('is-suggesting'); active = -1; };
+  const add = (addr) => {
+    const a = String(addr || '').trim().replace(/[,;]+$/, '');
+    if (!a) return true;
+    if (!EMAIL.test(a)) { invalid(input, tr('“{addr}” is not an email address.', { addr: a })); return false; }
+    if (!st[kind].some((x) => x.toLowerCase() === a.toLowerCase())) st[kind].push(a);
+    touch(); return true;
+  };
+  const redraw = () => { $$('.mx-rchip', box).forEach((c) => c.remove()); input.insertAdjacentHTML('beforebegin', st[kind].map((a) => chip(a, kind)).join('')); input.placeholder = kind === 'to' && !st.to.length ? tr('Name or email address') : ''; bindDel(); };
+  const bindDel = () => $$('[data-rcpt-del]', box).forEach((b) => { b.onclick = () => { const a = b.closest('.mx-rchip').dataset.addr; st[kind] = st[kind].filter((x) => x !== a); touch(); redraw(); input.focus(); }; });
+  const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.classList.toggle('is-active', i === active); li.setAttribute('aria-selected', String(i === active)); if (i === active) input.setAttribute('aria-activedescendant', li.id); });
+  const suggest = async () => {
+    const q = input.value.trim().toLowerCase();
+    if (q.length < 1) { shut(); return; }
+    const all = await addressBook();
+    items = all.filter((x) => !st[kind].some((a) => a.toLowerCase() === x.email.toLowerCase()) && `${x.name} ${x.email}`.toLowerCase().includes(q)).slice(0, 6);
+    if (!items.length) { shut(); return; }
+    list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.sub].filter(Boolean).join(' · '))}</span></li>`).join('');
+    list.hidden = false; input.setAttribute('aria-expanded', 'true'); box.classList.add('is-suggesting'); active = 0; mark();
+  };
+  const pick = (x) => { if (!x) return; add(x.email); input.value = ''; shut(); redraw(); input.focus(); };
+  input.addEventListener('input', () => { if (/[,;]\s*$/.test(input.value)) { if (add(input.value)) { input.value = ''; redraw(); } shut(); return; } clearTimeout(input._t); input._t = setTimeout(suggest, 80); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !list.hidden) { e.preventDefault(); active = Math.min(active + 1, items.length - 1); mark(); }
+    else if (e.key === 'ArrowUp' && !list.hidden) { e.preventDefault(); active = Math.max(active - 1, 0); mark(); }
+    else if (e.key === 'Enter' && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!list.hidden && active >= 0) pick(items[active]); else if (add(input.value)) { input.value = ''; redraw(); } }
+    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); shut(); }
+    else if (e.key === 'Backspace' && !input.value && st[kind].length) { st[kind].pop(); touch(); redraw(); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement === input) return; shut(); if (input.value.trim() && add(input.value)) { input.value = ''; redraw(); } }, 150));
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) pick(items[+li.dataset.i]); });
+  box.addEventListener('click', (e) => { if (e.target === box) input.focus(); });
+  bindDel();
+}
+// What is still typed in a recipient field counts too (no chip made yet).
+function commitTyped(f) {
+  let ok = true;
+  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].includes(p)) st[row.dataset.rcpt].push(p); }); input.value = ''; });
+  saveDraft(); return ok;
+}
+async function toReview() {
+  const f = $('[data-mx-form]', wrap); if (!f) return;
+  clearForm(f);
+  if (!commitTyped(f)) return;
+  if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
+  if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
+  docsNow = await loadDocs(st.project_id);
+  if (!wrap) return;
+  st.step = 'review'; draw();
+}
+
+// What the person wrote themselves: before the quoted or forwarded email, without "> " lines.
+const ownText = (text) => String(text || '').split(/^\s*(?:-{4,}.*-{4,}|On .{4,200} wrote:)\s*$/m)[0].replace(/^\s*>.*$/gm, '').trim();
+function drawReview(panel) {
+  const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
+  const line = (label, v) => `<div class="mx-rv-row"><dt>${esc(tr(label))}</dt><dd>${v}</dd></div>`;
+  const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${esc(a)}</span>`).join(' ');
+  const warns = [
+    !st.subject.trim() ? tr('There is no subject.') : '',
+    !ownText(st.text) ? tr('There is no message of your own.') : '',
+    total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
+    [...st.to, ...st.cc].some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
+  ].filter(Boolean);
+  panel.innerHTML = `<div class="mx-cform mx-review" data-mx-review-step>
+    <span class="mx-c-grip" aria-hidden="true"></span>
+    <header class="mx-c-head"><h2 id="mx-c-h" tabindex="-1">${tr('Check and send')}</h2>
+      <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
+    <div class="mx-c-body">
+      <p class="mx-rv-lead">${tr('Nothing has gone yet. Check who gets it and what goes with it, then press Send.')}</p>
+      <dl class="mx-rv">
+        ${line('From', esc(st.from))}
+        ${line('To', pills(st.to))}
+        ${st.cc.length ? line('Cc', pills(st.cc)) : ''}
+        ${line('Subject', `<strong>${esc(st.subject || tr('(no subject)'))}</strong>`)}
+        ${line('Project', st.project_id ? esc(st.project_label || tr('Project')) : `<span class="note">${tr('Not filed on a project')}</span>`)}
+        ${line('Attachments', files.length ? `<ul class="mx-rv-files">${files.map((a) => `<li>${fileBadge(a)}<span>${esc(a.name)}</span><span class="note">${esc(fmtSize(a.size))}</span></li>`).join('')}</ul><span class="mx-pill">${tr('{n} files · {size}', { n: files.length, size: fmtSize(total) })}</span>` : `<span class="note">${tr('None')}</span>`)}
+      </dl>
+      ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
+      <p class="note">${st.copy_me ? tr('A copy goes into the Sent folder of {box}.', { box: st.from }) : tr('No copy is kept in the mailbox.')}</p>
+    </div>
+    <footer class="mx-c-foot">
+      <button type="button" class="btn btn-sm btn-ghost" data-mx-edit>${MI.pen}<span>${tr('Edit')}</span></button>
+      <button type="button" class="btn" data-mx-send>${MI.send}<span>${tr('Send now')}</span></button>
+    </footer>
+  </div>`;
+  $('[data-mx-x]', panel).addEventListener('click', () => close());
+  $('[data-mx-edit]', panel).addEventListener('click', () => { st.step = 'edit'; draw(); });
+  const btn = $('[data-mx-send]', panel);
+  btn.addEventListener('click', async () => {
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
+    if (st.forward_of) payload.forward_of = st.forward_of;
+    if (files.length) payload.attachments = files.map((a) => a.ref);
+    try {
+      const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
+      const res = await send.call(store, payload);
+      if (res?.error) throw new Error(res.error);
+      close({ keep: false }); toast(tr('Sent.'), { tone: 'ok' });
+    } catch (err) { btn.disabled = false; btn.removeAttribute('aria-busy'); toast(tr(err.message), { tone: 'error' }); }
+  });
+  $('#mx-c-h', panel).focus({ preventScroll: true });
+}

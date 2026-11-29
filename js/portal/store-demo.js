@@ -164,7 +164,7 @@ function demoMail(s) {
   s.mail = [
     m('mail-1', 'in', anna, 'Anna Clarke', ['contact@brickandpane.co.uk'], 'Hartley Road: threshold detail', 'Hi Kate,\n\nCould the threshold be flush with the new patio? Drawing attached.\n\nAnna', 30, [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 240000, path: null }]),
     m('mail-2', 'out', 'kate@brickandpane.co.uk', 'Kate', [anna], 'Re: Hartley Road: threshold detail', 'Hi Anna,\n\nYes: a flush threshold with a drainage channel. We will add it to the quotation.\n\nKate', 26),
-    m('mail-3', 'in', 'jan@okna-demo.pl', 'Jan (Okna demo)', ['contact@brickandpane.co.uk'], 'Offer for frames', 'Dear Sir,\n\nplease find our offer attached.', 5),
+    m('mail-3', 'in', 'jan@okna-demo.pl', 'Jan (Okna demo)', ['contact@brickandpane.co.uk'], 'Offer for frames', 'Dear Sir,\n\nplease find our offer attached.', 5, [{ name: 'Okna-offer-114.pdf', type: 'application/pdf', size: 1840000, path: null }, { name: 'frame-section.jpg', type: 'image/jpeg', size: 620000, path: null }]),
   ];
   s.mailContacts = [];
 }
@@ -817,4 +817,36 @@ export const store = {
     const i = s.fields.findIndex((x) => x.key === f.key); if (i >= 0) s.fields[i] = row; else s.fields.push(row); save(s);
   },
   async deleteField(key) { const s = load(); needStaff(s); s.fields = (s.fields || []).filter((x) => x.key !== key); save(s); },
+  // mail UI (agent B): files are not stored in demo mode, so an attachment or a document is a small stand-in file
+  // of the same name and type (a one-page PDF says so), enough to see the viewer or the download work.
+  async mailAttachment(messageId, index) {
+    const s = load(); needStaff(s); demoMail(s);
+    const a = (s.mail.find((m) => m.id === messageId)?.attachments || [])[index];
+    if (!a) throw new Error('File not found.');
+    return demoFile(a.name, a.type);
+  },
+  async documentBlob(documentId) {
+    const s = load(); needStaff(s);
+    const d = s.documents.find((x) => x.id === documentId);
+    if (!d) throw new Error('File not found.');
+    return demoFile(`${d.title}.pdf`, 'application/pdf');
+  },
 };
+// mail UI (agent B): a stand-in file for demo mode.
+function demoFile(name, type = '') {
+  if (/pdf/.test(type) || /\.pdf$/i.test(name)) {
+    const text = `Demo file: ${String(name).replace(/[()\\]/g, '')}`;
+    const stream = `BT /F1 18 Tf 72 720 Td (${text}) Tj ET`;
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+    let out = '%PDF-1.4\n'; const at = [];
+    objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+    return new Blob([out], { type: 'application/pdf' });
+  }
+  if (/^image\//.test(type) || /\.(jpe?g|png|gif|webp)$/i.test(name)) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#e9e5dd"/><text x="400" y="260" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#55514a">Demo image: ${String(name).replace(/[<>&]/g, '')}</text></svg>`;
+    return new Blob([svg], { type: 'image/svg+xml' });
+  }
+  return new Blob([`Demo file: ${name}\n`], { type: type || 'text/plain' });
+}
