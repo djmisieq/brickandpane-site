@@ -1,7 +1,7 @@
 // Shared UI for the client portal and the staff CRM.
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
   stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
@@ -114,7 +114,8 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
       ${audience === 'home' ? tracker(project.stage) : ''}
       <div class="now-head">${stageBadge(project.stage, audience)}${court ? `<span class="court court-${s.court}">${court}</span>` : ''}</div>
       <p class="now-text">${esc(viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
-      ${project.next_step ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>` : ''}
+      ${clientNextFresh(project) ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>`
+        : viewer !== 'client' && project.next_step ? `<p class="now-next is-stale"><strong>${tr('The client sees the stage text')}:</strong> ${esc(stageText(project.stage, audience))} <span class="note">${tr('(the next step written earlier was for another stage and is not shown to the client)')}</span></p>` : ''}
       <ul class="proof-list">
         ${dates}${due}
         ${viewer !== 'client' || project.assignee ? `<li><span>${tr(viewer === 'client' ? 'Contact' : 'Account manager')}</span><span>${esc(project.assignee?.full_name || tr('Unassigned'))}</span></li>` : ''}

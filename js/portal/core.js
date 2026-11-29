@@ -36,6 +36,11 @@ export const stage = (id) => ALL_STAGES.find((s) => s.id === id) || ALL_STAGES[0
 export const audienceOf = (user) => (user?.role === 'staff' ? 'staff' : user?.account_type === 'homeowner' ? 'home' : 'trade');
 export const stageLabel = (id, audience = 'trade') => { const s = stage(id); return tr(audience === 'home' && s.homeLabel ? s.homeLabel : audience === 'staff' && s.staffLabel ? s.staffLabel : s.label); };
 export const stageText = (id, audience = 'trade') => { const s = stage(id); return tr(audience === 'home' && s.home ? s.home : s.client); };
+// The team's next step for the client counts only at the stage it was written for (migration 0060, BP-K-01/02):
+// an older text, or one from before 0060 (next_step_stage null), gives way to the stage's own text. Demo rows
+// without the field keep their text.
+export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
+export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));
 export const ACCOUNT_TYPES = { architect: 'Architect / designer', developer: 'Developer / contractor', homeowner: 'Homeowner' };
 
 // Shop-style order tracker for homeowners: five milestones over the 12 stages.

@@ -1,6 +1,6 @@
 // Client project portal: dashboard, project detail, new project, settings.
 import { store } from './store.js';
-import { SYSTEMS, MATERIALS, stage, esc, fmtDay, ago, stageBadge, stageText, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
+import { SYSTEMS, MATERIALS, stage, esc, fmtDay, ago, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
 import { route, renderAppBar, pipeline, nowCard, tabs, overviewPanel, documentsPanel, changesPanel, messagesPanel, timelinePanel, bindDetail, counts } from './ui.js';
 import { tr, LANG } from './i18n.js';
 import { readList, clearList } from '../openings-list.js';
@@ -60,7 +60,7 @@ async function dashboard() {
       <h3 class="pcard-name">${esc(p.name)}</h3>
       <p class="pcard-loc">${esc(p.location)}</p>
       ${home ? tracker(p.stage) : progressBar(p.stage)}
-      <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(tr(p.next_step || stageText(p.stage, aud)))}</p>
+      <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(clientNext(p, aud))}</p>
       <div class="pcard-foot"><span>${courtLabel(p.stage)}</span><span>${p.due_at && stage(p.stage).court === 'us' ? tr('Update by {date}', { date: fmtDay(p.due_at) }) : tr('Updated {ago}', { ago: ago(p.updated_at) })}</span></div>
     </a>`;
   app.innerHTML = `

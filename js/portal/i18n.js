@@ -1656,3 +1656,13 @@ const PL_MAIL_FB = {
   'Too large for the CRM: open it in Zimbra.': 'Za duży dla CRM: otwórz w Zimbrze.',
 };
 Object.assign(PL, PL_MAIL_FB);
+
+// The client's next step belongs to one stage (0060, BP-K-01/02).
+const PL_NEXT = {
+  'Next step for the client (optional)': 'Następny krok dla klienta (opcjonalnie)',
+  'Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.': 'Pisane do klienta, w jego języku. Puste = klient widzi tekst nowego etapu. Zadania dla zespołu wpisuj w Zadaniach, nie tutaj.',
+  'This reads like a task for the team; the client would see it as their next step. Put it in Tasks instead.': 'To brzmi jak zadanie dla zespołu, a klient zobaczy je jako swój następny krok. Wpisz je w Zadaniach.',
+  'The client sees the stage text': 'Klient widzi tekst etapu',
+  '(the next step written earlier was for another stage and is not shown to the client)': '(wcześniejszy następny krok był dla innego etapu i klient go nie widzi)',
+};
+Object.assign(PL, PL_NEXT);

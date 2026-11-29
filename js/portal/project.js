@@ -4,7 +4,7 @@
 // messages, email, files, tasks, supplier quotes, bookings and every relink in time order. The side keeps the forms:
 // stage, waiting on, who is on the project, tasks, dates and bookings, commercial, sharing a file, payments.
 import { store } from './store.js';
-import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
+import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
@@ -320,7 +320,7 @@ export async function projectView(app, id, ctx) {
             <h2 class="panel-h">${tr('Move stage')}</h2>
             <div class="field"><label for="ctl-stage">${tr('New stage')}</label><select id="ctl-stage" name="stage" required><option value="">${tr('Choose the new stage…')}</option>${ALL_STAGES.filter((s) => s.id !== p.stage).map((s) => `<option value="${s.id}">${esc(tr(s.staffLabel || s.label))}${s.id === suggested ? ` ${tr('(next)')}` : ''}</option>`).join('')}</select><span class="hint">${tr('Current:')} ${esc(tr(stage(p.stage).staffLabel || stage(p.stage).label))}</span></div>
             <div class="field"><label for="ctl-note">${tr('Note to client')}</label><textarea id="ctl-note" name="note" rows="2" placeholder="${tr('e.g. Quotation Q1 is in Documents.')}"></textarea></div>
-            <div class="field"><label for="ctl-next">${tr('Next step (shown to client)')}</label><input id="ctl-next" name="next_step" value="${esc(p.next_step || '')}"></div>
+            <div class="field"><label for="ctl-next">${tr('Next step for the client (optional)')}</label><input id="ctl-next" name="next_step" maxlength="300" value="" aria-describedby="ctl-next-hint"><span class="hint" id="ctl-next-hint" data-next-hint>${tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.')}</span></div>
             <div class="field"><label for="ctl-due">${tr('Next update by')}</label><input id="ctl-due" name="due" type="date" value="${p.due_at ? esc(new Date(p.due_at).toISOString().slice(0, 10)) : ''}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
             <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Visible to client and notify them')}</span></label>
             <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
@@ -480,6 +480,8 @@ export async function projectView(app, id, ctx) {
   // The stage form: the next stage one tap away; the client is told only when ticked, and sees in advance what they
   // get; the stage's playbook tasks are named before they are made (0050).
   const sf = $('[data-stage]', app);
+  // A team instruction typed where the client reads it (BP-K-01): "Call the client…", "Prepare the quotation.", "Zadzwoń do klienta…".
+  const looksInternal = (t) => /(the client|client's|klient(a|owi|em)?)|^(call|ring|prepare|send|chase|check|decide|book|order|follow up|email|zadzwo|przygotuj|wyślij|sprawdź|zdecyduj|zamów|umów)/i.test(String(t || '').trim());
   let playbook = null;
   const pbLoad = async () => (playbook ??= store.listPlaybook ? await store.listPlaybook().catch(() => []) : []);
   const preview = async () => {
@@ -488,10 +490,15 @@ export async function projectView(app, id, ctx) {
       : tr('The client sees “{stage}”{note} and gets an email.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: sf.note.value.trim() ? tr(' with your note') : '' });
     const done = new Set((tasks || []).map((t) => t.template_id).filter(Boolean));
     const next = sf.stage.value ? (await pbLoad()).filter((b) => b.active && b.to_stage === sf.stage.value && !done.has(b.id)) : [];
+    // The client's step starts blank at every move (BP-K-02): the stage's own text shows unless the team writes one.
+    sf.next_step.placeholder = s ? stageText(s.id) : '';
+    const nx = sf.next_step.value.trim(), hint = $('[data-next-hint]', sf);
+    hint.classList.toggle('is-warn', looksInternal(nx));
+    hint.textContent = looksInternal(nx) ? tr('This reads like a task for the team; the client would see it as their next step. Put it in Tasks instead.') : tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.');
     tk.textContent = next.length ? tr('Starts {n} tasks for {who}: {list}', { n: next.length, who: staff.find((x) => x.id === p.assignee_id)?.full_name || user.full_name || '', list: next.map((b) => tr(b.title)).join('; ') }) : '';
   };
   sf.stage.addEventListener('change', () => { const s = stage(sf.stage.value); if (s?.court === 'us' && !sf.due.value) { sf.due.value = workdays(2); sf.due.dataset.dirty = '1'; } preview(); });
-  sf.visible.addEventListener('change', preview); sf.note.addEventListener('input', preview);
+  sf.visible.addEventListener('change', preview); sf.note.addEventListener('input', preview); sf.next_step.addEventListener('input', preview);
   $('[data-next-stage]', app)?.addEventListener('click', (e) => {
     sf.stage.value = e.currentTarget.dataset.nextStage; sf.stage.dispatchEvent(new Event('change', { bubbles: true })); // bubbles: marks it changed, so a live redraw keeps it
     if (openSheet(sf, { title: tr('Move stage'), key: 'stage', focus: '#ctl-stage' })) return; // a phone: the form comes up as a sheet

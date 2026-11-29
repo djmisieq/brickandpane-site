@@ -1,7 +1,7 @@
 // UX audit 27.11.2026, stage U3: the inbox, the side preview of a project, crew workload, the timeline, the team's
 // own project fields and the offline notice. Staff only (imported by admin.js and the views it draws).
 import { store } from './store.js';
-import { esc, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast } from './core.js';
+import { esc, fmtDay, fmtMoney, ago, stageBadge, isOverdue, clientNextFresh, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { names } from './linker.js';
 import { dialog, head, bindClose } from './crm-quick.js';
@@ -55,7 +55,7 @@ export async function peekProject(id) {
         ${fact('Value', i.value_gbp ? esc(fmtMoney(i.value_gbp)) : '—')}
         ${fact('Account manager', esc(staff.find((s) => s.id === p.assignee_id)?.full_name || '—'))}
       </dl>
-      ${p.next_step ? `<p><span class="note">${tr('Next step shown to client:')}</span> ${esc(p.next_step)}</p>` : ''}
+      ${clientNextFresh(p) ? `<p><span class="note">${tr('Next step shown to client:')}</span> ${esc(p.next_step)}</p>` : ''}
       <h3 class="panel-h">${tr('Open tasks')} <span class="today-n">${open.length}</span></h3>
       ${open.length ? `<ul class="peek-tasks">${open.map((t) => `<li>${esc(t.title)}${t.due_on ? ` <span class="note">· ${esc(fmtDay(t.due_on))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="note">${tr('No open tasks.')}</p>`}
       <div class="qd-acts"><a class="btn" href="#/p/${esc(p.id)}" data-close>${tr('Open the full card')}</a><button type="button" class="btn btn-ghost" data-close>${tr('Close')}</button></div>
