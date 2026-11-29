@@ -3,6 +3,7 @@
 // Open the client portal and the staff CRM in two tabs: changes appear live in both.
 import { stage, decisionRights, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
+import { demoFile } from './demo-files.js';
 
 const KEY = 'bp-portal-demo-v5'; // v5: a second staff member and the stage playbook (projects audit 26.11.2026)
 const SESSION = 'bp-portal-demo-session';
@@ -156,15 +157,23 @@ const me = (s) => s.users.find((u) => u.id === sessionId()) || null;
 const canSee = (s, u, pid) => u && (u.role === 'staff' || s.members.some((m) => m.project_id === pid && m.user_id === u.id));
 const need = (s) => { const u = me(s); if (!u) throw new Error('Please sign in.'); return u; };
 // Demo mail, added on first use so older saved demo data gets it too.
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DEMO_ATTS = {
+  'mail-1': [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 1200, part: '2', enc: 'base64', path: null }],
+  'mail-3': [{ name: 'Frames offer.docx', type: DOCX, size: 1500, part: '2', enc: 'base64', path: null }, { name: 'frames-drawing.pdf', type: 'application/pdf', size: 1200, part: '3', enc: 'base64', path: null }],
+};
+// The thread of a mail, as public.mail_thread_key() (0059): subject without Re:/Fwd: and the other side.
+const threadKey = (m) => `${String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').replace(/\s+/g, ' ').toLowerCase().trim()}|${String((m.direction === 'out' ? (m.to_addrs || [])[0] : m.from_addr) || '').toLowerCase()}`;
 function demoMail(s) {
-  if (s.mail) { s.mailContacts ||= []; return; }
+  // Attachments stay in the mailbox (0059): they carry their MIME section, and opening one makes a demo file.
+  if (s.mail) { s.mailContacts ||= []; s.mail.forEach((m) => { if (DEMO_ATTS[m.id] && !(m.attachments || []).some((a) => a.part)) m.attachments = DEMO_ATTS[m.id]; }); return; }
   const anna = s.users.find((u) => u.id === 'u-anna')?.email || 'anna@example-studio.co.uk';
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const m = (id, direction, from_addr, from_name, to, subject, body, h, attachments = []) => ({ id, account: direction === 'out' ? 'kate@brickandpane.co.uk' : 'contact@brickandpane.co.uk', folder: direction === 'out' ? 'Sent' : 'INBOX', direction, from_addr, from_name, to_addrs: to, cc_addrs: [], subject, sent_at: at(h), body_text: body, attachments, too_large: false, message_id: id + '@demo', in_reply_to: null, dismissed: false, project_id: null });
   s.mail = [
-    m('mail-1', 'in', anna, 'Anna Clarke', ['contact@brickandpane.co.uk'], 'Hartley Road: threshold detail', 'Hi Kate,\n\nCould the threshold be flush with the new patio? Drawing attached.\n\nAnna', 30, [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 240000, path: null }]),
+    m('mail-1', 'in', anna, 'Anna Clarke', ['contact@brickandpane.co.uk'], 'Hartley Road: threshold detail', 'Hi Kate,\n\nCould the threshold be flush with the new patio? Drawing attached.\n\nAnna', 30, DEMO_ATTS['mail-1']),
     m('mail-2', 'out', 'kate@brickandpane.co.uk', 'Kate', [anna], 'Re: Hartley Road: threshold detail', 'Hi Anna,\n\nYes: a flush threshold with a drainage channel. We will add it to the quotation.\n\nKate', 26),
-    m('mail-3', 'in', 'jan@okna-demo.pl', 'Jan (Okna demo)', ['contact@brickandpane.co.uk'], 'Offer for frames', 'Dear Sir,\n\nplease find our offer attached.', 5),
+    m('mail-3', 'in', 'jan@okna-demo.pl', 'Jan (Okna demo)', ['contact@brickandpane.co.uk'], 'Offer for frames', 'Dear Sir,\n\nplease find our offer attached.', 5, DEMO_ATTS['mail-3']),
   ];
   s.mailContacts = [];
 }
@@ -540,13 +549,67 @@ export const store = {
       .filter((m) => (!pid || m.projects.includes(pid)) && (!unassigned || (!m.projects.length && !m.dismissed)))
       .sort((a, b) => b.sent_at.localeCompare(a.sent_at));
   },
-  // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one.
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, project_id = null, confirm }) {
+  // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
+  // attachments as references (as mail-send keeps them, migration 0059).
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], confirm }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
-    const list = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
-    s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: [], project_id, in_reply_to: reply_to, dismissed: false });
-    save(s); return { result: 'sent' };
+    const list = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;\s]+/)).map((x) => String(x).trim()).filter(Boolean);
+    if (attachments.length > 10) throw new Error('Up to 10 attachments.');
+    const kept = attachments.map((r) => {
+      if (r?.kind === 'mail') { const a = s.mail.find((x) => x.id === r.message_id)?.attachments?.[r.index]; if (!a) throw new Error('An attachment could not be found.'); return { kind: 'mail', message_id: r.message_id, index: r.index, name: a.name, type: a.type, size: a.size }; }
+      if (r?.kind === 'doc') { const d = s.documents.find((x) => x.id === r.document_id); if (!d) throw new Error('An attachment could not be found.'); return { kind: 'doc', document_id: d.id, name: `${d.title}.pdf`, type: 'application/pdf', size: d.size_bytes || 1200 }; }
+      throw new Error('An attachment could not be found.');
+    });
+    if (kept.reduce((n, a) => n + (a.size || 0), 0) > 10 * 1024 * 1024) throw new Error('Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.');
+    const message_id = `<${uid()}@brickandpane.co.uk>`;
+    const orig = reply_to && s.mail.find((x) => x.id === reply_to);
+    s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, too_large: false, dismissed: false });
+    save(s); return { result: 'sent', message_id, appended_to: 'Sent' };
+  },
+  // Opening an attachment in demo mode: a small PDF or Word file made in the browser (nothing is stored).
+  async mailAttachment(messageId, index, depth = 0) {
+    const s = load(); needStaff(s); demoMail(s);
+    const a = s.mail.find((x) => x.id === messageId)?.attachments?.[index];
+    if (!a) throw new Error('That attachment is not on this email.');
+    if (a.kind === 'mail' && depth < 3) return store.mailAttachment(a.message_id, a.index, depth + 1);
+    if (a.kind === 'doc') return store.documentBlob(a.document_id);
+    return demoFile(a);
+  },
+  async documentBlob(documentId) {
+    const s = load(); const u = need(s);
+    const d = s.documents.find((x) => x.id === documentId);
+    if (!d || !canSee(s, u, d.project_id) || (u.role !== 'staff' && !d.visible_to_client)) throw new Error('That document has no file.');
+    return demoFile({ name: `${d.title}.pdf`, type: 'application/pdf' });
+  },
+  // Mail by mailbox, folder and thread, as mail_folders / mail_threads / mail_thread do it (0059).
+  async mailFolders() {
+    const s = load(); needStaff(s); demoMail(s);
+    const out = new Map();
+    (await store.mailAccounts()).forEach((a) => ['INBOX', 'Sent', 'CRM'].forEach((f) => out.set(`${a.address}|${f}`, { account: a.address, folder: f, n: 0, last_at: null })));
+    s.mail.filter((m) => !m.dismissed).forEach((m) => { const k = `${m.account}|${m.folder}`; const r = out.get(k) || { account: m.account, folder: m.folder, n: 0, last_at: null }; r.n += 1; if (!r.last_at || m.sent_at > r.last_at) r.last_at = m.sent_at; out.set(k, r); });
+    return [...out.values()];
+  },
+  async mailThreads({ account = null, folder = null, q = null, before = null, limit = 50 } = {}) {
+    const s = load(); needStaff(s); demoMail(s);
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const all = s.mail.filter((m) => !m.dismissed).map((m) => ({ ...m, k: threadKey(m) }));
+    const hit = new Set(all.filter((m) => (!account || m.account === account) && (!folder || m.folder === folder)
+      && words.every((w) => [m.subject, m.from_name, m.from_addr, ...(m.to_addrs || []), ...(m.cc_addrs || []), m.body_text].join(' ').toLowerCase().includes(w))).map((m) => m.k));
+    const groups = new Map();
+    all.filter((m) => hit.has(m.k)).forEach((m) => groups.set(m.k, [...(groups.get(m.k) || []), m]));
+    return [...groups.entries()].map(([k, ms]) => {
+      ms.sort((a, b) => b.sent_at.localeCompare(a.sent_at)); const l = ms[0];
+      return { thread_key: k, subject: l.subject, last_at: l.sent_at, n: ms.length, last_id: l.id, last_direction: l.direction, last_from_addr: l.from_addr, last_from_name: l.from_name,
+        snippet: String(l.body_text || '').replace(/\s+/g, ' ').trim().slice(0, 200), attachments_n: ms.reduce((n, m) => n + (m.attachments || []).length, 0),
+        waiting: l.direction === 'in' && !l.handled_at, accounts: [...new Set(ms.map((m) => m.account))], folders: [...new Set(ms.map((m) => m.folder))], message_ids: ms.map((m) => m.id) };
+    }).filter((t) => !before || t.last_at < before).sort((a, b) => b.last_at.localeCompare(a.last_at)).slice(0, Math.min(Math.max(limit || 50, 1), 200));
+  },
+  async mailThread(threadKeyOrMessageId) {
+    const s = load(); needStaff(s); demoMail(s);
+    const one = s.mail.find((m) => m.id === threadKeyOrMessageId);
+    const k = one ? threadKey(one) : threadKeyOrMessageId;
+    return s.mail.filter((m) => threadKey(m) === k).map((m) => ({ ...m, manual_project: m.project_id || null, handled_at: m.handled_at || null, thread_key: k })).sort((a, b) => a.sent_at.localeCompare(b.sent_at));
   },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; save(s); } },

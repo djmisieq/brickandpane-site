@@ -3,14 +3,27 @@
 // without it, and nothing is ever sent on a schedule. SMTP 465 with the mailbox's own password (the same secrets as
 // the read-only sync). The sent mail is filed in mail_messages (folder "CRM") so it shows on the project; with
 // "copy to the mailbox" a Bcc lands in that mailbox too (the sync keeps it once, by Message-ID).
-// Secrets: MAIL_PASSWORD_<BOX> (as mail-sync), optional MAIL_SEND=off to stop all sending.
+// 29.11.2026 (migration 0059): a new mail, a reply (reply_to) or a forward (forward_of); files are attached BY
+// REFERENCE, { kind: 'mail', message_id, index } (an attachment of a mail, fetched from Zimbra right now) or
+// { kind: 'doc', document_id } (a project document), 10 MB together at most (what OVH guarantees to deliver). The
+// sent mail keeps the references, not a copy, so it can be opened again later through mail-attachment.
+// Plain text only. After the mail is sent, the same message is appended (flag \Seen) to the "Sent" folder of the
+// mailbox it went from (owner, 29.11.2026: the one write to a mailbox allowed; _shared/imap-append.ts). If that
+// fails the mail stays sent: the error is kept in mail_outbox.append_error and the CRM shows a warning. With the copy
+// in "Sent", the Bcc "copy to the mailbox" is no longer needed: it is sent only when copy_me is exactly true.
+// Secrets: MAIL_PASSWORD_<BOX> (as mail-sync), optional MAIL_SEND=off to stop all sending, MAIL_APPEND=off to stop
+// the copies in "Sent".
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
-import { newMessageId, Smtp } from '../_shared/smtp.ts';
-import { secretName } from '../_shared/mail-sync.ts';
+import { buildMessage, type MailFile, newMessageId, Smtp } from '../_shared/smtp.ts';
+import { HOST, secretName } from '../_shared/mail-sync.ts';
+import { SentWriter } from '../_shared/imap-append.ts';
+import { cleanRef, FileError, isUuid, Loader, type Ref } from '../_shared/mail-files.ts';
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const ORIGINS = (Deno.env.get('ALLOWED_ORIGIN') ?? 'https://brickandpane.co.uk').split(',').map((s) => s.trim());
 const PER_HOUR = 30;
+const MAX_FILES = 10;
+const MAX_TOTAL = 10 * 1024 * 1024;
 
 Deno.serve(async (req) => {
   const origin = req.headers.get('origin') ?? '';
@@ -33,6 +46,12 @@ Deno.serve(async (req) => {
   if (!to.length || to.length + cc.length > 10) return reply(400, { error: 'One to ten recipients.' });
   if (!subject || subject.length > 300) return reply(400, { error: 'Write a subject (up to 300 characters).' });
   if (!text.trim() || text.length > 50000) return reply(400, { error: 'Write the message.' });
+  const replyTo = b?.reply_to || null, forwardOf = b?.forward_of || null;
+  if ((replyTo && !isUuid(replyTo)) || (forwardOf && !isUuid(forwardOf))) return reply(400, { error: 'Which email is this a reply to?' });
+  const rawRefs = Array.isArray(b?.attachments) ? b.attachments : [];
+  if (rawRefs.length > MAX_FILES) return reply(400, { error: `Up to ${MAX_FILES} attachments.` });
+  const refs = rawRefs.map(cleanRef);
+  if (refs.some((r: Ref | null) => !r)) return reply(400, { error: 'An attachment could not be found.' });
   const { data: acct } = await supabase.from('mail_accounts').select('id, address').eq('address', String(b?.from ?? '').toLowerCase()).eq('enabled', true).maybeSingle();
   if (!acct) return reply(400, { error: 'Choose a mailbox of the company.' });
   const pass = Deno.env.get(secretName(acct.address));
@@ -40,26 +59,64 @@ Deno.serve(async (req) => {
   const { count } = await supabase.from('mail_outbox').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 3600e3).toISOString());
   if ((count ?? 0) >= PER_HOUR) return reply(429, { error: `More than ${PER_HOUR} mails in an hour: wait a little.` });
 
-  let inReplyTo: string | null = null, refs = '';
-  if (b?.reply_to) {
-    const { data: m } = await supabase.from('mail_messages').select('message_id, refs').eq('id', b.reply_to).maybeSingle();
-    inReplyTo = m?.message_id ?? null; refs = m?.refs ?? '';
+  let inReplyTo: string | null = null, refsHeader = '';
+  if (replyTo) {
+    const { data: m } = await supabase.from('mail_messages').select('message_id, refs').eq('id', replyTo).maybeSingle();
+    inReplyTo = m?.message_id ?? null; refsHeader = m?.refs ?? '';
   }
+
+  // The files, fetched now from where they are (Zimbra, read only; or the project's documents). Nothing is kept.
+  const files: MailFile[] = [];
+  const kept: Record<string, unknown>[] = [];
+  const loader = new Loader(supabase);
+  try {
+    let left = MAX_TOTAL;
+    for (const r of refs as Ref[]) {
+      const f = await loader.ref(r, left);
+      left -= f.bytes.length;
+      files.push(f);
+      kept.push({ ...r, name: f.name, type: f.type, size: f.bytes.length });
+    }
+  } catch (e) {
+    if (e instanceof FileError) return reply(e.status === 413 ? 413 : 400, { error: e.status === 413 ? 'Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.' : `Attachment: ${e.message}` });
+    return reply(200, { error: 'The attachments could not be fetched from the mailbox. Try again.' });
+  } finally { await loader.close(); }
+
   const project_id = b?.project_id || null, messageId = newMessageId(acct.address);
-  const log = { account: acct.address, to_addrs: to, cc_addrs: cc, subject, body_text: text, reply_to: b?.reply_to || null, project_id, approved_by: uid, message_id: messageId };
+  const log = { account: acct.address, to_addrs: to, cc_addrs: cc, subject, body_text: text, reply_to: replyTo, project_id, approved_by: uid, message_id: messageId };
+  // forward_of and attachments are 0059's columns; without them the attempt is still logged (the hourly limit counts it).
+  const logIt = async ({ appended_to, append_error, ...row }: Record<string, unknown>) => {
+    const r = await supabase.from('mail_outbox').insert({ ...row, forward_of: forwardOf, attachments: kept, appended_to: appended_to ?? null, append_error: append_error ?? null });
+    if (r.error) await supabase.from('mail_outbox').insert(row);
+  };
+  const mail = { from: acct.address, fromName: `${prof.full_name ? `${prof.full_name} · ` : ''}Brick & Pane`, to, cc, bcc: b?.copy_me === true ? [acct.address] : [], subject, text, inReplyTo, references: refsHeader, messageId, attachments: files };
+  const raw = buildMessage(mail); // Bcc is never in the message itself, so the copy in "Sent" does not show it either
   try {
     const smtp = await Smtp.connect();
-    await smtp.send(acct.address, pass, { from: acct.address, fromName: `${prof.full_name ? `${prof.full_name} · ` : ''}Brick & Pane`, to, cc, bcc: b?.copy_me ? [acct.address] : [], subject, text, inReplyTo, references: refs, messageId });
+    await smtp.send(acct.address, pass, mail, raw);
   } catch (e) {
     const error = String((e as Error)?.message ?? e).replace(/AUTH PLAIN \S+/g, 'AUTH PLAIN ***').slice(0, 300);
-    await supabase.from('mail_outbox').insert({ ...log, status: 'failed', error });
+    await logIt({ ...log, status: 'failed', error });
     console.log(JSON.stringify({ result: 'failed', account: acct.address }));
     return reply(200, { error: `Not sent: ${error}` });
   }
   const now = new Date().toISOString();
-  await supabase.from('mail_outbox').insert({ ...log, status: 'sent' });
-  await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refs, inReplyTo].filter(Boolean).join(' ').trim(),
-    direction: 'out', from_addr: acct.address, from_name: prof.full_name || '', to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id });
-  console.log(JSON.stringify({ result: 'sent', account: acct.address, recipients: to.length + cc.length }));
-  return reply(200, { result: 'sent', message_id: messageId });
+  // Filed in the CRM first, with its Message-ID: the sync then never keeps the copy in "Sent" a second time.
+  await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refsHeader, inReplyTo].filter(Boolean).join(' ').trim(),
+    direction: 'out', from_addr: acct.address, from_name: prof.full_name || '', to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id, attachments: kept });
+  // The copy in Zimbra's "Sent" (owner, 29.11.2026). It can fail without undoing anything: the mail is sent.
+  let appended_to: string | null = null, append_error: string | null = null;
+  if (Deno.env.get('MAIL_APPEND') !== 'off') {
+    let w: SentWriter | null = null;
+    try {
+      w = await SentWriter.open(HOST);
+      await w.login(acct.address, pass);
+      appended_to = await w.appendSent(raw);
+    } catch (e) {
+      append_error = String((e as Error)?.message ?? e).replace(/LOGIN \S+ \S+/g, 'LOGIN ***').slice(0, 300);
+    } finally { await w?.logout(); }
+  }
+  await logIt({ ...log, status: 'sent', appended_to, append_error });
+  console.log(JSON.stringify({ result: 'sent', account: acct.address, recipients: to.length + cc.length, files: files.length, appended: !!appended_to }));
+  return reply(200, { result: 'sent', message_id: messageId, appended_to, ...(append_error ? { warning: 'Sent, but the copy could not be saved in the mailbox’s Sent folder.' } : {}) });
 });

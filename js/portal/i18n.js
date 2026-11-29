@@ -1515,3 +1515,30 @@ export const tr = (s, vars) => {
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   return out;
 };
+
+// Mail on demand (29.11.2026, agent A: backend): messages of mail-attachment and mail-send. Named PL_MAIL_A because
+// PL_A above is taken.
+const PL_MAIL_A = {
+  'That attachment is not on this email.': 'Tego załącznika nie ma w tym mailu.',
+  'That email is not in the CRM.': 'Tego maila nie ma w CRM.',
+  'Too large to open in the CRM: open it in Zimbra.': 'Za duży, by otworzyć go w CRM: otwórz go w Zimbrze.',
+  'The file is no longer there: open the email in Zimbra.': 'Tego pliku już nie ma: otwórz maila w Zimbrze.',
+  'The email is no longer in the mailbox (moved or deleted in Zimbra).': 'Tego maila nie ma już w skrzynce (przeniesiony lub usunięty w Zimbrze).',
+  'That attachment is no longer in the mailbox: open the email in Zimbra.': 'Tego załącznika nie ma już w skrzynce: otwórz maila w Zimbrze.',
+  'That document has no file.': 'Ten dokument nie ma pliku.',
+  'That document is too large.': 'Ten dokument jest za duży.',
+  'The document’s file is not there.': 'Pliku tego dokumentu nie ma.',
+  'That mailbox is not in the CRM.': 'Tej skrzynki nie ma w CRM.',
+  'The mailbox folder changed since the email was read: open it in Zimbra.': 'Folder w skrzynce zmienił się od odczytu maila: otwórz go w Zimbrze.',
+  'Which attachment?': 'Który załącznik?',
+  'Which document?': 'Który dokument?',
+  'Too many files opened in an hour: wait a little.': 'Za dużo otwartych plików w ciągu godziny: odczekaj chwilę.',
+  'The mailbox did not answer. Try again, or open the email in Zimbra.': 'Skrzynka nie odpowiedziała. Spróbuj ponownie albo otwórz maila w Zimbrze.',
+  'Which email is this a reply to?': 'Na który mail to odpowiedź?',
+  'Up to 10 attachments.': 'Najwyżej 10 załączników.',
+  'An attachment could not be found.': 'Nie znaleziono jednego z załączników.',
+  'Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.': 'Załączniki razem ponad 10 MB: OVH gwarantuje doręczenie tylko do 10 MB. Wyślij mniej plików albo link.',
+  'The attachments could not be fetched from the mailbox. Try again.': 'Nie udało się pobrać załączników ze skrzynki. Spróbuj ponownie.',
+  'Sent, but the copy could not be saved in the mailbox’s Sent folder.': 'Wysłano, ale kopia nie zapisała się w folderze Wysłane skrzynki.',
+};
+Object.assign(PL, PL_MAIL_A);

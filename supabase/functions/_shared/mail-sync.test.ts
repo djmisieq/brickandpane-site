@@ -3,16 +3,20 @@
 import { deepStrictEqual as eq, ok as assert } from 'node:assert/strict';
 import { Imap, imapDate, type Conn } from './imap.ts';
 import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail } from './mail-sync.ts';
+import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, qpDecode, safeResponseType } from './mime.ts';
+import { cleanRef, FileError, Loader } from './mail-files.ts';
 
 const enc = new TextEncoder();
 const mail = (from: string, to: string, subject: string, id: string, body = 'Hello') =>
   `From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\nMessage-ID: <${id}>\r\nDate: Mon, 23 Nov 2026 10:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`;
 
 // A fake IMAP server: folders of {uid, raw}; answers in 7-byte pieces so literals cross chunk borders.
-function fakeServer(folders: Record<string, { uid: number; raw: string }[]>, log: string[]) {
+// A message may carry its BODYSTRUCTURE (bs) and its encoded MIME parts by section (parts).
+type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string> };
+function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity = 77) {
   let push!: (b: Uint8Array) => void;
   const readable = new ReadableStream<Uint8Array>({ start(c) { push = (b) => { for (let i = 0; i < b.length; i += 7) c.enqueue(b.slice(i, i + 7)); }; } });
-  let current: { uid: number; raw: string }[] = [];
+  let current: Msg[] = [];
   const send = (s: string) => push(enc.encode(s));
   const writable = new WritableStream<Uint8Array>({
     write(chunk) {
@@ -24,7 +28,7 @@ function fakeServer(folders: Record<string, { uid: number; raw: string }[]>, log
       if (/^EXAMINE/i.test(cmd)) {
         const name = cmd.match(/"(.*)"/)![1];
         current = folders[name] ?? [];
-        return send(`* ${current.length} EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n${tag} OK [READ-ONLY] done\r\n`);
+        return send(`* ${current.length} EXISTS\r\n* OK [UIDVALIDITY ${uidvalidity}] ok\r\n${tag} OK [READ-ONLY] done\r\n`);
       }
       if (/^UID SEARCH/i.test(cmd)) {
         const m = cmd.match(/UID (\d+):\*/);
@@ -36,6 +40,18 @@ function fakeServer(folders: Record<string, { uid: number; raw: string }[]>, log
       if (/^UID FETCH/i.test(cmd)) {
         const ids = cmd.match(/^UID FETCH ([\d,]+)/i)![1].split(',').map(Number);
         let out = '';
+        if (/BODYSTRUCTURE/i.test(cmd)) {
+          for (const [n, msg] of current.entries()) if (ids.includes(msg.uid) && msg.bs) out += `* ${n + 1} FETCH (UID ${msg.uid} BODYSTRUCTURE ${msg.bs})\r\n`;
+          return send(`${out}${tag} OK\r\n`);
+        }
+        const sec = cmd.match(/BODY\.PEEK\[(\d[\d.]*)\]/i)?.[1];
+        if (sec) {
+          for (const [n, msg] of current.entries()) {
+            const p = ids.includes(msg.uid) ? msg.parts?.[sec] : undefined;
+            if (p !== undefined) out += `* ${n + 1} FETCH (UID ${msg.uid} BODY[${sec}] {${enc.encode(p).length}}\r\n${p})\r\n`;
+          }
+          return send(`${out}${tag} OK\r\n`);
+        }
         for (const [n, msg] of current.entries()) {
           if (!ids.includes(msg.uid)) continue;
           const head = msg.raw.split('\r\n\r\n')[0] + '\r\n\r\n';
@@ -188,4 +204,125 @@ Deno.test('header review: kate@ mail with unknown people, headers only, nothing 
     assert(!log.some((c) => /BODY\.PEEK\[\]|BODY\[|STORE|COPY|MOVE|EXPUNGE|APPEND/i.test(c)), log.join(' | '));
     eq(db.t.mail_messages.length, 0);
   } finally { Deno.env.get = get; }
+});
+
+// --- attachments stay in Zimbra (29.11.2026) ------------------------------------------------------------------------
+const b64s = (s: string) => { let bin = ''; for (const b of enc.encode(s)) bin += String.fromCharCode(b); return btoa(bin); };
+// multipart/mixed: text, a PDF, a Word file with an RFC 2231 Polish name, an HTML body with an inline logo, a forwarded mail.
+const BS = `(("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" 5 1 NIL NIL NIL NIL)("APPLICATION" "PDF" ("NAME" "plan.pdf") NIL NIL "BASE64" 78 NIL ("ATTACHMENT" ("FILENAME" "plan.pdf")) NIL NIL)` +
+  `("APPLICATION" "VND.OPENXMLFORMATS-OFFICEDOCUMENT.WORDPROCESSINGML.DOCUMENT" NIL NIL NIL "BASE64" 8 NIL ("ATTACHMENT" ("FILENAME*" "utf-8''Wycena%20%C5%81%C3%B3d%C5%BA.docx")) NIL NIL)` +
+  `(("TEXT" "HTML" ("CHARSET" "utf-8") NIL NIL "QUOTED-PRINTABLE" 20 1 NIL NIL NIL NIL)("IMAGE" "PNG" ("NAME" "logo.png") "<logo@x>" NIL "BASE64" 8 NIL ("INLINE" ("FILENAME" "logo.png")) NIL NIL) "RELATED" ("BOUNDARY" "b2") NIL NIL NIL)` +
+  `("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 300 ("date" "Old mail" NIL NIL NIL NIL NIL NIL NIL NIL) ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 10 1 NIL NIL NIL NIL) 12 NIL NIL NIL NIL) "MIXED" ("BOUNDARY" "b1") NIL NIL NIL)`;
+
+Deno.test('mime: BODYSTRUCTURE gives each attachment its section, name, type and size', () => {
+  const root = bodystructureOf(`* 3 FETCH (UID 9 BODYSTRUCTURE ${BS})`);
+  eq(attachmentsOf(root), [
+    { name: 'plan.pdf', type: 'application/pdf', size: 57, part: '2', enc: 'base64', path: null },
+    { name: 'Wycena Łódź.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 5, part: '3', enc: 'base64', path: null },
+    { name: 'logo.png', type: 'image/png', size: 5, part: '4.2', enc: 'base64', cid: 'logo@x', inline: true, path: null },
+    { name: 'forwarded-message.eml', type: 'message/rfc822', size: 300, part: '5', enc: '7bit', path: null },
+  ]);
+  // One part only (no multipart): section 1; an RFC 2047 name; a name sent as a literal.
+  const single = bodystructureOf(`* 1 FETCH (UID 4 BODYSTRUCTURE ("APPLICATION" "PDF" ("NAME" "=?UTF-8?B?${b64s('Łódź.pdf')}?=") NIL NIL "BASE64" 100 NIL NIL NIL NIL))`);
+  eq(attachmentsOf(single).map((a) => [a.part, a.name]), [['1', 'Łódź.pdf']]);
+  const lit = bodystructureOf('* 1 FETCH (UID 4 BODYSTRUCTURE ("APPLICATION" "PDF" ("NAME" {#0}) NIL NIL "BASE64" 10 NIL NIL NIL NIL))', [enc.encode('Okno ż.pdf')]);
+  eq(attachmentsOf(lit)[0].name, 'Okno ż.pdf');
+  // A plain text mail has none; a path or a direction trick in a name is cut out.
+  eq(attachmentsOf(bodystructureOf('* 1 FETCH (UID 1 BODYSTRUCTURE ("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" 5 1 NIL NIL NIL NIL))')), []);
+  eq(displayName('../../etc‮/passwd.pdf'), 'etc-passwd.pdf');
+  eq(decodeWords('=?iso-8859-2?Q?Wycena_=B3=F3d=BC?= =?UTF-8?B?LnBkZg==?='), 'Wycena łódź.pdf');
+});
+
+Deno.test('mime: base64 and quoted-printable decode byte for byte; headers for the browser; references checked', () => {
+  eq(new TextDecoder().decode(base64Decode(enc.encode('SGVs\r\nbG8h'))), 'Hello!');
+  eq(new TextDecoder().decode(base64Decode(enc.encode(b64s('Zażółć') + '\r\n'))), 'Zażółć');
+  eq(new TextDecoder().decode(qpDecode(enc.encode('Za=C5=BC=C3=B3=C5=82=\r\nw =3D x'))), 'Zażółw = x');
+  eq(contentDisposition('Wycena Łódź.pdf'), `inline; filename="Wycena __d_.pdf"; filename*=UTF-8''Wycena%20%C5%81%C3%B3d%C5%BA.pdf`);
+  eq(safeResponseType('application/pdf'), 'application/pdf');
+  eq(safeResponseType('text/html'), 'text/plain; charset=utf-8');
+  eq(safeResponseType('image/svg+xml'), 'text/plain; charset=utf-8');
+  eq(safeResponseType('text/plain'), 'text/plain; charset=utf-8');
+  eq(safeResponseType('bad type'), 'application/octet-stream');
+  eq(cleanRef({ kind: 'mail', message_id: '00000000-0000-4000-8000-000000000001', index: 2 }), { kind: 'mail', message_id: '00000000-0000-4000-8000-000000000001', index: 2 });
+  eq(cleanRef({ kind: 'mail', message_id: 'x', index: 2 }), null);
+  eq(cleanRef({ kind: 'file', path: '/etc/passwd' }), null);
+});
+
+Deno.test('sync: attachments are recorded with their section, nothing is uploaded; a mail filed by the CRM is not kept twice', async () => {
+  const raw = mail('Client <client@gmail.com>', 'contact@brickandpane.co.uk', 'Drawings', 'att1@x');
+  const box = { INBOX: [{ uid: 3, raw, bs: BS }], Sent: [] };
+  const env = { MAIL_PASSWORD_CONTACT: 'x' } as Record<string, string>;
+  const get = Deno.env.get; Deno.env.get = (k: string) => env[k];
+  try {
+    const db = fakeDb([]);
+    db.t.mail_accounts = db.t.mail_accounts.slice(0, 1);
+    const log: string[] = [];
+    const connect = async () => { const s = fakeServer(box, log); const imap = new Imap(s.conn); s.hello(); await imap.readResponse(); return imap; };
+    const r = await syncMail(db, connect) as Record<string, number>;
+    eq(r.saved, 1);
+    const atts = db.t.mail_messages[0].attachments as Record<string, unknown>[];
+    eq(atts.map((a) => [a.part, a.name, a.path]), [['2', 'plan.pdf', null], ['3', 'Wycena Łódź.docx', null], ['4.2', 'logo.png', null], ['5', 'forwarded-message.eml', null]]);
+    eq(db.uploads, []);
+    assert(log.includes('UID FETCH 3 (UID BODYSTRUCTURE)'), log.join(' | '));
+    assert(!log.some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|SELECT /i.test(c)), log.join(' | '));
+    // Sent from the CRM and appended to "Sent": the same Message-ID is already filed, so it is not kept again.
+    const db2 = fakeDb([]); db2.t.mail_accounts = db2.t.mail_accounts.slice(0, 1);
+    db2.t.mail_messages.push({ message_id: '<att1@x>', folder: 'CRM' });
+    const again = await syncMail(db2, connect) as Record<string, number>;
+    eq([again.saved, db2.t.mail_messages.length], [0, 1]);
+  } finally { Deno.env.get = get; }
+});
+
+// Enough of supabase-js for the Loader: rows by id, files in buckets.
+function loaderDb(rows: Record<string, Record<string, unknown>[]>, files: Record<string, string>) {
+  return {
+    from: (name: string) => {
+      const f: [string, unknown][] = [];
+      const b = { select: () => b, eq: (k: string, v: unknown) => { f.push([k, v]); return b; },
+        maybeSingle: async () => ({ data: (rows[name] ?? []).find((r) => f.every(([k, v]) => r[k] === v)) ?? null }) };
+      return b;
+    },
+    storage: { from: (bucket: string) => ({ download: async (p: string) => files[`${bucket}/${p}`] !== undefined ? { data: new Blob([files[`${bucket}/${p}`]], { type: '' }) } : { data: null, error: { message: 'not found' } } }) },
+  };
+}
+
+Deno.test('mail-attachment: one part fetched read only and decoded; old copies and sent references followed', async () => {
+  const M = '00000000-0000-4000-8000-000000000001', OLD = '00000000-0000-4000-8000-000000000002', SENT = '00000000-0000-4000-8000-000000000003', D = '00000000-0000-4000-8000-0000000000dd';
+  const pdf = '%PDF-1.4 demo drawing';
+  const box = { INBOX: [{ uid: 3, raw: 'x', bs: BS, parts: { '2': b64s(pdf).replace(/(.{8})/g, '$1\r\n'), '3': b64s('PK docx') } }] };
+  const meta = attachmentsOf(bodystructureOf(`* 3 FETCH (UID 9 BODYSTRUCTURE ${BS})`));
+  const db = loaderDb({
+    mail_accounts: [{ id: 'a1', address: 'contact@brickandpane.co.uk' }],
+    mail_messages: [
+      { id: M, account_id: 'a1', folder: 'INBOX', uidvalidity: 77, uid: 3, attachments: meta },
+      { id: OLD, account_id: 'a1', folder: 'INBOX', uidvalidity: 77, uid: 3, attachments: [{ name: 'old.pdf', type: 'application/pdf', size: 3, path: 'a1/u/old.pdf' }, { name: 'plan.pdf', type: 'application/pdf', size: 57, path: null }] },
+      { id: SENT, account_id: 'a1', folder: 'CRM', uidvalidity: 0, uid: 1, attachments: [{ kind: 'mail', message_id: M, index: 1, name: 'Wycena Łódź.docx', type: 'application/x', size: 7 }, { kind: 'doc', document_id: D, name: 'Survey.pdf', type: 'application/pdf', size: 3 }] },
+    ],
+    documents: [{ id: D, title: 'Survey', storage_path: 'p1/11111111-2222-4333-8444-555555555555-Survey.pdf', size_bytes: 3 }],
+  }, { 'mail-files/a1/u/old.pdf': 'OLD', 'project-files/p1/11111111-2222-4333-8444-555555555555-Survey.pdf': 'DOC' });
+  const log: string[] = [];
+  let connects = 0;
+  const connect = async () => { connects++; const s = fakeServer(box, log); const imap = new Imap(s.conn); s.hello(); await imap.readResponse(); return imap; };
+  const L = new Loader(db, connect, (k) => (k === 'MAIL_PASSWORD_CONTACT' ? 'pw' : undefined));
+  const f = await L.mailPart(M, 0);
+  eq([f.name, f.type, new TextDecoder().decode(f.bytes)], ['plan.pdf', 'application/pdf', pdf]);
+  eq(new TextDecoder().decode((await L.mailPart(OLD, 0)).bytes), 'OLD');                 // copied before: from the bucket
+  eq(new TextDecoder().decode((await L.mailPart(OLD, 1)).bytes), pdf);                   // no section: found by name
+  const s1 = await L.mailPart(SENT, 0);
+  eq([s1.name, new TextDecoder().decode(s1.bytes)], ['Wycena Łódź.docx', 'PK docx']);    // sent from the CRM: the reference
+  const s2 = await L.mailPart(SENT, 1);
+  eq([s2.name, s2.type, new TextDecoder().decode(s2.bytes)], ['Survey.pdf', 'application/pdf', 'DOC']);
+  await L.mailPart(M, 0, 10).then(() => assert(false), (e) => eq((e as FileError).status, 413));
+  await L.mailPart(M, 9).then(() => assert(false), (e) => eq((e as FileError).status, 404));
+  await L.close();
+  eq(connects, 1); // one connection for the whole request
+  assert(log.includes('EXAMINE "INBOX"') && log.includes('UID FETCH 3 (UID BODY.PEEK[2])'), log.join(' | '));
+  assert(!log.some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT |\bBODY\[/i.test(c)), log.join(' | '));
+  // The folder changed since the sync read it (another UIDVALIDITY): refused, nothing fetched.
+  const L2 = new Loader(db, async () => { const s = fakeServer(box, [], 78); const imap = new Imap(s.conn); s.hello(); await imap.readResponse(); return imap; }, () => 'pw');
+  await L2.mailPart(M, 0).then(() => assert(false), (e) => eq((e as FileError).status, 409));
+  await L2.close();
+  // No password for the mailbox.
+  const L3 = new Loader(db, connect, () => undefined);
+  await L3.mailPart(M, 0).then(() => assert(false), (e) => eq((e as FileError).status, 503));
 });
