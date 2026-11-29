@@ -151,14 +151,8 @@ export function bindMail(root, pid = null) {
 const vs = { account: '', folder: 'in', needs: false, loose: false, q: '' };
 const openMsgs = new Set(); let openFor = null; // emails unfolded in the open conversation
 
+// Every email with its text and files (mail_list); the threads are made here, by the same key as mail_thread_key() (0059).
 async function fetchMail() {
-  if (store.mailThreads) {
-    try {
-      const res = await store.mailThreads({ account: vs.account || undefined, q: vs.q || undefined, limit: 200 });
-      const flat = (res || []).flatMap((t) => (Array.isArray(t.messages) ? t.messages.map((m) => ({ thread_id: t.id, projects: t.projects, ...m })) : [t]));
-      if (flat.length || !store.listMail) return flat;
-    } catch { /* the older list below */ }
-  }
   return store.listMail ? store.listMail({}) : [];
 }
 function toThreads(list) {

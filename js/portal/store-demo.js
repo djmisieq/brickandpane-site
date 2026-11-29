@@ -160,7 +160,7 @@ const need = (s) => { const u = me(s); if (!u) throw new Error('Please sign in.'
 // Demo mail, added on first use so older saved demo data gets it too.
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DEMO_ATTS = {
-  'mail-1': [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 1200, part: '2', enc: 'base64', path: null }],
+  'mail-1': [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 6400000, part: '2', enc: 'base64', path: null }],
   'mail-3': [{ name: 'Okna-offer-114.pdf', type: 'application/pdf', size: 1840000, part: '2', enc: 'base64', path: null }, { name: 'frame-section.jpg', type: 'image/jpeg', size: 620000, part: '3', enc: 'base64', path: null }],
 };
 // The thread of a mail, as public.mail_thread_key() (0059): subject without Re:/Fwd: and the other side.

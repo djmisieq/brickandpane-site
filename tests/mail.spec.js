@@ -153,7 +153,7 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   // The original's file is offered, not ticked; the project's documents are listed.
   await expect(c.locator('[data-pick="mail:mail-1:0"]')).not.toBeChecked();
   const docs = c.locator('[data-pick^="doc:"]');
-  await expect(docs).toHaveCount(2);
+  await expect(docs).toHaveCount(3);
   await docs.first().check();
   await c.locator('[data-pick="mail:mail-1:0"]').check();
   await c.locator('[data-pick^="doc:"]').nth(1).check();
