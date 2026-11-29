@@ -125,7 +125,7 @@ export function bindTasks(root, user) {
       e.preventDefault();
       const title = add.title.value.trim(); if (!title) return invalid(add.title, tr('Write what needs doing.'));
       const btn = $('button[type="submit"]', add); if (btn.disabled) return; btn.disabled = true;
-      try { await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: add.assignee_id.value || null }); closeSheet(); toast(tr('Task added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+      try { const who = add.assignee_id.value; await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: who || null }); add.reset(); if (add.assignee_id) add.assignee_id.value = who; closeSheet(); toast(tr('Task added.'), { tone: 'ok' }); add.title?.focus({ preventScroll: true }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
     });
     log?.addEventListener('submit', async (e) => {
       e.preventDefault();

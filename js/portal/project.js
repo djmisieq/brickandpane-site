@@ -116,10 +116,18 @@ const openFolds = new Set(['companies']);
 
 // The client on the card: the portal owner, or who the project waits for.
 const clientOf = (p) => (p.owner && p.owner.role !== 'staff' ? p.owner : null);
-const headClient = (p, invites = []) => {
+// The client in the CRM when nobody has a portal account yet: the main contact, or the company in the client role (BP-K-10).
+export const crmClient = (pco) => {
+  const ppl = pco?.people || [], main = (ppl.find((x) => x.is_main) || ppl.find((x) => /client|decision/i.test(x.role || '')))?.person;
+  const co = (pco?.links || []).find((l) => /client|owner|homeowner/i.test(l.role || ''))?.company || (main?.company_id ? (pco?.links || []).find((l) => l.company.id === main.company_id)?.company : null);
+  return main || co ? { name: main?.full_name || co?.name || '', company: co?.name || '', email: main?.email || co?.email || '', phone: main?.phone || co?.phone || '' } : null;
+};
+const headClient = (p, invites = [], pco = null) => {
   const c = clientOf(p);
   if (c) return `${esc(c.full_name || '')}${c.company ? `, ${esc(c.company)}` : ''}${c.account_type ? ` · ${esc(tr(ACCOUNT_TYPES[c.account_type] || ''))}` : ''}`;
   const inv = invites.find((i) => i.make_owner) || invites[0];
+  const crm = crmClient(pco);
+  if (!inv && crm) return `${esc(crm.name)}${crm.company && crm.company !== crm.name ? `, ${esc(crm.company)}` : ''} · <span class="note">${esc(tr('no portal account yet'))}</span>`;
   if (!inv) return esc(tr('No client yet'));
   return esc(tr(inv.make_owner && !inv.emailed_at ? 'Awaiting client sign-up: {email}' : 'Client invited: {email}', { email: inv.email }));
 };
@@ -294,7 +302,7 @@ export async function projectView(app, id, ctx) {
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
-        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites)}</p>
+        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco)}</p>
           ${nextMove(openTasks, wait, staff)}</div>
         <div class="ph-bar">
           <div class="head-acts" role="group" aria-label="${esc(tr('Contact and site'))}">
@@ -395,7 +403,7 @@ export async function projectView(app, id, ctx) {
             <button class="btn btn-sm" type="submit">${tr('Upload')}</button>
           </form>`)}
 
-          ${fold('payment', tr('Payment schedule'), `<form class="fold-body" data-payment novalidate>
+          ${fold('payment', `${tr('Payment schedule')}${(d.payments || []).length ? ` <span class="tag">${(d.payments || []).length}</span>` : ''}`, `${(d.payments || []).length ? `<ul class="pay-mini" aria-label="${esc(tr('Instalments'))}">${(d.payments || []).map((x) => `<li><span>${esc(tr(x.label))}</span><strong>${esc(fmtMoney(x.amount))}</strong><span class="note">${x.paid_at ? esc(tr('Paid {date}', { date: fmtDate(x.paid_at) })) : x.due_date ? esc(tr('Due {date}', { date: fmtDay(x.due_date) })) : esc(tr('No date yet'))}</span></li>`).join('')}</ul><p class="hint">${tr('Mark a payment as received in Overview.')}</p>` : `<p class="hint">${tr('No instalments yet: sending a quotation adds them, or add one here.')}</p>`}<form class="fold-body" data-payment novalidate>
             <div class="field"><label for="pay-label">${tr('Stage')}</label><input id="pay-label" name="label" maxlength="120" enterkeyhint="next" placeholder="${tr('e.g. Deposit')}" required></div>
             <div class="field-row">
               <div class="field"><label for="pay-amt">${tr('Amount (£)')}</label><input id="pay-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" required></div>
@@ -430,7 +438,7 @@ export async function projectView(app, id, ctx) {
   $$('[data-feed-mail]', app).forEach((li) => li.addEventListener('click', (e) => { if (e.target.closest('a, button')) return; location.hash = `#/mail/${encodeURIComponent(li.dataset.feedMail)}`; }));
   $('[data-new-quote]', app)?.addEventListener('click', async (e) => {
     const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
-    try { location.hash = `#/quotes/${await newQuoteFor(d)}`; } catch (err) { b.disabled = false; toast(tr(err.message)); }
+    try { location.hash = `#/quotes/${await newQuoteFor(d, crmClient(pco))}`; } catch (err) { b.disabled = false; toast(tr(err.message)); }
   });
   $$('[data-fold]', app).forEach((el) => el.addEventListener('toggle', () => { if (el.open) openFolds.add(el.dataset.fold); else openFolds.delete(el.dataset.fold); }));
 

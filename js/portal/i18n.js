@@ -1766,3 +1766,32 @@ const PL_GS = {
   "Nothing found. Press Enter to search everywhere.": "Nic nie znaleziono. Naciśnij Enter, aby szukać wszędzie.",
 };
 Object.assign(PL, PL_GS);
+
+// Workflow fixes (comprehensive test 29.11.2026).
+const PL_WF = {
+  "Instalments": "Raty",
+  "Mark a payment as received in Overview.": "Wpłatę oznaczysz w zakładce Przegląd.",
+  "No instalments yet: sending a quotation adds them, or add one here.": "Brak rat: dodadzą się przy wysłaniu wyceny albo dodaj je tutaj.",
+  "No date yet": "Bez daty",
+  "no portal account yet": "jeszcze bez konta w portalu",
+  "Saved in the CRM": "Zapisana w CRM",
+};
+Object.assign(PL, PL_WF);
+
+const PL_WF2 = {
+  "{n} without a value": "bez kwoty: {n}",
+  "Enter the value in Commercial on the project card.": "Wpisz wartość w sekcji Handlowe na karcie projektu.",
+};
+Object.assign(PL, PL_WF2);
+
+// Order to the supplier (BP-K-30).
+const PL_PO = {
+  "Email the order to the supplier": "Wyślij zamówienie do dostawcy",
+  "Place the order? It takes the next PO number": "Złożyć zamówienie? Zajmie kolejny numer PO",
+  "Order {po} placed. Email it to the supplier with the button next to it.": "Zamówienie {po} złożone. Wyślij je dostawcy przyciskiem obok.",
+  "Hello,": "Dzień dobry,",
+  "Please accept our order {po} for project {ref}, as per your quotation{q}.": "Prosimy o przyjęcie zamówienia {po} do projektu {ref}, zgodnie z Państwa ofertą{q}.",
+  "Please confirm the order and the delivery date.": "Prosimy o potwierdzenie zamówienia i terminu dostawy.",
+  "Kind regards,": "Pozdrawiamy,",
+};
+Object.assign(PL, PL_PO);

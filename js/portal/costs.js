@@ -77,6 +77,7 @@ function row(c, best) {
       <label>${tr('Confirmed by the supplier on')} <input type="date" name="confirmed_on" value="${esc(c.confirmed_on || '')}"></label>
       <label>${tr('Delivery promised for')} <input type="date" name="eta" value="${esc(c.eta || '')}"></label>
       <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
+      <button class="btn btn-sm" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
       ${c.po_number && !c.confirmed_on && daysSince(String(c.ordered_at || '').slice(0, 10)) > 3 ? `<span class="note q-warn">${tr('Not confirmed by the supplier yet')}</span>` : ''}
     </form>` : '';
   // Projects audit 26.11.2026: a quote entered on the wrong project moves to the right one.
@@ -222,8 +223,22 @@ export function bindCosts(root, pid) {
       toast(tr(to === 'accepted' ? 'Supplier quote accepted.' : 'Supplier quote rejected.'), { undo: was && was !== to ? () => store.setCostStatus(cid, was).catch((err) => toast(tr(err.message), { tone: 'error' })) : null });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
+  // An order takes the next PO number for good, so the button asks once more (BP-K-30); then the order can go to the
+  // supplier from the CRM, through the usual "Check and send" screen.
   $$('[data-cost-order]', box).forEach((b) => b.addEventListener('click', async () => {
-    try { const po = await store.placeOrder(b.closest('[data-cost]').dataset.cost); toast(tr('Order {po} placed. Send it to the supplier from your email.', { po }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; const was = b.textContent; b.textContent = tr('Place the order? It takes the next PO number'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = was; } }, 5000); return; }
+    try { const po = await store.placeOrder(b.closest('[data-cost]').dataset.cost); toast(tr('Order {po} placed. Email it to the supplier with the button next to it.', { po }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
+  $$('[data-cost-mail]', box).forEach((b) => b.addEventListener('click', async () => {
+    const li = b.closest('[data-cost]');
+    const [list, proj] = await Promise.all([store.listCosts(pid).catch(() => []), store.getProject(pid).catch(() => null)]);
+    const c = (list || []).find((x) => x.id === li.dataset.cost); if (!c) return;
+    const projectRef = proj?.project?.ref || '';
+    let to = '';
+    if (c.company_id && store.getCompany) { try { const co = await store.getCompany(c.company_id); to = co?.company?.email || (co?.people || []).find((x) => x.email)?.email || co?.email || ''; } catch { /* no address: typed in the composer */ } }
+    const lines = [tr('Hello,'), '', tr('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), `${tr('Amount')}: ${fmtMoney(c.amount)}`, '', tr('Please confirm the order and the delivery date.'), '', tr('Kind regards,')];
+    const { compose } = await import('./mail-compose.js');
+    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n') });
   }));
   $$('[data-cost-po]', box).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();

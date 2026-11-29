@@ -123,7 +123,7 @@ async function loadDocs(pid) {
 }
 
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null } = {}) {
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, subject: subj0 = '', text: text0 = '' } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -133,7 +133,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const who = m ? (m.from_name || m.from_addr) : '';
   const subj = String(m?.subject || '');
   const quote = (t) => String(t || '').split('\n').map((l) => `> ${l}`).join('\n');
-  let toL = splitAddrs(to), ccL = [], subject = '', text = '';
+  let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0; // a new email may come written (an order to a supplier)
   if (m && (mode === 'reply' || mode === 'replyAll')) {
     toL = m.direction === 'in' ? [m.from_addr] : [...(m.to_addrs || [])];
     if (mode === 'replyAll') {
