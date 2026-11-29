@@ -25,9 +25,13 @@ export const secretName = (address: string) => `MAIL_PASSWORD_${address.split('@
 export const flat = (list: Addr | Addr[] | undefined | null): { address: string; name: string }[] =>
   (Array.isArray(list) ? list : list ? [list] : []).flatMap((a) => a.group ? flat(a.group) : a.address ? [{ address: a.address.toLowerCase(), name: a.name ?? '' }] : []);
 
-export const directionOf = (from: string, account: string) => {
+// Out: the mailbox itself wrote it, or it sits in a Sent folder (or was sent from the CRM). A colleague's mail in this
+// mailbox's INBOX is incoming (feedback BP-MAIL-01, 29.11.2026); js/portal/store-supabase.js reads older rows the same way.
+// A colleague writing to a client with this mailbox in copy is still the company's outgoing mail.
+export const directionOf = (from: string, account: string, folder = 'INBOX', recipients: string[] = []) => {
   const f = from.toLowerCase();
-  return f === account.toLowerCase() || f.endsWith(OUR_DOMAIN) ? 'out' : 'in';
+  const colleague = f.endsWith(OUR_DOMAIN) && f !== account.toLowerCase();
+  return f === account.toLowerCase() || folder === 'CRM' || /sent|wys[lł]ane/i.test(folder) || (colleague && outsiders(recipients).length > 0) ? 'out' : 'in';
 };
 
 // The addresses of a mail that are not ours: what "known" is checked against.
@@ -65,7 +69,7 @@ export async function toRow(raw: Uint8Array, account: Account, folder: string, u
       message_id: m.messageId?.trim().slice(0, 500) || null,
       in_reply_to: m.inReplyTo?.trim().slice(0, 500) || null,
       refs: (m.references ?? '').slice(0, 4000),
-      direction: directionOf(from.address, account.address),
+      direction: directionOf(from.address, account.address, folder, [...flat(m.to as Addr[]), ...flat(m.cc as Addr[])].map((a) => a.address)),
       from_addr: from.address, from_name: from.name.slice(0, 200),
       to_addrs: flat(m.to as Addr[]).map((a) => a.address).slice(0, 100),
       cc_addrs: flat(m.cc as Addr[]).map((a) => a.address).slice(0, 100),

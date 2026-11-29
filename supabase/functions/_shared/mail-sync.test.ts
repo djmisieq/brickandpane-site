@@ -119,7 +119,12 @@ function fakeDb(known: string[]) {
 Deno.test('helpers: secret names, addresses, direction, known, text from HTML, file names', () => {
   eq(secretName('contact@brickandpane.co.uk'), 'MAIL_PASSWORD_CONTACT');
   eq(flat([{ address: 'A@X.com', name: 'A' }, { name: 'team', group: [{ address: 'b@y.com' }] }]), [{ address: 'a@x.com', name: 'A' }, { address: 'b@y.com', name: '' }]);
-  eq(directionOf('Kate@BrickAndPane.co.uk', 'contact@brickandpane.co.uk'), 'out');
+  eq(directionOf('Kate@BrickAndPane.co.uk', 'contact@brickandpane.co.uk'), 'in'); // a colleague's mail in contact@'s INBOX
+  eq(directionOf('Contact@BrickAndPane.co.uk', 'contact@brickandpane.co.uk'), 'out');
+  eq(directionOf('kate@brickandpane.co.uk', 'kate@brickandpane.co.uk', 'Sent'), 'out');
+  eq(directionOf('kate@brickandpane.co.uk', 'contact@brickandpane.co.uk', 'Sent'), 'out');
+  eq(directionOf('chris@brickandpane.co.uk', 'kate@brickandpane.co.uk', 'INBOX', ['client@gmail.com', 'kate@brickandpane.co.uk']), 'out');
+  eq(directionOf('chris@brickandpane.co.uk', 'kate@brickandpane.co.uk', 'INBOX', ['kate@brickandpane.co.uk']), 'in');
   eq(directionOf('client@gmail.com', 'contact@brickandpane.co.uk'), 'in');
   eq(outsiders(['kate@brickandpane.co.uk', 'X@a.com', 'x@a.com']), ['x@a.com']);
   const k = { addrs: new Set(['client@gmail.com']), domains: ['@okna.pl'] };

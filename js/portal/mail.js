@@ -27,7 +27,8 @@ const fileChips = (m) => (m.attachments || []).length ? `<ul class="mx-chips" ar
 // The text as written, the quoted history folded away under "…" (as mail clients do).
 const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 function bodyHtml(text) {
-  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  // The note mail-sync adds to a mail it could not read in full, in the reader's language (BP-MAIL-08).
+  const lines = String(text || '').replace(/\r\n/g, '\n').replace('[Too large for the CRM: open it in Zimbra.]', `[${tr('Too large for the CRM: open it in Zimbra.')}]`).split('\n');
   const hdr = lines.findIndex((l) => /^\s*(On .{4,200} wrote:|W dniu .{4,200} napisał(a)?:|-{4,}\s*(Original Message|Forwarded message|Wiadomość oryginalna)\s*-{4,})\s*$/i.test(l));
   let cut = hdr;
   if (cut < 0) { // a block of "> " lines at the end
@@ -354,7 +355,7 @@ export async function mailView(app, switcher) {
     $$('[data-mx-att]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) openAttachment(m, +b.dataset.mxAtt); }));
     $('[data-mx-handled]', read)?.addEventListener('click', async (e) => {
       const on = !!e.currentTarget.dataset.mxHandled;
-      try { await Promise.all(t.ms.filter((m) => m.direction === 'in' && !!m.handled_at !== on).map((m) => store.markMailHandled(m.id, on))); toast(tr(on ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      try { await Promise.all(t.ms.filter((m) => m.direction === 'in' && !!m.handled_at !== on).map((m) => store.markMailHandled(m.id, on))); toast(tr(on ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     });
     const pin = $('[data-mx-pin-form]', read), pinBtn = $('[data-mx-pin]', read);
     pinBtn.addEventListener('click', () => { pin.hidden = !pin.hidden; pinBtn.setAttribute('aria-expanded', String(!pin.hidden)); if (!pin.hidden) $('[data-linker-input]', pin).focus(); });
@@ -362,7 +363,7 @@ export async function mailView(app, switcher) {
     pin.addEventListener('submit', async (e) => {
       e.preventDefault(); const to = picked(pin, 'project');
       if (!to) { $('[data-linker-input]', pin)?.focus(); toast(tr('Choose a project first.')); return; }
-      try { for (const m of t.ms) await store.assignMail(m.id, to.id); toast(tr('Filed on the project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message)); }
+      try { for (const m of t.ms) await store.assignMail(m.id, to.id); toast(tr('Filed on the project.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message)); }
     });
     $('[data-mail-dismiss]', read)?.addEventListener('click', async () => {
       try { for (const m of t.ms) await store.dismissMail(m.id); toast(tr('Hidden from this list.')); await again(); } catch (err) { toast(tr(err.message)); }

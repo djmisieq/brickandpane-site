@@ -99,7 +99,7 @@ test('mail client: forwarding takes the email’s files by reference and goes on
   // Both files of the email are ticked; the total says how much goes.
   await expect(c.locator('[data-pick^="mail:mail-3:"]')).toHaveCount(2);
   for (const cb of await c.locator('[data-pick^="mail:mail-3:"]').all()) await expect(cb).toBeChecked();
-  await expect(c.locator('.mx-atts legend')).toContainText('2 files · 2.3 MB');
+  await expect(c.locator('.mx-atts legend')).toContainText('2 files · 2.5 MB'); // sizes as everywhere in the CRM: 1 MB = 1 000 000 bytes
   // No file from the computer here.
   await expect(c.locator('input[type="file"]')).toHaveCount(0);
   // A recipient is needed; a wrong address is said at the field.
@@ -178,6 +178,17 @@ test('mail client: the draft stays in this browser until it is sent or discarded
   await expect(c.locator('#mx-c-subj')).toHaveValue('Survey date');
   await expect(c.locator('#mx-c-text')).toHaveValue('Hi Jo, would Tuesday suit?');
   await expect(c.locator('.mx-rchip')).toHaveText([/jo@example\.com/]);
+  // A new email does not overwrite the draft in silence: it asks (BP-MAIL-07).
+  await page.keyboard.press('Escape');
+  await page.locator('[data-mx-new]').click();
+  const ask = page.locator('dialog.mx-ask');
+  await expect(ask).toBeVisible();
+  await ask.locator('[data-a="keep"]').click();
+  await expect(c.locator('#mx-c-subj')).toHaveValue('Survey date');
+  // Discard asks once more before the typed text is gone.
+  await c.locator('[data-mx-discard]').click();
+  await expect(c.locator('[data-mx-discard]')).toHaveText('Discard for good?');
+  await expect(c).toHaveCount(1);
   await c.locator('[data-mx-discard]').click();
   await expect(page.locator('.toast').last()).toContainText('Draft discarded.');
   await expect(page.locator('[data-mx-resume]')).toBeHidden();

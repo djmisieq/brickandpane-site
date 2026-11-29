@@ -6,7 +6,7 @@
 // uploaded from the computer here (it would copy files the CRM already keeps; put a new file in Documents first).
 // What is typed is kept in this browser (localStorage) until it is sent or discarded.
 import { store } from './store.js';
-import { esc, fmtDate, $, $$, toast } from './core.js';
+import { esc, fmtDate, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
 import { invalid, clearForm } from './flows.js';
@@ -29,8 +29,9 @@ export const MI = {
   cog: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
   hide: svg('<path d="M4 4l16 16"/><path d="M10.6 6.1A9 9 0 0 1 12 6c5.5 0 9 6 9 6a15 15 0 0 1-2.7 3.4M6.6 7.6C4 9.3 3 12 3 12s3.5 6 9 6a8.6 8.6 0 0 0 4-.9"/>'),
 };
-export const fmtSize = (n) => (!n ? '' : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-export const LIMIT = 10 * 1024 * 1024; // what most mail servers take in one email
+// One way of writing sizes in the whole CRM (core.js, 1 MB = 1 000 000 bytes; feedback BP-MAIL-08).
+export const fmtSize = (n) => (!n ? '' : sizeOf(n));
+export const LIMIT = 10e6; // warn from 10 MB as shown (mail-send itself takes up to 10 MiB, OVH guarantees 10 MB)
 // The kind of file, from its type or its name: a coloured badge in the chip says it at a glance.
 export function fileKind(a) {
   const t = String(a.type || '').toLowerCase(), n = String(a.name || '').toLowerCase(), ext = (n.match(/\.([a-z0-9]{1,5})$/) || [])[1] || '';
@@ -95,6 +96,25 @@ const saveDraft = () => { try { if (st) localStorage.setItem(KEY, JSON.stringify
 export function savedDraft() { if (st) return st; try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
 const discard = () => { st = null; saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); };
 
+// A draft with something typed in it is not overwritten in silence (feedback BP-MAIL-07): a small dialog offers to go
+// back to it or to start the new email (the draft is then dropped). Resolves 'keep' | 'new' | null (closed).
+const hasContent = (d) => !!(d && d.touched); // typed or changed by hand: an untouched reply is not a draft to keep
+function askDraft(d) {
+  return new Promise((done) => {
+    const dlg = document.createElement('dialog'); dlg.className = 'mx-ask';
+    dlg.setAttribute('aria-labelledby', 'mx-ask-h');
+    dlg.innerHTML = `<h2 id="mx-ask-h">${tr('You have an email not sent yet')}</h2>
+      <p>${esc(String(d.subject || '').trim() || tr('(no subject)'))}${(d.to || []).length ? ` · ${esc(d.to.join(', '))}` : ''}</p>
+      <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-a="new">${tr('Discard it and start this one')}</button>
+      <button type="button" class="btn btn-sm" data-a="keep" autofocus>${tr('Back to the draft')}</button></div>`;
+    document.body.append(dlg);
+    let answer = null;
+    dlg.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) { answer = b.dataset.a; dlg.close(); } else if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { dlg.remove(); done(answer); });
+    dlg.showModal();
+  });
+}
+
 const docsOf = new Map(); // project id → its documents (those with a file)
 async function loadDocs(pid) {
   if (!pid) return [];
@@ -104,6 +124,9 @@ async function loadDocs(pid) {
 
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
 export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '' } = {}) {
+  if (wrap) close();
+  const kept = savedDraft();
+  if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
   await loadBoxes();
   const has = (a) => boxes.some((b) => b.toLowerCase() === String(a || '').toLowerCase());
   const from = m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
@@ -237,13 +260,18 @@ function bindAtts(panel) {
 function bind(panel) {
   const f = $('[data-mx-form]', panel);
   const saved = $('[data-mx-saved]', panel);
-  const touch = () => { saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
+  const touch = () => { st.touched = true; saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
   f.from.addEventListener('change', () => { st.from = f.from.value; touch(); });
   f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
   f.text.addEventListener('input', () => { st.text = f.text.value; touch(); });
   f.copy_me.addEventListener('change', () => { st.copy_me = f.copy_me.checked; touch(); });
   $('[data-mx-x]', panel).addEventListener('click', () => close());
-  $('[data-mx-discard]', panel).addEventListener('click', () => { close({ keep: false }); toast(tr('Draft discarded.')); });
+  // Discard asks once more when something is typed (BP-MAIL-07): the first click turns the button into a confirmation.
+  $('[data-mx-discard]', panel).addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    if (hasContent(st) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Discard for good?'); b.classList.add('is-danger'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tr('Discard'); b.classList.remove('is-danger'); } }, 4000); return; }
+    close({ keep: false }); toast(tr('Draft discarded.'));
+  });
   $('[data-mx-cc]', panel)?.addEventListener('click', () => { st.showCc = true; commitTyped(f); draw(); $('#mx-c-cc')?.focus(); });
   $$('[data-rcpt]', panel).forEach((row) => bindRcpt(row, touch));
   bindLinkers(panel);
