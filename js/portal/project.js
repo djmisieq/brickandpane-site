@@ -115,6 +115,16 @@ let activeTab = 'activity', lastId = null, feedFilter = 'all';
 const openFolds = new Set(['companies']);
 
 // The client on the card: the portal owner, or who the project waits for.
+// The schedule against the quotation in force (BP-K-43): the instalments should add up to it, net or with VAT.
+const quoteInForce = (d) => (d.documents || []).filter((x) => x.kind === 'quote' && x.amount && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+function payWarn(d) {
+  const q = quoteInForce(d), pays = d.payments || [];
+  if (!q || !pays.length) return '';
+  const sum = pays.reduce((t, x) => t + Number(x.amount || 0), 0), net = Number(q.amount), gross = Math.round(net * (1 + (q.vat_rate == null ? 20 : Number(q.vat_rate)) / 100));
+  if (Math.abs(sum - net) <= 1 || Math.abs(sum - gross) <= 1) return '';
+  const unpaid = pays.some((x) => !x.paid_at);
+  return `<p class="pay-warn" role="alert">${esc(tr('The instalments add up to {sum}, the quotation in force is {quote}.', { sum: fmtMoney(sum), quote: fmtMoney(Number(q.vat_rate) > 0 ? gross : net) }))}${unpaid ? ` <button type="button" class="btn btn-sm" data-pay-match="${Number(q.vat_rate) > 0 ? gross : net}">${tr('Match the unpaid instalments to it')}</button>` : ''}</p>`;
+}
 const clientOf = (p) => (p.owner && p.owner.role !== 'staff' ? p.owner : null);
 // The client in the CRM when nobody has a portal account yet: the main contact, or the company in the client role (BP-K-10).
 export const crmClient = (pco) => {
@@ -122,8 +132,9 @@ export const crmClient = (pco) => {
   const co = (pco?.links || []).find((l) => /client|owner|homeowner/i.test(l.role || ''))?.company || (main?.company_id ? (pco?.links || []).find((l) => l.company.id === main.company_id)?.company : null);
   return main || co ? { name: main?.full_name || co?.name || '', company: co?.name || '', email: main?.email || co?.email || '', phone: main?.phone || co?.phone || '' } : null;
 };
-const headClient = (p, invites = [], pco = null) => {
-  const c = clientOf(p);
+const headClient = (p, invites = [], pco = null, members = []) => {
+  // The portal account in the Client role counts too, not only the owner (BP-K-23).
+  const c = clientOf(p) || (members.find((m) => m.role === 'client' && m.user && m.user.role !== 'staff') || members.find((m) => m.role === 'owner' && m.user && m.user.role !== 'staff'))?.user || null;
   if (c) return `${esc(c.full_name || '')}${c.company ? `, ${esc(c.company)}` : ''}${c.account_type ? ` · ${esc(tr(ACCOUNT_TYPES[c.account_type] || ''))}` : ''}`;
   const inv = invites.find((i) => i.make_owner) || invites[0];
   const crm = crmClient(pco);
@@ -289,7 +300,7 @@ export async function projectView(app, id, ctx) {
       </section>`
     : activeTab === 'money' ? `<section class="ctl pq" data-project-quotes>
         <div class="pq-head"><h2 class="panel-h">${tr('Quotes')}</h2><button type="button" class="btn btn-sm" data-new-quote>+ ${tr('New quote')}</button></div>
-        ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))}</span></li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
+        ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))} <span class="note">${esc(tr(x.vatRate > 0 ? 'inc. VAT' : '(no VAT)'))}</span></span>${x.unsent != null ? ` <span class="q-warn">${esc(tr('changes not sent: {amount}', { amount: fmtMoney(x.unsent) }))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
         ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
       </section>${costsPanel(costs)}`
     : activityPanel(items);
@@ -302,8 +313,8 @@ export async function projectView(app, id, ctx) {
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
-        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco)}</p>
-          ${nextMove(openTasks, wait, staff)}</div>
+        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
+          ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}</div>
         <div class="ph-bar">
           <div class="head-acts" role="group" aria-label="${esc(tr('Contact and site'))}">
             ${phoneOf(pco, src) ? `<a class="ph-act" href="tel:${esc(phoneOf(pco, src).replace(/[^\d+]/g, ''))}"><span class="ph-ico">${PI.phone}</span><span class="ph-lab">${tr('Call now')}</span></a>` : ''}
@@ -403,7 +414,7 @@ export async function projectView(app, id, ctx) {
             <button class="btn btn-sm" type="submit">${tr('Upload')}</button>
           </form>`)}
 
-          ${fold('payment', `${tr('Payment schedule')}${(d.payments || []).length ? ` <span class="tag">${(d.payments || []).length}</span>` : ''}`, `${(d.payments || []).length ? `<ul class="pay-mini" aria-label="${esc(tr('Instalments'))}">${(d.payments || []).map((x) => `<li><span>${esc(tr(x.label))}</span><strong>${esc(fmtMoney(x.amount))}</strong><span class="note">${x.paid_at ? esc(tr('Paid {date}', { date: fmtDate(x.paid_at) })) : x.due_date ? esc(tr('Due {date}', { date: fmtDay(x.due_date) })) : esc(tr('No date yet'))}</span></li>`).join('')}</ul><p class="hint">${tr('Mark a payment as received in Overview.')}</p>` : `<p class="hint">${tr('No instalments yet: sending a quotation adds them, or add one here.')}</p>`}<form class="fold-body" data-payment novalidate>
+          ${fold('payment', `${tr('Payment schedule')}${(d.payments || []).length ? ` <span class="tag">${(d.payments || []).length}</span>` : ''}`, `${payWarn(d)}${(d.payments || []).length ? `<ul class="pay-mini" aria-label="${esc(tr('Instalments'))}">${(d.payments || []).map((x) => `<li data-pay="${esc(x.id)}"><span>${esc(tr(x.label))}</span><strong>${esc(fmtMoney(x.amount))}</strong><span class="note">${x.paid_at ? esc(tr('Paid {date}', { date: fmtDate(x.paid_at) })) : `<label>${tr('Due')} <input type="date" data-pay-due value="${x.due_date ? esc(String(x.due_date).slice(0, 10)) : ''}"></label> <button type="button" class="q-link" data-pay-del>${tr('Delete')}</button>`}</span></li>`).join('')}</ul><p class="hint">${tr('Mark a payment as received in Overview.')}</p>` : `<p class="hint">${tr('No instalments yet: sending a quotation adds them, or add one here.')}</p>`}<form class="fold-body" data-payment novalidate>
             <div class="field"><label for="pay-label">${tr('Stage')}</label><input id="pay-label" name="label" maxlength="120" enterkeyhint="next" placeholder="${tr('e.g. Deposit')}" required></div>
             <div class="field-row">
               <div class="field"><label for="pay-amt">${tr('Amount (£)')}</label><input id="pay-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" required></div>
@@ -519,8 +530,24 @@ export async function projectView(app, id, ctx) {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.stage.value) return invalid(f.stage, tr('Choose the new stage first.'));
     const due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
+    // Closing asks first when work is left (BP-K-04): open tasks, unpaid instalments, a quotation not accepted.
+    const closing = ['closed', 'completed'].includes(f.stage.value);
+    const openTasks = (tasks || []).filter((t) => !t.done_at), unpaid = (d.payments || []).filter((x) => !x.paid_at), pendingQ = (d.documents || []).filter((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at);
+    if (closing && (openTasks.length || unpaid.length || pendingQ.length) && f.dataset.sure !== f.stage.value) {
+      f.dataset.sure = f.stage.value;
+      let box = $('[data-close-check]', f); if (!box) { box = document.createElement('div'); box.dataset.closeCheck = ''; box.className = 'pay-warn'; box.setAttribute('role', 'alert'); $('button[type="submit"]', f).before(box); }
+      box.innerHTML = `<div><strong>${esc(tr('Before you close it:'))}</strong><ul>${[openTasks.length ? tr('{n} open tasks (the stage tasks are marked done when you close)', { n: openTasks.length }) : '', unpaid.length ? tr('{n} instalments not paid', { n: unpaid.length }) : '', pendingQ.length ? tr('a quotation still waiting for the client (it stops asking once the project is closed)') : ''].filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${esc(tr('Press the button again to close anyway.'))}</div>`;
+      return;
+    }
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due }); closeSheet(); toast(tr(f.visible.checked ? 'Stage updated. Client notified.' : 'Stage updated (hidden from client).'), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+    // The toast says who was told (BP-K-53): the client hears only with an account in the portal.
+    const clients = (d.members || []).filter((m) => m.user?.role !== 'staff' && ['owner', 'client', 'architect', 'engineer'].includes(m.role)).length;
+    const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal and gets an email.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
+    try {
+      await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due });
+      // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
+      if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
+      closeSheet(); toast(tr(said), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   // UX audit 27.11.2026: the date of the next update is set on its own, without moving the stage.
   $('[data-head-due]', app)?.addEventListener('change', async (e) => {
@@ -572,6 +599,22 @@ export async function projectView(app, id, ctx) {
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $$('[data-booking-del]', app).forEach((b) => b.addEventListener('click', async () => { const row = b.closest('[data-booking]'); softDelete(row, tr('Booking removed.'), () => store.deleteBooking(row.dataset.booking)); }));
+  // Instalments: a due date, a delete (unpaid only), matching the schedule to the quotation (BP-K-24/43/56).
+  $$('[data-pay-due]', app).forEach((inp) => inp.addEventListener('change', async () => { try { await store.updatePayment(inp.closest('[data-pay]').dataset.pay, { due_date: inp.value ? new Date(`${inp.value}T09:00:00`).toISOString() : null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-pay-del]', app).forEach((b) => b.addEventListener('click', async () => {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Delete for good?'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tr('Delete'); } }, 5000); return; }
+    try { await store.deletePayment(b.closest('[data-pay]').dataset.pay); toast(tr('Instalment deleted.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
+  $('[data-pay-match]', app)?.addEventListener('click', async (e) => {
+    const target = Number(e.currentTarget.dataset.payMatch), pays = d.payments || [], paid = pays.filter((x) => x.paid_at).reduce((t, x) => t + Number(x.amount), 0);
+    const open = pays.filter((x) => !x.paid_at), base = open.reduce((t, x) => t + Number(x.amount), 0), left = target - paid;
+    if (!open.length || left < 0) { toast(tr('The paid instalments are already over the quotation: change it by hand.'), { tone: 'error' }); return; }
+    let given = 0;
+    try {
+      for (const [i, x] of open.entries()) { const a = i === open.length - 1 ? Math.round(left - given) : Math.round(base ? (Number(x.amount) / base) * left : left / open.length); given += a; await store.updatePayment(x.id, { amount: a }); }
+      toast(tr('The instalments now add up to the quotation.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  });
   $('[data-payment]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; clearForm(f);
     if (!f.label.value.trim()) return invalid(f.label, tr('Name the instalment, e.g. Deposit.'));

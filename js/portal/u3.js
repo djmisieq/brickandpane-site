@@ -1,7 +1,7 @@
 // UX audit 27.11.2026, stage U3: the inbox, the side preview of a project, crew workload, the timeline, the team's
 // own project fields and the offline notice. Staff only (imported by admin.js and the views it draws).
 import { store } from './store.js';
-import { esc, fmtDay, fmtMoney, ago, stageBadge, isOverdue, clientNextFresh, $, $$, toast } from './core.js';
+import { esc, fmtDay, fmtMoney, ago, stageBadge, isOverdue, clientNextFresh, noteTitle, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { names } from './linker.js';
 import { dialog, head, bindClose } from './crm-quick.js';
@@ -26,7 +26,7 @@ export async function inboxView(app) {
       ${tabs.mine[1].length ? `<button type="button" class="btn btn-sm btn-ghost" data-inbox-all>${tr('Mark all done')}</button>` : ''}</div>
     <div class="seg" role="tablist" aria-label="${tr('Show')}">${Object.entries(tabs).map(([k, [l, arr]]) => `<button type="button" role="tab" aria-selected="${k === inboxTab}" class="${k === inboxTab ? 'is-on' : ''}" data-inbox-tab="${k}">${tr(l)} <span class="today-n">${arr.length}</span></button>`).join('')}</div>
     ${list.length ? `<ul class="inbox-list">${list.map((n) => `<li class="inbox-i${n.read_at ? ' is-read' : ''}" data-note-row="${esc(n.id)}">
-      <a class="inbox-main" href="#/${n.project_id ? `p/${esc(n.project_id)}` : 'my'}" data-inbox-open="${esc(n.id)}"><span class="inbox-t">${esc(n.title)}</span>${n.body ? `<span class="inbox-b">${esc(n.body)}</span>` : ''}<span class="inbox-time">${esc(ago(n.created_at))}${snoozed(n) ? ` · ${esc(tr('back {date}', { date: fmtDay(n.snooze_until) }))}` : ''}</span></a>
+      <a class="inbox-main" href="#/${n.project_id ? `p/${esc(n.project_id)}` : 'my'}" data-inbox-open="${esc(n.id)}"><span class="inbox-t">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="inbox-b">${esc(n.body)}</span>` : ''}<span class="inbox-time">${esc(ago(n.created_at))}${snoozed(n) ? ` · ${esc(tr('back {date}', { date: fmtDay(n.snooze_until) }))}` : ''}</span></a>
       ${n.read_at ? '' : `<span class="inbox-acts"><button type="button" class="btn btn-sm btn-ghost" data-inbox-later="${esc(n.id)}">${tr('Tomorrow')}</button><button type="button" class="btn btn-sm" data-inbox-done="${esc(n.id)}">${tr('Done')}</button></span>`}
     </li>`).join('')}</ul>` : `<p class="today-done">${inboxTab === 'mine' ? tr('Inbox zero. Nothing waits for you.') : tr('Nothing here.')}</p>`}
   </div>`;

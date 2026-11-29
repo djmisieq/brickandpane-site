@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1273,4 +1273,46 @@ test('owner dashboard: test projects, their instalments and test enquiries are l
   assert.equal(d.projects_new, 1);
   assert.equal(d.enquiries, 1);
   assert.equal((await db.query(`select public.is_test_name('Testing Ltd') a, public.is_test_name('TEST Pomiar') b, public.is_test_name('Okna (test) 2') c`)).rows[0].a, false);
+});
+
+// 0065 (29.11.2026, P0 BP-K-40/41/32): a newer revision replaces the older one; a replaced or closed one cannot be decided.
+test('quotation truth: rev 01 replaces rev 00 for the client; nobody can accept a replaced revision or one of a closed project', async () => {
+  const { db, as, fails } = await setup();
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Kitchen', $1) returning id`, [C])).rows[0].id;
+  await as(S);
+  const QID = '99999999-9999-9999-9999-999999999999';
+  await db.query(`insert into public.quotes (id, reference, data) values ($1, 'BP-2026-119', '{"vatRate":0}')`, [QID]);
+  const r0 = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount, vat_rate, quote_id) values ($1, 'quote', 'Quotation BP-2026-119', 'pending', $2, 5000, 0, $3) returning id`, [P, S, QID])).rows[0].id;
+  const r1 = (await db.query(`insert into public.documents (project_id, kind, title, version, approval, uploaded_by, amount, vat_rate, quote_id) values ($1, 'quote', 'Quotation BP-2026-119', 'rev 01', 'pending', $2, 6250, 20, $3) returning id`, [P, S, QID])).rows[0].id;
+  await db.exec('reset role');
+  const rows = (await db.query('select id, superseded_by, vat_rate from public.documents where project_id = $1 order by created_at', [P])).rows;
+  assert.equal(rows.find((x) => x.id === r0).superseded_by, r1);
+  assert.equal(rows.find((x) => x.id === r1).superseded_by, null);
+  assert.equal(Number(rows.find((x) => x.id === r0).vat_rate), 0);
+  await as(C);
+  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r0, P, C]); // the old price
+  await as(S);
+  await db.query(`select public.set_stage($1, 'closed', '', false, null, null)`, [P]);
+  await as(C);
+  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r1, P, C]); // closed project
+});
+
+// 0067 (BP-K-33): a client's message reaches the whole team of the project, not only the account manager.
+test('notify team: assignee, staff members of the project and staff with open tasks hear a client message', async () => {
+  const { db, as } = await setup();
+  const S2 = '77777777-7777-7777-7777-777777777777';
+  await db.query(`insert into auth.users values ($1, 'chris@brickandpane.co.uk', '{"full_name":"Chris"}')`, [S2]);
+  await db.query(`update public.profiles set role = 'staff' where id = $1`, [S2]);
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Kitchen', $1) returning id`, [C])).rows[0].id;
+  await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', '', false)");
+  await db.query(`update public.projects set assignee_id = $2 where id = $1`, [P, S]);
+  await db.query(`insert into public.tasks (title, project_id, assignee_id) values ('Measure', $1, $2)`, [P, S2]);
+  await db.query(`delete from public.notifications`);
+  await as(C);
+  await db.query(`insert into public.messages (project_id, author_id, body) values ($1, $2, 'Hello')`, [P, C]);
+  await db.exec('reset role');
+  const who = (await db.query(`select user_id from public.notifications where type = 'message' order by user_id`)).rows.map((x) => x.user_id);
+  assert.deepEqual(who, [S, S2].sort());
 });

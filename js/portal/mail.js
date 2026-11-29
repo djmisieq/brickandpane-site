@@ -187,7 +187,16 @@ function toThreads(list) {
 // A conversation sits in ONE mailbox per folder: the mailbox of its newest email in that direction (BP-K-05), so the
 // mailboxes add up to All and every counter here, on Today and in the mailboxes means the same thing.
 export const boxOf = (t, folder = vs.folder) => String([...t.ms].reverse().find((m) => (folder === 'sent' ? m.direction === 'out' : m.direction === 'in'))?.account || '').toLowerCase();
-const matches = (t, { skip = '' } = {}) => t.ms.some((m) => (vs.folder === 'sent' ? m.direction === 'out' : m.direction === 'in')) && (!vs.account || boxOf(t) === vs.account.toLowerCase())
+// Every mailbox an email is in, for a folder (0066, BP-K-01/64): where the CRM keeps it, and the other mailboxes the sync
+// found it in — so kate@'s mail to chris@ is in kate@ › Sent and in chris@ › Received.
+const boxesOf = (m, folder) => {
+  const want = folder === 'sent' ? 'out' : 'in', out = new Set();
+  if (m.direction === want) out.add(String(m.account || '').toLowerCase());
+  (m.boxes || []).forEach((b) => { if ((/sent|wys[lł]ane/i.test(b.folder || '') ? 'out' : 'in') === want) out.add(b.account); });
+  return out;
+};
+const inMailbox = (t) => (vs.account ? t.ms.some((m) => boxesOf(m, vs.folder).has(vs.account.toLowerCase())) : t.ms.some((m) => boxesOf(m, vs.folder).size));
+const matches = (t, { skip = '' } = {}) => inMailbox(t)
   && (skip === 'unread' || !vs.unread || t.unread)
   && (skip === 'mine' || !vs.mine || t.assignee === me?.id)
   && (skip === 'needs' || !vs.needs || t.waiting)

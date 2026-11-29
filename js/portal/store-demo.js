@@ -747,6 +747,8 @@ export const store = {
     const s = load(); needStaff(s);
     s.payments.push({ id: uid(), project_id: pid, label, amount: +amount, due_date, paid_at: null }); save(s);
   },
+  async updatePayment(id, patch) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (!x) return; if (x.paid_at && ('amount' in patch)) throw new Error('A paid instalment changes only through "Undo payment", with a reason.'); ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) x[k] = k === 'amount' ? +patch[k] : patch[k]; }); save(s); },
+  async deletePayment(id) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (x?.paid_at) throw new Error('A paid instalment cannot be deleted. Undo the payment first, with a reason.'); s.payments = s.payments.filter((p) => p.id !== id); save(s); },
   async markPaid(paymentId, { paid_on, note = '' } = {}) {
     const s = load(); needStaff(s);
     if (!paid_on) throw new Error('Enter the date the money arrived.');
@@ -795,7 +797,9 @@ export const store = {
     const staff = u.role === 'staff';
     const p = s.projects.find((x) => x.id === pid);
     files.forEach((f) => {
-      const d = { id: uid(), project_id: pid, amount: staff && meta.amount ? +meta.amount : null, kind: staff ? (meta.kind || 'other') : 'client_upload', title: (staff && meta.title) || f.name, version: staff ? (meta.version || '') : '', size_bytes: f.size, visible_to_client: staff ? meta.visible !== false : true, approval: staff && meta.approval ? 'pending' : 'none', uploaded_by: u.id, created_at: now() };
+      // 0065: a newer revision of the same quotation replaces the older one still waiting for the client.
+      if (staff && meta.kind === 'quote' && meta.quote_id) s.documents.filter((x) => x.quote_id === meta.quote_id && x.kind === 'quote' && !x.superseded_at && x.approval === 'pending').forEach((x) => { x.superseded_at = now(); });
+      const d = { id: uid(), project_id: pid, amount: staff && meta.amount ? +meta.amount : null, vat_rate: staff && meta.vat_rate != null ? +meta.vat_rate : null, quote_id: staff ? meta.quote_id || null : null, kind: staff ? (meta.kind || 'other') : 'client_upload', title: (staff && meta.title) || f.name, version: staff ? (meta.version || '') : '', size_bytes: f.size, visible_to_client: staff ? meta.visible !== false : true, approval: staff && meta.approval ? 'pending' : 'none', uploaded_by: u.id, created_at: now() };
       s.documents.push(d);
       demoFiles.set(d.id, f); // viewer (agent C): the file itself, for this tab's preview
       if (staff && d.visible_to_client) notifyMembers(s, pid, d.approval === 'pending' ? 'approval_request' : 'document', `${d.approval === 'pending' ? 'Approval needed' : 'New document'}: ${d.title}`, p.name);
