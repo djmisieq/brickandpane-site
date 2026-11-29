@@ -13,6 +13,9 @@ export function dialog(cls, html) {
   const d = document.createElement('dialog');
   d.className = `qd ${cls}`;
   d.innerHTML = html;
+  // CRM UI 3 (D): every dialog is named by its title, so a screen reader says what opened.
+  const h = $('.qd-h', d);
+  if (h) { h.id ||= `qd-h-${(dialog.n = (dialog.n || 0) + 1)}`; d.setAttribute('aria-labelledby', h.id); } else { const l = $('label', d); if (l) d.setAttribute('aria-label', l.textContent.trim()); }
   document.body.append(d);
   const back = document.activeElement;
   d.addEventListener('close', () => { d.remove(); back?.focus?.(); });

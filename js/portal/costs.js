@@ -9,6 +9,7 @@ import { esc, fmtMoney, fmtDate, $, $$, toast } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { netOf } from './cost-net.js';
 import { linker, bindLinkers, picked } from './linker.js';
+import { invalid, clearForm, openSheet, closeSheet } from './flows.js';
 
 // What the supplier gave: a discount, a lead time. The team's own entries, kept out of i18n.js (audit.spec keeps those
 // words off client-facing text; quotes.js does the same).
@@ -80,7 +81,7 @@ function row(c, best) {
     </form>` : '';
   // Projects audit 26.11.2026: a quote entered on the wrong project moves to the right one.
   const move = `<details class="cost-move"><summary class="btn btn-sm btn-ghost">${tr('Move')}</summary><form class="task-form" data-cost-move novalidate>${linker({ id: `cm-${c.id}`, label: tr('To project'), kinds: ['project'], name: 'project', exclude: [c.project_id] })}<button class="btn btn-sm" type="submit">${tr('Move here')}</button></form></details>`;
-  return `<li data-cost="${esc(c.id)}" data-supplier="${esc(c.supplier)}" data-company="${esc(c.company_id || '')}" data-category="${esc(c.category)}"${c.status === 'rejected' || c.status === 'superseded' ? ' class="is-out"' : ''}>
+  return `<li data-cost="${esc(c.id)}" data-supplier="${esc(c.supplier)}" data-company="${esc(c.company_id || '')}" data-category="${esc(c.category)}" data-status="${esc(c.status)}"${c.status === 'rejected' || c.status === 'superseded' ? ' class="is-out"' : ''}>
       <div><strong>${c.company_id ? `<a href="#/company/${esc(c.company_id)}">${esc(c.supplier)}</a>` : esc(c.supplier)}</strong>${c.reference ? ` · ${esc(c.reference)}` : ''}${c.variant ? ` · ${esc(c.variant)}` : ''}
         <span class="tag tone-${expired ? 'warn' : COST_TONE[c.status] || 'neutral'}">${esc(tr(STATUS[c.status] || c.status))}</span>
         ${best?.id === c.id ? `<span class="tag tone-ok">↓ ${tr('Lowest')}</span>` : ''}
@@ -128,25 +129,25 @@ export function costsPanel({ costs, margin }) {
       <input type="hidden" name="from" value="">
       ${linker({ id: 'cost-sup', label: tr('Supplier'), kinds: ['company'], textName: 'supplier', name: 'company_id', free: true, create: 'company:supplier', placeholder: tr('Type the supplier…'), hint: tr('Pick the supplier’s company so its quotes show on the company card; a new one is added as a supplier.') })}
       <div class="field-row">
-        <div class="field"><label for="cost-ref">${tr('Their quote no.')}</label><input id="cost-ref" name="reference" maxlength="60"></div>
+        <div class="field"><label for="cost-ref">${tr('Their quote no.')}</label><input id="cost-ref" name="reference" maxlength="60" autocomplete="off" autocapitalize="characters"></div>
         <div class="field"><label for="cost-cat">${tr('Category')}</label>${catSelect('cost-cat')}</div>
       </div>
       <div class="field"><label for="cost-var">${tr('Variant')}</label><input id="cost-var" name="variant" maxlength="120" placeholder="${esc(tr('e.g. Aluprof MB-86, triple glazed'))}"></div>
       <div class="field-row">
-        <div class="field"><label for="cost-amt">${tr('Amount as quoted (£)')}</label><input id="cost-amt" name="amount" type="number" min="0" step="0.01" required></div>
+        <div class="field"><label for="cost-amt">${tr('Amount as quoted (£)')}</label><input id="cost-amt" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required></div>
         <div class="field"><label for="cost-vat">${tr('VAT in this amount')}</label><select id="cost-vat" name="vat_in_pct"><option value="0">${tr('No, net')}</option><option value="20">${tr('Yes, 20%')}</option><option value="23">${tr('Yes, 23%')}</option></select></div>
       </div>
       <div class="field-row">
-        <div class="field"><label for="cost-disc">${t('Discount (%)', 'Rabat (%)')}</label><input id="cost-disc" name="discount_pct" type="number" min="0" max="100" step="0.1"></div>
-        <div class="field"><label for="cost-del">${tr('Delivery on top (net, £)')}</label><input id="cost-del" name="delivery_gbp" type="number" min="0" step="0.01"></div>
+        <div class="field"><label for="cost-disc">${t('Discount (%)', 'Rabat (%)')}</label><input id="cost-disc" name="discount_pct" type="number" inputmode="decimal" min="0" max="100" step="0.1"></div>
+        <div class="field"><label for="cost-del">${tr('Delivery on top (net, £)')}</label><input id="cost-del" name="delivery_gbp" type="number" inputmode="decimal" min="0" step="0.01"></div>
       </div>
       <div class="field-row">
-        <div class="field"><label for="cost-lead">${t('Lead time (days)', 'Czas realizacji (dni)')}</label><input id="cost-lead" name="lead_days" type="number" min="0" max="365" step="1"></div>
+        <div class="field"><label for="cost-lead">${t('Lead time (days)', 'Czas realizacji (dni)')}</label><input id="cost-lead" name="lead_days" type="number" inputmode="numeric" min="0" max="365" step="1"></div>
         <div class="field"><label for="cost-valid">${tr('Valid until')}</label><input id="cost-valid" name="valid_until" type="date"></div>
       </div>
       <p class="hint" data-cost-net></p>
       <div class="field"><label for="cost-pdf">${tr('Quote PDF')}</label><input id="cost-pdf" name="file" type="file" accept="application/pdf"></div>
-      <div class="field"><label for="cost-note">${tr('Note')}</label><input id="cost-note" name="note" maxlength="2000"></div>
+      <div class="field"><label for="cost-note">${tr('Note')}</label><input id="cost-note" name="note" maxlength="2000" enterkeyhint="done"></div>
       <button class="btn btn-sm" type="submit">${tr('Add supplier quote')}</button>
     </form>
   </section>`;
@@ -173,21 +174,22 @@ export function bindCosts(root, pid) {
   ask?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const supplier = ask.supplier.value.trim();
-    if (!supplier) { ask.supplier.focus(); toast(tr('Enter the supplier.')); return; }
+    if (!supplier) return invalid(ask.supplier, tr('Enter the supplier.'));
     const co = picked(ask, 'company_id');
-    try { await store.addCost(pid, { supplier, category: ask.category.value, amount: 0, status: 'requested', requested_on: today(), company_id: co?.id || null }); await linkSupplier(co); ask.reset(); toast(tr('Added. It shows as waiting until the price comes in.')); }
-    catch (err) { toast(tr(err.message)); }
+    try { await store.addCost(pid, { supplier, category: ask.category.value, amount: 0, status: 'requested', requested_on: today(), company_id: co?.id || null }); await linkSupplier(co); ask.reset(); toast(tr('Added. It shows as waiting until the price comes in.'), { tone: 'ok' }); }
+    catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const supplier = form.supplier.value.trim(), amount = form.amount.value;
-    if (!supplier) { form.supplier.focus(); toast(tr('Enter the supplier.')); return; }
-    if (amount === '' || Number(amount) < 0) { form.amount.focus(); toast(tr('Enter the amount.')); return; }
+    clearForm(form);
+    if (!supplier) return invalid(form.supplier, tr('Enter the supplier.'));
+    if (amount === '' || Number(amount) < 0) return invalid(form.amount, tr('Enter the amount.'));
     const f = fields();
-    if (f.discount_pct < 0 || f.discount_pct > 100) { form.discount_pct.focus(); toast(t('The discount is a percentage from 0 to 100.', 'Rabat to procent od 0 do 100.')); return; }
-    if (f.lead_days != null && (f.lead_days < 0 || f.lead_days > 365 || !Number.isInteger(f.lead_days))) { form.lead_days.focus(); toast(t('The lead time is whole days, up to 365.', 'Czas realizacji to pełne dni, najwyżej 365.')); return; }
+    if (f.discount_pct < 0 || f.discount_pct > 100) return invalid(form.discount_pct, t('The discount is a percentage from 0 to 100.', 'Rabat to procent od 0 do 100.'));
+    if (f.lead_days != null && (f.lead_days < 0 || f.lead_days > 365 || !Number.isInteger(f.lead_days))) return invalid(form.lead_days, t('The lead time is whole days, up to 365.', 'Czas realizacji to pełne dni, najwyżej 365.'));
     const file = form.file.files[0] || null;
-    if (file && file.type !== 'application/pdf') { toast(tr('The quote file must be a PDF.')); return; }
+    if (file && file.type !== 'application/pdf') return invalid(form.file, tr('The quote file must be a PDF.'));
     const co = picked(form, 'company_id');
     const data = { supplier, reference: form.reference.value.trim(), category: form.category.value, variant: form.variant.value.trim(), note: form.note.value.trim(), valid_until: form.valid_until.value || null, ...f, file, company_id: co?.id || null };
     try {
@@ -196,14 +198,15 @@ export function bindCosts(root, pid) {
       await linkSupplier(co);
       // Cleared, so the next supplier's quote never inherits this one's VAT, discount or delivery.
       form.reset(); form.from.value = ''; preview();
-      toast(tr('Supplier quote added.'));
-    } catch (err) { toast(tr(err.message)); }
+      closeSheet(); toast(tr('Supplier quote added.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   // A price came in for a supplier we asked: the form takes over that row instead of adding a second one.
   $$('[data-cost-price]', box).forEach((b) => b.addEventListener('click', () => {
     const li = b.closest('[data-cost]');
     form.from.value = li.dataset.cost; form.supplier.value = li.dataset.supplier; form.category.value = li.dataset.category;
     const h = $('[data-linker-value]', form); if (h) h.value = li.dataset.company || '';
+    if (openSheet(form, { title: tr('Price received'), key: 'cost', focus: '#cost-amt' })) return; // a phone: the form comes up as a sheet
     form.scrollIntoView({ block: 'start', behavior: 'smooth' }); form.amount.focus({ preventScroll: true });
   }));
   $$('[data-cost-move]', box).forEach((f) => f.addEventListener('submit', async (e) => {
@@ -212,7 +215,12 @@ export function bindCosts(root, pid) {
     try { await store.moveCost(f.closest('[data-cost]').dataset.cost, to.id); toast(tr('Moved to the other project.')); } catch (err) { toast(tr(err.message)); }
   }));
   $$('[data-cost-set]', box).forEach((b) => b.addEventListener('click', async () => {
-    try { await store.setCostStatus(b.closest('[data-cost]').dataset.cost, b.dataset.costSet); toast(tr('Saved.')); } catch (err) { toast(tr(err.message)); }
+    // Accepted or rejected by a slip of the finger: the toast puts it back.
+    const li = b.closest('[data-cost]'), cid = li.dataset.cost, was = li.dataset.status, to = b.dataset.costSet;
+    try {
+      await store.setCostStatus(cid, to);
+      toast(tr(to === 'accepted' ? 'Supplier quote accepted.' : 'Supplier quote rejected.'), { undo: was && was !== to ? () => store.setCostStatus(cid, was).catch((err) => toast(tr(err.message), { tone: 'error' })) : null });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-cost-order]', box).forEach((b) => b.addEventListener('click', async () => {
     try { const po = await store.placeOrder(b.closest('[data-cost]').dataset.cost); toast(tr('Order {po} placed. Send it to the supplier from your email.', { po }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }

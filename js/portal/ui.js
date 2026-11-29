@@ -7,6 +7,7 @@ import {
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
 import { ICON } from './icons.js';
+import { invalid, clearForm } from './flows.js';
 
 const ADMIN = 'admin.html';
 
@@ -154,7 +155,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
         ${payments.length ? `
           <h3 class="panel-h">${tr('Payments')}</h3>
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
-            ${payments.map((x) => `<tr><th scope="row">${esc(tr(x.label))}</th><td>${fmtGBP(x.amount)}</td><td>${x.due_date ? fmtDay(x.due_date) : '—'}</td><td>${x.paid_at ? `<span class="badge badge-ok">${tr('Paid {date}', { date: fmtDate(x.paid_at) })}</span>` : x.due_date && x.due_date < new Date().toISOString().slice(0, 10) ? `<span class="badge tone-${viewer === 'staff' ? 'danger' : 'warn'}">${tr('Overdue')}</span>` : `<span class="badge">${tr('Not yet due')}</span>`}${viewer === 'staff' ? ` <button type="button" class="linkish" data-paid="${esc(x.id)}">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button>` : ''}</td></tr>`).join('')}
+            ${payments.map((x) => `<tr><th scope="row">${esc(tr(x.label))}</th><td>${fmtGBP(x.amount)}</td><td>${x.due_date ? fmtDay(x.due_date) : '—'}</td><td>${x.paid_at ? `<span class="badge badge-ok">${tr('Paid {date}', { date: fmtDate(x.paid_at) })}</span>` : x.due_date && x.due_date < new Date().toISOString().slice(0, 10) ? `<span class="badge tone-${viewer === 'staff' ? 'danger' : 'warn'}">${tr('Overdue')}</span>` : `<span class="badge">${tr('Not yet due')}</span>`}${viewer === 'staff' ? ` <button type="button" class="btn btn-sm btn-ghost pay-act" data-paid="${esc(x.id)}" aria-label="${esc(`${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}: ${tr(x.label)}`)}">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button>` : ''}</td></tr>`).join('')}
           </tbody></table>
           <p class="note" style="margin-top:.6rem">${tr('Paid {paid} of {total}', { paid: fmtGBP(paid), total: fmtGBP(total) })}${audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''}.</p>` : ''}
       </div>
@@ -256,7 +257,7 @@ export function changesPanel(d, viewer, user) {
           </form>` : ''}
         ${c.status === 'proposed' && c.raised_by === user.id ? `<div><button type="button" class="linkish" data-withdraw="${esc(c.id)}">${tr('Withdraw')}</button></div>` : ''}
       </li>`).join('')}</ul>` : `<p class="note">${tr('No changes so far. The specification is exactly as quoted.')}</p>`}
-    <form class="ctl" data-raise style="margin-top:var(--s-l)">
+    <form class="ctl" data-raise style="margin-top:var(--s-l)" novalidate>
       <h3 class="panel-h">${tr(viewer === 'staff' ? 'Propose a change to the client' : 'Request a change')}</h3>
       <div class="field"><label for="ch-title">${tr('What should change?')}</label><input id="ch-title" name="title" required placeholder="${viewer === 'staff' ? tr('e.g. Handle finish satin → black') : tr('e.g. Add a third panel')}"></div>
       <div class="field"><label for="ch-desc">${tr('Details')}</label><textarea id="ch-desc" name="description" rows="2"></textarea></div>
@@ -280,7 +281,7 @@ export function messagesPanel(d, user) {
         <label><input type="radio" name="mode" value="client"> <span>${tr('Message to client')}</span></label>
       </div>` : ''}
       <label for="msg-body" class="visually-hidden">${tr('Message')}</label>
-      <textarea id="msg-body" name="body" rows="3" required placeholder="${tr(staff ? 'Write to the client…' : 'Write a message…')}"></textarea>
+      <textarea id="msg-body" name="body" rows="3" required enterkeyhint="send" placeholder="${tr(staff ? 'Write to the client…' : 'Write a message…')}"></textarea>
       <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : 'Brick & Pane gets an email.')}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
     </form>`;
 }
@@ -306,20 +307,23 @@ export function bindDetail(root, d, refresh) {
   $$('[data-approve]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const decision = e.submitter?.value; const comment = f.comment.value.trim();
-    if (decision === 'changes_requested' && !comment) { f.comment.focus(); toast(tr('Please add your comments.')); return; }
-    if (decision === 'approved' && f.confirm && !f.confirm.checked) { f.confirm.focus(); toast(tr('Please tick the confirmation first.')); return; }
+    clearForm(f);
+    if (decision === 'changes_requested' && !comment) return invalid(f.comment, tr('Please add your comments.'));
+    if (decision === 'approved' && f.confirm && !f.confirm.checked) return invalid(f.confirm, tr('Please tick the confirmation first.'));
     try { await store.decide(f.dataset.approve, decision, comment, { onBehalf: !!f.confirm?.checked }); toast(tr(decision === 'approved' ? 'Done. We’ve been notified.' : 'Comments sent.')); } catch (err) { toast(tr(err.message)); }
   }));
   $$('[data-change]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const decision = e.submitter?.value; const comment = f.comment.value.trim();
-    if (decision === 'rejected' && !comment) { f.comment.focus(); toast(tr('Please say why.')); return; }
+    if (decision === 'rejected' && !comment) return invalid(f.comment, tr('Please say why.'));
     try { await store.decideChange(f.dataset.change, decision, comment); toast(tr(decision === 'approved' ? 'Change approved.' : 'Change rejected.')); } catch (err) { toast(tr(err.message)); }
   }));
   $$('[data-withdraw]', root).forEach((b) => b.addEventListener('click', async () => { try { await store.decideChange(b.dataset.withdraw, 'withdrawn'); } catch (err) { toast(tr(err.message)); } }));
   $('[data-raise]', root)?.addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
-    try { await store.raiseChange(d.project.id, { title: f.title.value.trim(), description: f.description.value.trim(), impact: f.impact?.value.trim() || '' }); f.reset(); toast(tr('Sent.')); } catch (err) { toast(tr(err.message)); }
+    e.preventDefault(); const f = e.currentTarget; clearForm(f);
+    if (!f.title.value.trim()) return invalid(f.title, tr('Say what should change.'));
+    if (f.impact && !f.impact.value.trim()) return invalid(f.impact, tr('Say what it does to U-value, security, weather, cost and programme.'));
+    try { await store.raiseChange(d.project.id, { title: f.title.value.trim(), description: f.description.value.trim(), impact: f.impact?.value.trim() || '' }); f.reset(); toast(tr('Sent.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-invite]', root)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
@@ -332,18 +336,22 @@ export function bindDetail(root, d, refresh) {
     const today = new Date().toISOString().slice(0, 10);
     const dlg = dialog('qd-pay', `${head(tr(x.paid_at ? 'Undo payment' : 'Mark paid'))}<form class="qd-body" novalidate>
       <p class="hint">${esc(tr(x.label))} · ${fmtGBP(x.amount)}</p>
-      ${x.paid_at ? `<div class="field"><label for="pay-why">${tr('Why is the payment undone?')}</label><input id="pay-why" name="why" required minlength="3" maxlength="200" placeholder="${esc(tr('e.g. Marked by mistake; the bank returned it'))}"></div>`
+      ${x.paid_at ? `<div class="field"><label for="pay-why">${tr('Why is the payment undone?')}</label><input id="pay-why" name="why" required minlength="3" maxlength="200" enterkeyhint="done" placeholder="${esc(tr('e.g. Marked by mistake; the bank returned it'))}"></div>`
         : `<div class="field"><label for="pay-on">${tr('Date the money arrived')}</label><input id="pay-on" name="on" type="date" required max="${today}"></div>
-      <div class="field"><label for="pay-note">${tr('Note (optional)')}</label><input id="pay-note" name="note" maxlength="200" placeholder="${esc(tr('e.g. BACS, ref BP-2026-0012'))}"></div>`}
+      <div class="field"><label for="pay-note">${tr('Note (optional)')}</label><input id="pay-note" name="note" maxlength="200" enterkeyhint="done" autocomplete="off" placeholder="${esc(tr('e.g. BACS, ref BP-2026-0012'))}"></div>`}
       <p class="hint">${tr('Recorded in the project history with your name.')}</p>
       <div class="qd-acts"><button class="btn" type="submit">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div></form>`);
     bindClose(dlg);
     $('form', dlg).addEventListener('submit', async (e) => {
-      e.preventDefault(); const f = e.currentTarget;
+      e.preventDefault(); const f = e.currentTarget; clearForm(f);
+      if (x.paid_at && f.why.value.trim().length < 3) return invalid(f.why, tr('Write why the payment is undone.'));
+      if (!x.paid_at && !f.on.value) return invalid(f.on, tr('Enter the date the money arrived.'));
+      if (!x.paid_at && f.on.value > today) return invalid(f.on, tr('The date cannot be in the future.'));
+      const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
       try {
         if (x.paid_at) await store.voidPayment(x.id, f.why.value.trim()); else await store.markPaid(x.id, { paid_on: f.on.value, note: f.note.value.trim() });
         dlg.close(); toast(tr(x.paid_at ? 'Payment undone.' : 'Payment recorded.'), { tone: 'ok' });
-      } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
     });
   }));
   const composer = $('[data-message]', root);
@@ -371,11 +379,15 @@ export function bindDetail(root, d, refresh) {
   });
   composer?.addEventListener('input', (e) => { if (e.target.name === 'body') { draft.body = e.target.value; composerDrafts.set(d.project.id, draft); } });
   composer?.addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget; const body = f.body.value.trim(); if (!body) return;
+    e.preventDefault(); const f = e.currentTarget; const body = f.body.value.trim();
     const internal = f.dataset.mode === 'internal';
+    if (!body) return invalid(f.body, tr(internal ? 'Write the note first.' : 'Write the message first.'));
     // One click, one message: the button stays off until the first send finishes.
     const btn = $('button[type=submit]', f); if (btn?.disabled) return; if (btn) btn.disabled = true;
-    try { await store.addMessage(d.project.id, body, internal); f.body.value = ''; draft.body = ''; composerDrafts.set(d.project.id, draft); } catch (err) { toast(tr(err.message)); }
+    try {
+      await store.addMessage(d.project.id, body, internal); f.body.value = ''; draft.body = ''; composerDrafts.set(d.project.id, draft);
+      if ($('input[name="mode"]', f)) toast(tr(internal ? 'Internal note saved. Only the team sees it.' : 'Sent to the client.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { if (btn) btn.disabled = false; }
   });
   $('[data-client-upload]', root)?.addEventListener('submit', async (e) => {

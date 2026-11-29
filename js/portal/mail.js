@@ -34,7 +34,8 @@ function item(m, { projects = null } = {}) {
   const out = m.direction === 'out', waiting = !out && !m.handled_at;
   const party = out ? (m.to_addrs || [])[0] || '' : m.from_name || m.from_addr || '';
   const snip = String(m.body_text || '').replace(/^>.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 140);
-  return `<details class="mail${out ? ' is-out' : ''}${waiting ? ' is-waiting' : ''}" data-mail="${esc(m.id)}">
+  // CRM UI 3 (F): in the Mail view one email is open at a time and, on a computer, reads in the pane beside the list.
+  return `<details class="mail${out ? ' is-out' : ''}${waiting ? ' is-waiting' : ''}" data-mail="${esc(m.id)}"${projects ? ' name="mail-open"' : ''}>
     <summary>
       <span class="avatar mail-av av-${[...party].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0)}" aria-hidden="true">${esc(party.replace(/[<@].*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?')}</span>
       <span class="mail-dir" aria-label="${tr(out ? 'Sent' : 'Received')}">${out ? '↗' : '↙'}</span>
@@ -44,6 +45,7 @@ function item(m, { projects = null } = {}) {
       ${snip ? `<span class="mail-snip">${esc(snip)}</span>` : ''}
     </summary>
     <div class="mail-body">
+      ${projects ? `<div class="mail-read-h"><h2>${esc(m.subject || tr('(no subject)'))}</h2><p class="note">${out ? `${tr('To')} ${esc((m.to_addrs || []).join(', '))}` : `<strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` &lt;${esc(m.from_addr)}&gt;` : ''}`}</p></div>` : ''}
       <p class="note">${esc(fmtDate(m.sent_at, true))} · ${esc(m.account)}${m.folder !== 'INBOX' ? ` / ${esc(m.folder)}` : ''}${(m.cc_addrs || []).length ? ` · ${tr('Cc')} ${esc(m.cc_addrs.join(', '))}` : ''}</p>
       <div class="mail-text">${esc(m.body_text || '')}</div>
       ${files ? `<p class="mail-files">${files}</p>` : ''}
@@ -189,7 +191,7 @@ export async function mailView(app, switcher) {
   // …and what is being typed into the contact form is kept (read right before the redraw, after the data loads).
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
   app.innerHTML = `
-    <div class="container section-tight mail-view">
+    <div class="container-wide section-tight mail-view">
       <div class="dash-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div></div>
       <p class="note mb-m">${tr('A copy of the Zimbra mailboxes, read only: nothing is deleted, moved or marked read there. To reply from the CRM, put the email on its project and answer it there.')}</p>
       <div class="board-tools">
@@ -199,7 +201,7 @@ export async function mailView(app, switcher) {
           <button type="button" class="${filter === 'all' ? 'is-on' : ''}" data-mail-filter="all">${tr('All')}</button>
         </div>
       </div>
-      ${list.length ? `<div class="mail-list">${threads(list).map((ms) => threadBox(ms, { projects: open })).join('')}</div>` : `<p class="callout">${tr(filter === 'unassigned' ? 'Every email is on a project.' : 'No email yet.')}</p>`}
+      ${list.length ? `<div class="mail-list md-list" style="--md-n:${threads(list).reduce((n, ms) => n + ms.length + (ms.length > 1 ? 1 : 0), 0)}">${threads(list).map((ms) => threadBox(ms, { projects: open })).join('')}<p class="md-pick" aria-hidden="true">${tr('Choose an email on the left to read it here.')}</p></div>` : `<p class="callout md-empty">${tr(filter === 'unassigned' ? 'Every email is on a project.' : 'No email yet.')}</p>`}
       <div class="mail-side">
         <section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2><ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
         <form class="ctl" data-mail-contact>
@@ -217,6 +219,11 @@ export async function mailView(app, switcher) {
       </div>
     </div>`;
   openIds.forEach((id) => { const d = $$('details.mail', app).find((x) => x.dataset.mail === id); if (d) d.open = true; });
+  // Up and down arrows walk the list, as in a mail client.
+  $$('.mail-list > details.mail > summary, .mail-list > .mail-thread > details.mail > summary', app).forEach((s, i, all) => s.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const next = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); }
+  }));
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
   bindMail(app);

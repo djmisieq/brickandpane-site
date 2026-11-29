@@ -1141,6 +1141,7 @@ test('project card: the facts on top, the next stage one tap away, and one activ
   // Quick actions open the place where the thing is done.
   await page.locator('[data-quick="booking"]').click();
   await expect(page.locator('#bk-start')).toBeFocused();
+  await page.keyboard.press('Escape'); // on a phone the booking form is a sheet over the card
   await page.locator('[data-quick="note"]').click();
   await expect(page.locator('#msg-body')).toBeFocused();
   await expect(page.locator('.composer-mode input[value="internal"]')).toBeChecked();
@@ -1956,3 +1957,225 @@ test('mail reads like a mail client: the sender’s initials, the subject and a 
   await expect(m.locator('.mail-text')).toBeVisible();
 });
 // ==================== END tests C
+// ==================== CRM UI 3 — tests E ====================
+test('UI3 E: the next stage on a phone comes up as a sheet with the decision to tell the client; on a computer the form is on the side', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-next-stage]').click();
+  const sf = page.locator('[data-stage]');
+  await expect(page.locator('#ctl-stage')).toHaveValue('accepted');
+  await expect(sf.locator('input[name="visible"]')).not.toBeChecked();
+  if ((page.viewportSize()?.width || 0) < 768) {
+    await expect(sf).toHaveAttribute('role', 'dialog');
+    await expect(sf).toHaveAttribute('aria-modal', 'true');
+    await expect(sf.locator('button[type="submit"]')).toBeInViewport();
+    await expect(page.locator('.quick-bar')).toHaveJSProperty('inert', true);
+    await page.keyboard.press('Escape');
+    await expect(sf).not.toHaveAttribute('role', 'dialog');
+    await expect(page.locator('.e-sheet-bg')).toHaveCount(0);
+  } else {
+    await expect(sf).not.toHaveAttribute('role', 'dialog');
+    await expect(page.locator('#ctl-stage')).toBeFocused();
+  }
+});
+
+test('UI3 E: an empty form says what is missing under the field, and typing clears it', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  const title = page.locator('#tk-p-title');
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#tk-p-title-err')).toHaveText('Write what needs doing.');
+  await expect(title).toHaveAttribute('aria-describedby', /tk-p-title-err/);
+  await expect(title).toBeFocused();
+  await title.fill('Measure the opening (TEST)');
+  await expect(title).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#tk-p-title-err')).toHaveCount(0);
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  await expect(page.locator('.toast').last()).toContainText('Task added.');
+  await expect(page.locator('.e-sheet')).toHaveCount(0); // a saved form closes its sheet
+  await expect(page.locator('[data-fold="tasks"] .task', { hasText: 'Measure the opening (TEST)' })).toBeVisible();
+  // The payment schedule: the amount is asked for at the field, on a number keypad.
+  await page.locator('[data-ph-more] summary').click();
+  await page.locator('[data-more-act="payment"]').click();
+  await expect(page.locator('#pay-amt')).toHaveAttribute('inputmode', 'decimal');
+  await page.locator('#pay-label').fill('Deposit (TEST)');
+  await page.locator('[data-payment] button[type="submit"]').click();
+  await expect(page.locator('#pay-amt-err')).toHaveText('Enter the amount.');
+});
+
+test('UI3 E: a task ticked off by mistake comes back with Undo; the log of a call plans the next contact only when ticked', async ({ page }) => {
+  await staffOn(page);
+  await card(page, 'Hartley Road');
+  await page.locator('[data-quick="task"]').click();
+  await page.locator('#tk-p-title').fill('Order the threshold (TEST)');
+  await page.locator('[data-task-add] button[type="submit"]').click();
+  const row = () => page.locator('[data-fold="tasks"] .task-list > .task', { hasText: 'Order the threshold (TEST)' });
+  await row().locator('[data-task-done]').check();
+  const t = page.locator('.toast');
+  await expect(t).toContainText('Task done.');
+  await t.getByRole('button', { name: 'Undo' }).click();
+  await expect(row().locator('[data-task-done]')).not.toBeChecked();
+  await expect(row()).not.toHaveClass(/is-done/);
+  // Unticking "plan the next contact" switches its fields off.
+  const log = page.locator('[data-fold="tasks"] [data-task-log]');
+  await log.locator('input[name="plan"]').uncheck();
+  await expect(log.locator('input[name="next_due"]')).toBeDisabled();
+  await log.locator('input[name="plan"]').check();
+  await expect(log.locator('input[name="next_due"]')).toBeEnabled();
+});
+
+test('UI3 E: on a phone the tasks come before the feed, and the payment action is a button big enough to tap', async ({ page }, info) => {
+  await staffOn(page);
+  await card(page, 'Kitchen extension doors');
+  if (info.project.name === 'mobile') {
+    const tasksY = await page.locator('[data-fold="tasks"]').evaluate((e) => e.getBoundingClientRect().top);
+    const tabsY = await page.locator('.tabs').evaluate((e) => e.getBoundingClientRect().top);
+    expect(tasksY).toBeLessThan(tabsY);
+  }
+  await page.locator('[data-tab="overview"]').click();
+  const b = page.locator('[data-paid]').first();
+  await expect(b).toHaveAttribute('aria-label', /Mark paid|Undo payment/);
+  if (info.project.name === 'mobile') expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(40);
+});
+// ==================== END tests E
+
+// ==================== CRM UI 3 — tests F ====================
+const wide = (page) => (page.viewportSize()?.width || 0) >= 1100;
+test('enquiries on a computer: the list on the left, the open enquiry in the pane beside it, one at a time', async ({ page }) => {
+  test.skip(!wide(page), 'two panes on a computer');
+  await staffOn(page, '#/enquiries');
+  await expect(page.locator('.enq-list .md-pick')).toBeVisible();
+  const enq = page.locator('details.enq').first();
+  await enq.locator('summary').click();
+  await expect(page.locator('.enq-list .md-pick')).toBeHidden();
+  const s = await enq.locator('summary').boundingBox(), body = await enq.locator('.enq-body').boundingBox();
+  expect(body.x).toBeGreaterThan(s.x + s.width - 1); // beside, not under
+  await expect(enq.locator('.enq-read-h h2')).toContainText('Jo Bennett');
+  await expect(enq.locator('[data-req-invite]')).toHaveCSS('width', '20px');
+});
+
+test('mail on a computer reads in a pane beside the list', async ({ page }) => {
+  test.skip(!wide(page), 'two panes on a computer');
+  await staffOn(page, '#/mail');
+  const m = page.locator('details.mail', { hasText: 'Offer for frames' });
+  await m.locator('summary').click();
+  const s = await m.locator('summary').boundingBox(), t = await m.locator('.mail-text').boundingBox();
+  expect(t.x).toBeGreaterThan(s.x + s.width - 1);
+  await expect(m.locator('.mail-read-h h2')).toHaveText('Offer for frames');
+});
+
+test('board: a lane shows its value and what is late; an empty lane folds on a computer', async ({ page }) => {
+  await staffOn(page, '#/board');
+  const lane = page.locator('.col[data-stage="in_review"]');
+  await expect(lane.locator('.col-val')).toContainText('£');
+  await expect(lane.locator('.col-late')).toContainText('1 overdue');
+  if (wide(page) && !(await page.evaluate(() => matchMedia('(pointer:coarse)').matches))) {
+    const empty = page.locator('.col.col-empty').first();
+    expect((await empty.boundingBox()).width).toBeLessThan(60);
+  }
+});
+
+test('sheet: compact rows on a switch, kept in this browser; the keys are told under the sheet', async ({ page }) => {
+  test.skip((page.viewportSize()?.width || 0) < 768, 'table layout');
+  await staffOn(page, '#/list');
+  const b = page.locator('[data-g-density]');
+  await expect(b).toHaveAttribute('aria-pressed', 'false');
+  await b.click();
+  await expect(page.locator('.grid')).toHaveClass(/is-compact/);
+  await expect(page.locator('.g-table tbody td').first()).toHaveCSS('height', '30px');
+  await page.reload();
+  await expect(page.locator('.grid')).toHaveClass(/is-compact/);
+  await expect(page.locator('[data-g-density]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.g-table td.num').first()).not.toHaveCSS('font-family', /Plex Mono/);
+});
+
+test('dashboard: paid in shows six months on a scale; the money charts sit side by side on a computer', async ({ page }) => {
+  await staffOn(page, '#/owner');
+  const paid = page.locator('.dash-money section', { hasText: 'Paid in by month' });
+  await expect(paid.locator('.dash-cols li')).toHaveCount(6);
+  await expect(paid.locator('.dash-axis span').first()).toContainText('£');
+  if (wide(page)) {
+    const a = await paid.boundingBox(), b = await page.locator('.dash-money section', { hasText: 'Money expected from instalments' }).boundingBox();
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+  }
+});
+// ==================== END tests F
+// ==================== CRM UI 3 — tests D ====================
+// Consistency audit 28.11.2026: skeletons while loading, named dialogs, one control height per toolbar, labels in
+// sentence case, references in the text font, readable counters in dark mode, 44 px targets on a phone.
+const ratioD = (fg, bg) => { const L = (c) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [a, b] = [L(fg), L(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); };
+
+test('UI3 D: the CRM page shows a skeleton of the view until the app has drawn it', async ({ page }) => {
+  // The page as served (the offline worker may answer the browser itself, so read it from the server).
+  for (const [path, word] of [['/admin.html', 'Loading pipeline…'], ['/pl/admin.html', 'Wczytuję projekty…']]) {
+    const html = await (await page.request.get(path)).text();
+    expect(html).toMatch(/<body class="[^"]*\bcrm\b/); // CRM styles from the first paint: no website header flash
+    expect(html).toMatch(/<div id="app"><div class="[^"]*\bskel\b[^"]*" aria-hidden="true">/);
+    expect(html).toContain(`<p class="visually-hidden" role="status">${word}</p>`);
+  }
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  await expect(page.locator('#app .skel')).toHaveCount(0);
+});
+
+test('UI3 D: dialogs are named by their title; the palette by its field', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await page.locator('[data-crm-new]').click();
+  const d = page.locator('dialog.qd-new');
+  await expect(d).toBeVisible();
+  const id = await d.getAttribute('aria-labelledby');
+  expect(id).toBeTruthy();
+  await expect(page.locator(`#${id}`)).toHaveText('New');
+  await page.keyboard.press('Escape');
+  await expect(d).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('dialog.qd-pal')).toHaveAttribute('aria-label', 'Find or go to');
+});
+
+test('UI3 D: controls in one toolbar share one height; labels are not uppercase; references use the text font', async ({ page }) => {
+  await staffOn(page, '#/list');
+  await expect(page.locator('.board-tools')).toBeVisible();
+  const heights = async (sel) => page.locator(sel).evaluateAll((els) => [...new Set(els.filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().height)))]);
+  expect(await heights('.board-tools > .seg, .board-tools > input, .board-tools > select, .board-tools > .btn')).toHaveLength(1);
+  await page.goto('/admin.html#/calendar');
+  await expect(page.locator('.cal-tools')).toBeVisible();
+  expect(await heights('.cal-tools > .seg, .cal-tools > select, .cal-tools > .btn')).toHaveLength(1);
+  await page.goto('/admin.html#/board');
+  await expect(page.locator('.kcard-ref').first()).toBeVisible();
+  expect(await page.locator('.kcard-ref').first().evaluate((e) => getComputedStyle(e).fontFamily)).not.toMatch(/Mono|monospace/);
+  await page.goto('/admin.html#/today');
+  await expect(page.locator('.eyebrow').first()).toHaveCSS('text-transform', 'none');
+  // nothing in the CRM's views and menu is set below 12 px, except initials and counts
+  const tiny = await page.evaluate(() => [...document.querySelectorAll('#app *, .side-nav *')].filter((e) => e.offsetParent && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12 && !e.matches('.avatar,.seg-count,.notif-count,.um-av')).map((e) => e.className));
+  expect(tiny).toEqual([]);
+});
+
+test('UI3 D: dark mode keeps counters on brick readable (AA) and the skip link readable', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bp-crm-theme', 'dark'));
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const c = page.locator('.notif-count');
+  await expect(c).toBeVisible();
+  const [fg, bg] = await c.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+  expect(ratioD(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  const [sf, sb] = await page.locator('.skip').evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+  expect(ratioD(sf, sb)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('UI3 D: on a phone the Today counters run edge to edge and the app bar buttons are 44 px', async ({ page }) => {
+  await staffOn(page, '#/today');
+  await expect(page.locator('h1')).toHaveText('Today');
+  const vp = page.viewportSize();
+  test.skip(vp.width >= 768, 'phone layout only');
+  const box = await page.locator('.today-stats').boundingBox();
+  expect(Math.round(box.x)).toBe(0);
+  expect(Math.round(box.width)).toBe(vp.width);
+  for (const sel of ['.notif-btn', '.usermenu summary']) {
+    const b = await page.locator(sel).boundingBox();
+    expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
+});
+// ==================== END tests D ====================

@@ -15,7 +15,13 @@ export const GICON = {
   save: ico('<path d="M6 4h9l3 3v13H6z"/><path d="M9 4v5h6M9 20v-6h6v6"/>'),
   trash: ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   edit: ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>'),
+  dense: ico('<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>'),
+  roomy: ico('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  filter: '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7z"/></svg>',
+  caret: '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>',
 };
+// CRM UI 3 (F): what the keyboard does, said once under the sheet on a computer (hidden on touch screens).
+const KEYS_HINT = 'Enter edits · Tab and arrows move · Shift+arrows select · Ctrl+C / Ctrl+V with Excel · Ctrl+Z undoes · Shift+click a header sorts by more';
 const STATES = new Map(); // grid id → selection, scroll, pending values, undo; survives a live redraw
 let busy = false;
 export const gridBusy = () => busy;
@@ -148,25 +154,30 @@ export function grid(host, opt) {
     const filtered = Object.keys(st.filters).length;
     // On a phone the rows read as cards (CRM UI 2), unless the person switches back to the table; kept per sheet.
     const cards = p.mode !== 'table';
-    host.innerHTML = `<div class="grid${cards ? ' is-cards' : ''}" data-grid="${esc(opt.id)}">
+    // Comfortable or compact rows (CRM UI 3), kept per sheet in this browser; compact fits twice the rows on a laptop.
+    const dense = p.density === 'compact';
+    host.innerHTML = `<div class="grid${cards ? ' is-cards' : ''}${dense ? ' is-compact' : ''}" data-grid="${esc(opt.id)}">
       <div class="grid-tools">
         <span class="grid-count">${esc(tr('{n} of {all} rows', { n: rows.length, all: all.length }))}</span>
         ${filtered ? `<span class="grid-chips">${Object.keys(st.filters).map((f) => `<button type="button" class="tag g-chip" data-g-unfilter="${esc(f)}" aria-label="${esc(tr('Remove the filter on {col}', { col: opt.columns.find((c) => c.field === f)?.label || f }))}">${esc(opt.columns.find((c) => c.field === f)?.label || f)} ×</button>`).join('')}<button type="button" class="linkish" data-g-unfilter="*">${tr('Clear all filters')}</button></span>` : ''}
-        <span class="grid-tools-r">${opt.tools || ''}<button type="button" class="btn btn-sm btn-ghost g-tool" data-g-cols aria-haspopup="dialog" title="${esc(tr('Columns'))}">${GICON.cols}<span class="g-bt">${tr('Columns')}</span></button><button type="button" class="btn btn-sm btn-ghost g-tool g-mode" data-g-mode aria-pressed="${cards}" title="${esc(tr('Rows as cards'))}">${GICON.cards}<span class="g-bt">${tr('Rows as cards')}</span></button></span>
+        <span class="grid-tools-r">${opt.tools || ''}<button type="button" class="btn btn-sm btn-ghost g-tool g-density" data-g-density aria-pressed="${dense}" title="${esc(tr(dense ? 'Comfortable rows' : 'Compact rows'))}">${dense ? GICON.roomy : GICON.dense}<span class="g-bt">${tr(dense ? 'Comfortable' : 'Compact')}</span></button><button type="button" class="btn btn-sm btn-ghost g-tool" data-g-cols aria-haspopup="dialog" title="${esc(tr('Columns'))}">${GICON.cols}<span class="g-bt">${tr('Columns')}</span></button><button type="button" class="btn btn-sm btn-ghost g-tool g-mode" data-g-mode aria-pressed="${cards}" title="${esc(tr('Rows as cards'))}">${GICON.cards}<span class="g-bt">${tr('Rows as cards')}</span></button></span>
       </div>
       <div class="grid-scroll"><table class="g-table" role="grid" aria-label="${esc(opt.label || '')}" aria-rowcount="${rows.length + 1}" aria-colcount="${cols.length}" aria-multiselectable="true">
         <colgroup>${cols.map((c) => `<col style="width:${p.w?.[c.field] || c.width || 140}px">`).join('')}</colgroup>
         <thead role="rowgroup"><tr role="row" aria-rowindex="1">${cols.map((c, i) => `<th role="columnheader" scope="col" aria-colindex="${i + 1}" data-f="${esc(c.field)}" aria-sort="${st.sort[0]?.f === c.field ? (st.sort[0].dir > 0 ? 'ascending' : 'descending') : 'none'}" class="${isNum(c) ? 'num' : ''}">
-          <button type="button" class="g-th" data-g-sort="${esc(c.field)}" title="${esc(tr('Sort. Shift+click adds a level.'))}">${esc(c.label)}${sortMark(c)}</button><button type="button" class="g-filter${st.filters[c.field] ? ' is-on' : ''}" data-g-filter="${esc(c.field)}" aria-label="${esc(tr('Filter {col}', { col: c.label }))}">▾</button><span class="g-resize" data-g-resize="${esc(c.field)}" aria-hidden="true"></span></th>`).join('')}</tr></thead>
+          <button type="button" class="g-th" data-g-sort="${esc(c.field)}" title="${esc(tr('Sort. Shift+click adds a level.'))}">${esc(c.label)}${sortMark(c)}</button><button type="button" class="g-filter${st.filters[c.field] ? ' is-on' : ''}" data-g-filter="${esc(c.field)}" aria-label="${esc(tr('Filter {col}', { col: c.label }))}"${st.filters[c.field] ? ` title="${esc(tr('Filtered'))}"` : ''}>${st.filters[c.field] ? GICON.filter : GICON.caret}</button><span class="g-resize" data-g-resize="${esc(c.field)}" aria-hidden="true"></span></th>`).join('')}</tr></thead>
         <tbody role="rowgroup">${rows.map((row, r) => `<tr role="row" aria-rowindex="${r + 2}" data-r="${r}" class="${opt.rowClass?.(row) || ''}">${cols.map((c, i) => {
           const tag = i === 0 ? 'th' : 'td';
           return `<${tag} role="${i === 0 ? 'rowheader' : 'gridcell'}" id="g-${esc(opt.id)}-${esc(opt.rowId(row))}-${esc(c.field)}" aria-colindex="${i + 1}" data-label="${esc(c.label)}" tabindex="-1" aria-selected="false"${c.editable === false || c.type === 'action' ? ' aria-readonly="true"' : ''} class="${isNum(c) ? 'num' : ''}${c.field === opt.titleField ? ' g-title' : ''}${c.editable === false ? ' is-ro' : ''}${opt.cellClass ? ` ${opt.cellClass(row, c, raw(row, c)) || ''}` : ''}">${c.href ? `<a href="${esc(c.href(row))}" tabindex="-1">${show(row, c)}</a>` : show(row, c)}</${tag}>`;
         }).join('')}</tr>`).join('')}</tbody>
         <tfoot role="rowgroup"><tr role="row" class="g-total">${cols.map((c, i) => `<td role="gridcell" data-label="${esc(c.label)}" class="${isNum(c) ? 'num' : ''}">${i === 0 ? esc(tr('Total')) : esc(fmtTotal(c, total(c)))}</td>`).join('')}</tr></tfoot>
       </table>${rows.length ? '' : `<p class="note g-none">${tr(all.length ? 'No row matches the filters.' : 'Nothing here yet.')}</p>`}</div>
-      <div class="grid-status" aria-live="polite"></div></div>`;
+      <div class="grid-foot"><p class="grid-keys">${esc(tr(KEYS_HINT))}</p><div class="grid-status" aria-live="polite"></div></div></div>`;
     const sc = $('.grid-scroll', host); [sc.scrollTop, sc.scrollLeft] = st.scroll;
-    sc.addEventListener('scroll', () => { st.scroll = [sc.scrollTop, sc.scrollLeft]; }, { passive: true });
+    // A shadow beside the pinned first column once the sheet scrolls sideways, so it reads as fixed.
+    const edge = () => sc.classList.toggle('is-scrolled-x', sc.scrollLeft > 2);
+    edge();
+    sc.addEventListener('scroll', () => { st.scroll = [sc.scrollTop, sc.scrollLeft]; edge(); }, { passive: true });
     // The cursor follows its row and column, not their position: a live redraw or a re-sort moves rows under it
     // (audit 28.11.2026: the next Enter edited a different project).
     if (st.at) {
@@ -445,6 +456,7 @@ export function grid(host, opt) {
     $$('[data-g-filter]', host).forEach((b) => b.addEventListener('click', () => filterPop(b.dataset.gFilter, b)));
     $$('[data-g-unfilter]', host).forEach((b) => b.addEventListener('click', () => { if (b.dataset.gUnfilter === '*') st.filters = {}; else delete st.filters[b.dataset.gUnfilter]; changed(); }));
     $('[data-g-cols]', host)?.addEventListener('click', (e) => colsPop(e.currentTarget));
+    $('[data-g-density]', host)?.addEventListener('click', () => { p.density = p.density === 'compact' ? 'comfortable' : 'compact'; keep(opt.id, p); draw(); $('[data-g-density]', host)?.focus(); });
     $('[data-g-mode]', host)?.addEventListener('click', () => { p.mode = p.mode === 'table' ? 'cards' : 'table'; keep(opt.id, p); draw(); $('[data-g-mode]', host)?.focus(); });
     $$('[data-g-resize]', host).forEach((h) => h.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation(); busy = true;

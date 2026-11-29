@@ -56,10 +56,28 @@ document.body.classList.add('crm');
 const setTheme = (t) => { if (t === 'dark') document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; try { localStorage.setItem('bp-crm-theme', t); } catch { /* private mode */ } };
 try { if (localStorage.getItem('bp-crm-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch { /* private mode */ }
 
+// CRM UI 3 (D): while a view takes longer than a blink, its skeleton stands in for it (the old page used to dim and
+// flash back). Shown only if nothing has been drawn into the page after 160 ms, so a quick view never flickers.
+const SKEL_BOARD = new Set(['board']), SKEL_CARD = new Set(['p', 'company', 'handover']), SKEL_FIGS = new Set(['owner', 'enquiries', 'list', 'my']);
+function skeleton(name = '') {
+  const b = (c = '') => `<span class="skel-b${c ? ` ${c}` : ''}"></span>`;
+  const rows = (n) => `<div class="skel-list">${'<div>'.concat(b(), b(), b(), '</div>').repeat(n)}</div>`;
+  const body = SKEL_BOARD.has(name) ? `<div class="skel-board">${`<div>${b()}${`<div class="skel-card">${b()}${b()}${b()}</div>`.repeat(2)}</div>`.repeat(5)}</div>`
+    : SKEL_CARD.has(name) ? `<div class="skel-figs">${b().repeat(4)}</div><div class="skel-row">${b().repeat(4)}</div>${rows(4)}`
+    : `${SKEL_FIGS.has(name) ? `<div class="skel-figs">${b().repeat(4)}</div>` : `<div class="skel-row">${b().repeat(2)}</div>`}${rows(name === 'today' || !name ? 3 : 6)}`;
+  return `<div class="container-wide section-tight skel" aria-hidden="true">${b('is-e')}${b('is-t')}${body}</div><p class="visually-hidden" role="status">${esc(tr('Loading…'))}</p>`;
+}
 async function render(fromStore = false) {
   reqP = null;
-  if (!fromStore) document.body.classList.add('is-loading');
-  try { await draw(fromStore); } finally { document.body.classList.remove('is-loading'); }
+  if (fromStore) { await draw(fromStore); return; }
+  document.body.classList.add('is-loading'); app.setAttribute('aria-busy', 'true');
+  // Only on the way into another view: a redraw of the same view keeps what it reads back from the page (open rows).
+  const r = route(), place = `${r.name}/${r.id}`, fresh = place !== render.at; render.at = place;
+  let drawn = !fresh;
+  const watch = new MutationObserver(() => { drawn = true; });
+  watch.observe(app, { childList: true, subtree: true, characterData: true });
+  const skel = setTimeout(() => { if (!drawn) { watch.disconnect(); app.innerHTML = skeleton(r.name); } }, 160);
+  try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); document.body.classList.remove('is-loading'); app.removeAttribute('aria-busy'); }
 }
 async function draw(fromStore) {
   user = await store.getUser();
@@ -183,7 +201,10 @@ async function board(asList) {
         </tbody>`).join('')}</table></div>`
       : `<div class="board">${[...STAGES, ...SIDE_STAGES].filter((s) => s.id !== 'closed' || projects.some((p) => p.stage === 'closed')).map((s) => {
           const items = projects.filter((p) => p.stage === s.id);
-          return `<section class="col st-${stageTone(s.id)} ${s.court === 'you' ? 'col-you' : ''} ${items.length ? '' : 'col-empty'}" data-stage="${esc(s.id)}" aria-label="${esc(tr(s.staffLabel || s.label))}"><h2 class="col-h"><span class="col-dot" aria-hidden="true"></span>${esc(tr(s.staffLabel || s.label))}${s.court === 'you' ? ` <span class="col-wait" title="${esc(tr('Waiting on client'))}">⏳</span>` : ''} <span class="col-n">${items.length}</span></h2>${items.map(card).join('')}</section>`;
+          // CRM UI 3 (F): each lane says what it is worth and how much of it is late; an empty lane folds to a
+          // narrow strip on a computer (it opens again while a card is dragged), so the full pipeline fits.
+          const val = sum(items), late = items.filter(isOverdue).length, name = tr(s.staffLabel || s.label);
+          return `<section class="col st-${stageTone(s.id)} ${s.court === 'you' ? 'col-you' : ''} ${items.length ? '' : 'col-empty'}" data-stage="${esc(s.id)}" aria-label="${esc(name)}"${items.length ? '' : ` title="${esc(tr('{stage}: no projects', { stage: name }))}"`}><h2 class="col-h"><span class="col-dot" aria-hidden="true"></span><span class="col-t">${esc(name)}</span>${s.court === 'you' ? ` <span class="col-wait" title="${esc(tr('Waiting on client'))}">⏳</span>` : ''} <span class="col-n">${items.length}</span>${val || late ? `<span class="col-sum">${val ? `<span class="col-val">${esc(fmtMoney(val))}</span>` : ''}${late ? `<span class="col-late">${esc(tr('{n} overdue', { n: late }))}</span>` : ''}</span>` : ''}</h2>${items.map(card).join('')}</section>`;
         }).join('')}</div>`}
     </div>`;
   // UX audit U1: a card dragged to another column opens the stage dialog (the client hears only when ticked).
@@ -393,8 +414,10 @@ async function enquiries() {
     .filter((r) => !q || [r.ref, r.name, r.email, r.company, r.location, r.phone].join(' ').toLowerCase().includes(q));
   const row = (label, value) => (value ? `<tr><th scope="row">${esc(tr(label))}</th><td>${value}</td></tr>` : '');
   const list = (arr, map) => (arr || []).map((v) => esc(tr(map[v] || (v === 'unsure' ? 'Not sure' : v)))).join(', ');
+  // CRM UI 3 (F): one enquiry open at a time (name=…), so on a computer the list stays on the left and the open one
+  // reads in the pane beside it (css: .enq-list as master and detail); on a phone it is the same list folding open.
   const item = (r) => `
-    <details class="enq${r.status === 'new' ? ' is-new' : ''}" data-req="${esc(r.id)}">
+    <details class="enq${r.status === 'new' ? ' is-new' : ''}" data-req="${esc(r.id)}" name="enq-open">
       <summary>
         <span class="enq-ref">${esc(r.ref)}</span>
         <span class="enq-name">${esc(r.name)}${r.company ? `, ${esc(r.company)}` : ''}</span>
@@ -402,6 +425,7 @@ async function enquiries() {
         <span class="enq-foot"><span class="badge tone-${REQ_TONE[r.status] || 'neutral'}">${esc(tr(REQ_STATUS[r.status] || r.status))}</span> <span>${ago(r.created_at)}</span></span>
       </summary>
       <div class="enq-body">
+        <div class="enq-read-h"><h2>${esc(r.name)}${r.company ? `, ${esc(r.company)}` : ''}</h2><p class="note"><span class="enq-ref">${esc(r.ref)}</span> · <span class="enq-st tone-${REQ_TONE[r.status] || 'neutral'}">${esc(tr(REQ_STATUS[r.status] || r.status))}</span> ·${esc(tr(REQ_ROLES[r.role] || r.role || ''))}${r.topic ? ` · ${esc(tr(REQ_TOPICS[r.topic] || r.topic))}` : ''}</p></div>
         <table class="spec spec-compact"><tbody>
           ${row('Received', esc(fmtDate(r.created_at, true)))}
           ${row('Email address', `<a href="mailto:${esc(r.email)}?subject=${encodeURIComponent(r.ref)}">${esc(r.email)}</a>`)}
@@ -440,7 +464,7 @@ async function enquiries() {
   // #/enquiries/<id> opens that enquiry (links from Today and the search), once per visit of the address.
   if (focus && enqFocused !== focus) openIds.add(focus);
   app.innerHTML = `
-    <div class="container section-tight">
+    <div class="container-wide section-tight enq-view">
       <div class="dash-head">
         <div><h1 class="app-h1">${tr('Enquiries')}</h1></div>
         <dl class="stats">
@@ -456,9 +480,14 @@ async function enquiries() {
         <label class="visually-hidden" for="crm-q">${tr('Search enquiries')}</label>
         <input id="crm-q" type="search" placeholder="${tr('Search ref, name, email, location')}" value="${esc(queries.enquiries)}">
       </div>
-      ${shown.length ? `<div class="enq-list">${shown.map(item).join('')}</div>` : `<p class="callout">${tr(all.length ? 'No enquiries match.' : 'No enquiries yet.')}</p>`}
+      ${shown.length ? `<div class="enq-list md-list" style="--md-n:${shown.length}">${shown.map(item).join('')}<p class="md-pick" aria-hidden="true">${tr('Choose an enquiry on the left to read it here.')}</p></div>` : `<p class="callout md-empty">${tr(all.length ? 'No enquiries match.' : 'No enquiries yet.')}</p>`}
     </div>`;
   openIds.forEach((id) => { const d = $$('details.enq', app).find((x) => x.dataset.req === id); if (d) d.open = true; });
+  // Up and down arrows walk the list (as in a mail client); Enter or Space opens.
+  $$('details.enq > summary', app).forEach((s, i, all) => s.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const next = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); }
+  }));
   const sel = $('#rq-filter', app); sel.value = reqFilter;
   sel.addEventListener('change', () => { reqFilter = sel.value; enquiries(); });
   const qi = $('#crm-q', app);

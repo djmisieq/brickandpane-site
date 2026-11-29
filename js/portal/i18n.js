@@ -1469,6 +1469,46 @@ const PL_C = {
   "{pct}% went on": "{pct}% przeszło dalej",
 };
 Object.assign(PL, PL_C);
+// CRM UI 3 — agent E (flows and forms: errors at the field, sheets, success and undo).
+const PL_E = {
+  "Write the update first.": "Najpierw napisz aktualizację.",
+  "Choose the file first.": "Najpierw wybierz plik.",
+  "Name the instalment, e.g. Deposit.": "Nazwij ratę, np. Zaliczka.",
+  "A percentage from 0 to 100.": "Procent od 0 do 100.",
+  "e.g. Happy with the frames, wants the drawings by Friday": "np. Ramy mu pasują, rysunki chce do piątku",
+  "Choose the day of the next contact.": "Wybierz dzień następnego kontaktu.",
+  "Task done.": "Zadanie zrobione.",
+  "The day the client signs, entered by you.": "Dzień, w którym klient podpisuje; wpisujesz go sam.",
+  "Supplier quote accepted.": "Oferta dostawcy przyjęta.",
+  "Supplier quote rejected.": "Oferta dostawcy odrzucona.",
+  "Say what should change.": "Napisz, co ma się zmienić.",
+  "Say what it does to U-value, security, weather, cost and programme.": "Napisz, jak to wpływa na Uw, bezpieczeństwo, szczelność, koszt i harmonogram.",
+  "Write why the payment is undone.": "Napisz, dlaczego cofasz wpłatę.",
+  "Write the note first.": "Najpierw napisz notatkę.",
+  "Write the message first.": "Najpierw napisz wiadomość.",
+  "Internal note saved. Only the team sees it.": "Notatka wewnętrzna zapisana. Widzi ją tylko zespół.",
+  "Sent to the client.": "Wysłano do klienta.",
+};
+Object.assign(PL, PL_E);
+// CRM UI 3 — agent F (data views on a computer and a phone).
+const PL_F = {
+  "{stage}: no projects": "{stage}: brak projektów",
+  "{n} overdue": "po terminie: {n}",
+  "Choose an enquiry on the left to read it here.": "Wybierz zapytanie z listy po lewej, żeby przeczytać je tutaj.",
+  "Choose an email on the left to read it here.": "Wybierz wiadomość z listy po lewej, żeby przeczytać ją tutaj.",
+  "Compact rows": "Zwarte wiersze",
+  "Comfortable rows": "Wygodne wiersze",
+  "Compact": "Zwarte",
+  "Comfortable": "Wygodne",
+  "Filtered": "Filtr włączony",
+  "Enter edits · Tab and arrows move · Shift+arrows select · Ctrl+C / Ctrl+V with Excel · Ctrl+Z undoes · Shift+click a header sorts by more": "Enter edytuje · Tab i strzałki przesuwają · Shift+strzałki zaznaczają · Ctrl+C / Ctrl+V z Excelem · Ctrl+Z cofa · Shift+klik w nagłówek dokłada sortowanie",
+};
+Object.assign(PL, PL_F);
+// CRM UI 3 — agent D (consistency: skeletons, dialogs, toasts).
+const PL_D = {
+  'Loading…': 'Wczytuję…',
+};
+Object.assign(PL, PL_D);
 
 export const tr = (s, vars) => {
   let out = LANG === 'pl' && s in PL ? PL[s] : s;

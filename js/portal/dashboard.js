@@ -16,7 +16,16 @@ const num = (v) => (v == null ? '—' : String(v));
 const tile = (label, value, sub = '', tone = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="dash-tile${href ? ' is-link' : ''}${tone ? ` tone-${tone === true ? 'danger' : tone}` : ''}"><span class="stat-dt">${esc(tr(label))}</span><span class="dash-v">${value}</span>${sub ? `<span class="note">${sub}</span>` : ''}</${href ? 'a' : 'div'}>`;
 // CRM UI 2: money by month as columns (the eye compares heights), the way from enquiry to order as a funnel with the
 // share that went on between the steps. Plain lists underneath, so a screen reader reads label and figure.
-const columns = (rows, max) => `<ol class="dash-cols" style="--n:${rows.length}">${rows.map(([label, n, text]) => `<li${n ? '' : ' class="is-zero"'}><span class="dash-cv">${esc(text ?? String(n))}</span><span class="dash-col" aria-hidden="true"><span style="height:${max && n ? Math.max(3, Math.round((n / max) * 100)) : 0}%"></span></span><span class="dash-cl">${esc(label)}</span></li>`).join('')}</ol>`;
+// CRM UI 3 (F): the columns stand on a scale rounded to a readable top (£10k, £25k, …) with its gridlines, so two
+// charts side by side can be compared; the month we are in is marked; a zero month is a dash, not a figure.
+const niceTop = (n) => { if (!(n > 0)) return 1; const p = 10 ** Math.floor(Math.log10(n)), f = n / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
+const shortMoney = (n) => (n >= 1e6 ? `£${Math.round(n / 1e5) / 10}m` : n >= 1e3 ? `£${Math.round(n / 100) / 10}k` : `£${Math.round(n)}`);
+const columns = (rows, max, { money = true, now = -1 } = {}) => {
+  const top = niceTop(max);
+  return `<div class="dash-chart"><div class="dash-axis" aria-hidden="true"><span>${esc(money ? shortMoney(top) : String(top))}</span><span>${esc(money ? shortMoney(top / 2) : String(top / 2))}</span><span>${money ? '£0' : '0'}</span></div>
+    <ol class="dash-cols" style="--n:${rows.length}">${rows.map(([label, n, text], i) => `<li class="${n ? '' : 'is-zero'}${i === now ? ' is-now' : ''}" title="${esc(`${label}: ${text ?? n}`)}"><span class="dash-cv">${n ? esc(text ?? String(n)) : '<span aria-hidden="true">–</span><span class="visually-hidden">0</span>'}</span><span class="dash-col" aria-hidden="true"><span style="height:${n ? Math.max(2, Math.round((n / top) * 100)) : 0}%"></span></span><span class="dash-cl">${esc(label)}</span></li>`).join('')}</ol></div>`;
+};
+const monthLabel = (m) => (/^\d{4}-\d{2}$/.test(m) ? new Date(`${m}-01T12:00:00`).toLocaleDateString(locale, { month: 'short', year: '2-digit' }) : m);
 const funnelBars = (rows) => { const top = Math.max(1, rows[0]?.[1] || 0); return `<ol class="dash-funnel">${rows.map(([label, n], i) => `<li><span class="dash-fl">${esc(label)}</span><span class="dash-fb" aria-hidden="true"><span style="width:${Math.max(4, Math.round((n / top) * 100))}%"></span></span><span class="dash-fn">${esc(String(n ?? 0))}</span>${i && rows[i - 1][1] ? `<span class="dash-fc">${esc(tr('{pct}% went on', { pct: Math.min(100, Math.round((n / rows[i - 1][1]) * 100)) }))}</span>` : ''}</li>`).join('')}</ol>`; };
 const bars = (rows, max) => `<ul class="dash-bars">${rows.map(([label, n, text]) => `<li><span class="dash-bl">${esc(label)}</span><span class="dash-bar"><span style="width:${max ? Math.max(2, Math.round((n / max) * 100)) : 0}%"></span></span><span class="dash-bn">${esc(text ?? String(n))}</span></li>`).join('')}</ul>`;
 
@@ -34,7 +43,12 @@ export async function dashboardView(app, nav) {
   const funnel = [[tr('New projects'), d.projects_new], [tr('Quoted'), d.quoted], [tr('Won'), d.won]];
   const fMax = Math.max(1, ...funnel.map((x) => x[1]));
   const src = (d.enquiries_by_source || []).map((x) => [tr(SOURCES[x.source] || x.source), x.n]);
-  const months = (d.paid_by_month || []).map((x) => [x.month, Number(x.gbp), fmtMoney(x.gbp)]);
+  // The six months up to this one, each shown even with nothing paid (one lone column read as a full bar).
+  const paidBy = Object.fromEntries((d.paid_by_month || []).map((x) => [x.month, Number(x.gbp)]));
+  const now = new Date(), last6 = Array.from({ length: 6 }, (_, k) => { const t = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5 + k, 1)); return t.toISOString().slice(0, 7); });
+  const monthly = (d.paid_by_month || []).every((x) => /^\d{4}-\d{2}$/.test(x.month));
+  const keys = monthly ? [...new Set([...last6, ...Object.keys(paidBy)])].sort().slice(-6) : (d.paid_by_month || []).map((x) => x.month);
+  const months = (d.paid_by_month || []).length ? keys.map((k) => [k, paidBy[k] || 0, fmtMoney(paidBy[k] || 0)]) : [];
   const age = (iso) => Math.floor((Date.now() - new Date(iso)) / DAY);
   app.innerHTML = `<div class="container-wide section-tight" id="dashboard">
     ${head}
@@ -49,18 +63,19 @@ export async function dashboardView(app, nav) {
       ${tile('Due in 30 days', esc(fmtMoney(d.due_30)))}
       ${tile('Overdue', esc(fmtMoney(d.overdue)), '', Number(d.overdue) > 0)}
     </div>
-    <div class="dash-grid">
+    <div class="dash-grid dash-row">
       <section class="ctl"><h2 class="panel-h">${tr('From enquiry to order')}</h2>${funnelBars(funnel, fMax)}
         <p class="note">${d.projects_new ? esc(tr('{pct}% of new projects were won', { pct: Math.min(100, Math.round((d.won / d.projects_new) * 100)) })) : ''}</p></section>
       <section class="ctl"><h2 class="panel-h">${tr('Where new projects came from')}</h2>${src.length ? bars(src, Math.max(...src.map((x) => x[1]))) : `<p class="hint">${tr('No new projects in this period.')}</p>`}
         <p class="note">${tr('Set the source on each project, in Commercial.')}</p></section>
       <section class="ctl"><h2 class="panel-h">${tr('Quotes in play')}</h2>${(d.in_play || []).length ? `<ul class="today-list">${d.in_play.map((x) => `<li><a class="today-row${age(x.sent_at) >= 14 ? ' is-late' : ''}" href="#/quotes/${esc(x.id)}"><span class="today-t">${esc(x.reference)}</span><span class="today-s">${esc(fmtMoney(x.net))}</span><span class="today-age">${esc(tr('{n} d', { n: age(x.sent_at) }))}</span></a></li>`).join('')}</ul>` : `<p class="hint">${tr('No quote waiting for an answer.')}</p>`}</section>
-      <section class="ctl"><h2 class="panel-h">${tr('Margin below 20%')}</h2>${(m.low || []).length ? `<ul class="today-list">${m.low.map((x) => `<li><a class="today-row ${x.pct < 0 ? 'is-late' : 'is-warn'}" href="#/p/${esc(x.id)}"><span class="today-t">${esc(x.ref)} · ${esc(x.name)}</span><span class="today-age">${esc(String(x.pct))}%</span></a></li>`).join('')}</ul>` : `<p class="hint">${tr('No project below 20%.')}</p>`}</section>
-      <section class="ctl bars-ok"><h2 class="panel-h">${tr('Paid in by month')}</h2>${months.length ? columns(months.map(([m, n, t]) => [/^\d{4}-\d{2}$/.test(m) ? new Date(`${m}-01T12:00:00`).toLocaleDateString(locale, { month: 'short', year: '2-digit' }) : m, n, t]), Math.max(...months.map((x) => x[1]))) : `<p class="hint">${tr('No payments recorded in the last six months.')}</p>`}</section>
-      <section class="ctl bars-neutral"><h2 class="panel-h">${tr('Lost, and why')}</h2>${(d.lost_reasons || []).length ? bars(d.lost_reasons.map((x) => [x.reason, x.n]), Math.max(...d.lost_reasons.map((x) => x.n))) : `<p class="hint">${tr('Nothing lost in this period.')}</p>`}</section>
-      <section class="ctl"><h2 class="panel-h">${tr('Who carries what')}</h2><table class="dash-table"><thead><tr><th scope="col">${tr('Person')}</th><th scope="col">${tr('Open projects')}</th><th scope="col">${tr('Open tasks')}</th></tr></thead><tbody>${(d.workload || []).map((w) => `<tr><th scope="row">${esc(w.name || '—')}</th><td>${w.projects}</td><td>${w.tasks}</td></tr>`).join('')}</tbody></table></section>
     </div>
-    ${await pipelineSection()}
+    ${await pipelineSection(months.length ? `<section class="ctl bars-ok"><h2 class="panel-h">${tr('Paid in by month')}</h2>${columns(months.map(([mm, n, t]) => [monthLabel(mm), n, t]), Math.max(...months.map((x) => x[1])), { now: monthly ? months.findIndex(([mm]) => mm === last6[5]) : -1 })}</section>` : `<section class="ctl bars-ok"><h2 class="panel-h">${tr('Paid in by month')}</h2><p class="hint">${tr('No payments recorded in the last six months.')}</p></section>`)}
+    <div class="dash-grid dash-row">
+      <section class="ctl"><h2 class="panel-h">${tr('Margin below 20%')}</h2>${(m.low || []).length ? `<ul class="today-list">${m.low.map((x) => `<li><a class="today-row ${x.pct < 0 ? 'is-late' : 'is-warn'}" href="#/p/${esc(x.id)}"><span class="today-t">${esc(x.ref)} · ${esc(x.name)}</span><span class="today-age">${esc(String(x.pct))}%</span></a></li>`).join('')}</ul>` : `<p class="hint">${tr('No project below 20%.')}</p>`}</section>
+      <section class="ctl bars-neutral"><h2 class="panel-h">${tr('Lost, and why')}</h2>${(d.lost_reasons || []).length ? bars(d.lost_reasons.map((x) => [x.reason, x.n]), Math.max(...d.lost_reasons.map((x) => x.n))) : `<p class="hint">${tr('Nothing lost in this period.')}</p>`}</section>
+      <section class="ctl"><h2 class="panel-h">${tr('Who carries what')}</h2><table class="dash-table"><thead><tr><th scope="col">${tr('Person')}</th><th scope="col" class="num">${tr('Open projects')}</th><th scope="col" class="num">${tr('Open tasks')}</th></tr></thead><tbody>${(d.workload || []).map((w) => `<tr><th scope="row">${esc(w.name || '—')}</th><td class="num">${w.projects}</td><td class="num">${w.tasks}</td></tr>`).join('')}</tbody></table></section>
+    </div>
     ${await workloadSection()}
   </div>`;
   bind(app, nav);
@@ -68,10 +83,13 @@ export async function dashboardView(app, nav) {
 // The pipeline report (top-CRM audit 28.11.2026, "like Pipedrive"): of the projects that came in during the period,
 // how many reached each stage and went on to the next; how long a stage takes (median); what is open in each stage
 // now, its value and its value weighted by probability; and the money the instalments bring in, month by month.
-async function pipelineSection() {
-  if (!store.stageHistory) return '';
+// CRM UI 3 (F): money in (paid by month) and money to come (instalments) stand side by side on one scale each, above
+// the pipeline table.
+async function pipelineSection(paid = '') {
+  const alone = paid ? `<div class="dash-grid dash-money">${paid}</div>` : '';
+  if (!store.stageHistory) return alone;
   let projects, events, pays;
-  try { [projects, events, pays] = await Promise.all([store.listProjects(), store.stageHistory(), store.allPayments()]); } catch { return ''; }
+  try { [projects, events, pays] = await Promise.all([store.listProjects(), store.stageHistory(), store.allPayments()]); } catch { return alone; }
   const since = Date.now() - period * DAY, idx = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
   const byP = new Map(); events.forEach((e) => { if (!byP.has(e.project_id)) byP.set(e.project_id, []); byP.get(e.project_id).push(e); });
   const cohort = projects.filter((p) => new Date(p.created_at) >= since);
@@ -100,13 +118,16 @@ async function pipelineSection() {
   unpaid.forEach((x) => { const a = Number(x.amount || 0); if (!x.due_date) undated += a; else if (new Date(x.due_date) < new Date(now.toDateString())) overdue += a; else { const m = String(x.due_date).slice(0, 7); if (m in due) due[m] += a; else later += a; } });
   const cash = [...(overdue ? [[tr('Overdue'), overdue]] : []), ...months.map((m) => [new Date(`${m}-01T12:00:00`).toLocaleDateString(locale, { month: 'short', year: '2-digit' }), due[m]]), ...(later ? [[tr('Later'), later]] : []), ...(undated ? [[tr('No due date'), undated]] : [])];
   const cMax = Math.max(1, ...cash.map((x) => x[1]));
-  return `<div class="dash-grid dash-pipe">
+  return `<div class="dash-grid dash-money">
+    ${paid}
+    <div class="dash-pipe dash-pipe-cash"><section class="ctl bars-ok"><h2 class="panel-h">${tr('Money expected from instalments')}</h2>${unpaid.length ? columns(cash.map(([l, n]) => [l, n, fmtMoney(n)]), cMax, { now: overdue ? 1 : 0 }) : `<p class="hint">${tr('No unpaid instalments.')}</p>`}
+      <p class="note">${tr('Instalments without a due date count once a date is set.')}</p></section></div>
+  </div>
+  <div class="dash-grid dash-stages">
     <section class="ctl dash-wide"><h2 class="panel-h">${tr('Pipeline, stage by stage')}</h2>
       <p class="hint">${esc(tr('Of the {n} projects that came in during the period: how many reached each stage and went on to the next. Days in a stage are the median. Open now is every project in that stage today.', { n: cohort.length }))}</p>
       <div class="table-scroll"><table class="dash-table dash-pipe-t"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col" class="num">${tr('Reached')}</th><th scope="col" class="num">${tr('Went on')}</th><th scope="col" class="num">${tr('Days in stage')}</th><th scope="col" class="num">${tr('Open now')}</th><th scope="col" class="num">${tr('Value')}</th><th scope="col" class="num">${tr('Weighted')}</th></tr></thead>
       <tbody>${rows}</tbody><tfoot><tr><th scope="row">${tr('Open sales, weighted')}</th><td colspan="5"></td><td class="num">${esc(fmtMoney(Math.round(wtd(openSales))))}</td></tr></tfoot></table></div></section>
-    <section class="ctl bars-ok"><h2 class="panel-h">${tr('Money expected from instalments')}</h2>${unpaid.length ? columns(cash.map(([l, n]) => [l, n, fmtMoney(n)]), cMax) : `<p class="hint">${tr('No unpaid instalments.')}</p>`}
-      <p class="note">${tr('Instalments without a due date count once a date is set.')}</p></section>
   </div>`;
 }
 function bind(app, nav) {
