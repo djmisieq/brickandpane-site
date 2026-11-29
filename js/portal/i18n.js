@@ -1871,3 +1871,32 @@ const PL_LIFE = {
   "Choose another project to merge into.": "Wybierz inny projekt do scalenia.",
 };
 Object.assign(PL, PL_LIFE);
+
+// Mail tools (0069).
+const PL_MAILTOOLS = {
+  "Attach from the computer": "Dołącz z komputera",
+  "The file goes into the project’s Documents (team only) and is attached from there: one copy.": "Plik trafia do Dokumentów projektu (tylko zespół) i jest dołączany stamtąd: jedna kopia.",
+  "Choose the project first: the file is kept in its Documents and attached from there.": "Najpierw wybierz projekt: plik zostanie w jego Dokumentach i dołączy się stamtąd.",
+  "{name} is over 50 MB.": "{name} ma ponad 50 MB.",
+  "Added to the project’s Documents and attached.": "Dodano do Dokumentów projektu i dołączono.",
+  "Choose a template…": "Wybierz szablon…",
+  "Template {n}": "Szablon {n}",
+  "Save {name} in the project’s Documents": "Zapisz {name} w Dokumentach projektu",
+  "Save in the project’s Documents": "Zapisz w Dokumentach projektu",
+  "Unpin from the project": "Odepnij od projektu",
+  "Back from the archive": "Przywróć z archiwum",
+  "Print": "Drukuj",
+  "known people and the team": "znane osoby i zespół",
+  "the first email from someone new is not read here: it comes in through contact@": "pierwszego maila od nowej osoby nie czytamy tutaj: wchodzi przez contact@",
+  "Unpinned: on no project, and it will not be matched again.": "Odpięto: mail nie jest w żadnym projekcie i nie przypnie się sam.",
+  "Archived in the CRM (nothing moves in Zimbra).": "Zarchiwizowano w CRM (w Zimbrze nic się nie przesuwa).",
+  "Back in the list.": "Z powrotem na liście.",
+  "Saved in the project’s Documents (team only).": "Zapisano w Dokumentach projektu (tylko zespół).",
+  "Your signature and templates": "Twój podpis i szablony",
+  "Signature": "Podpis",
+  "Added under what you write, in every new email and reply.": "Dodawany pod tym, co piszesz, w każdym nowym mailu i odpowiedzi.",
+  "Templates": "Szablony",
+  "First line: the name. Then the text. Separate templates with a line of three dashes (---).": "Pierwsza linia: nazwa. Dalej treść. Szablony oddziel linią z trzech myślników (---).",
+  "Signature and templates saved.": "Podpis i szablony zapisane.",
+};
+Object.assign(PL, PL_MAILTOOLS);

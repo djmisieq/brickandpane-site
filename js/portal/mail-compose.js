@@ -92,7 +92,19 @@ async function addressBook() {
 // ---------- state and draft ----------
 const KEY = 'bp-crm-mail-draft-v1';
 let st = null; // the email being written
-const saveDraft = () => { try { if (st) localStorage.setItem(KEY, JSON.stringify({ ...st, step: 'edit' })); else localStorage.removeItem(KEY); } catch { /* private window: kept in memory only */ } };
+// The draft lives in this browser and on the server for its author (BP-K-60: another computer, a cleared browser).
+let srvT = 0;
+const saveDraft = () => {
+  try { if (st) localStorage.setItem(KEY, JSON.stringify({ ...st, step: 'edit' })); else localStorage.removeItem(KEY); } catch { /* private window: kept in memory only */ }
+  clearTimeout(srvT); const snap = st ? { ...st, step: 'edit' } : null;
+  srvT = setTimeout(() => { if (store.saveMailDraft && (!snap || snap.touched)) store.saveMailDraft(snap).catch(() => {}); }, snap ? 1500 : 0);
+};
+// Opening Email elsewhere: a draft kept on the server comes back here.
+export async function adoptServerDraft() {
+  if (savedDraft() || !store.loadMailDraft) return false;
+  try { const d = await store.loadMailDraft(); if (d && d.touched) { localStorage.setItem(KEY, JSON.stringify(d)); return true; } } catch { /* offline: the local one only */ }
+  return false;
+}
 export function savedDraft() { if (st) return st; try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
 const discard = () => { st = null; saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); };
 
@@ -123,11 +135,13 @@ async function loadDocs(pid) {
 }
 
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
+let templates = [], signature = '';
+async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
 export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, subject: subj0 = '', text: text0 = '' } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
-  await loadBoxes();
+  await Promise.all([loadBoxes(), loadSettings()]);
   const has = (a) => boxes.some((b) => b.toLowerCase() === String(a || '').toLowerCase());
   const from = m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
   const who = m ? (m.from_name || m.from_addr) : '';
@@ -151,6 +165,8 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
     subject = /^\s*(fwd?|fw)\s*:/i.test(subj) ? subj : `Fwd: ${subj}`;
     text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${m.body_text || ''}`;
   }
+  // The person's signature goes under what they write, above the quoted email (BP-K-10).
+  if (signature) text = mode === 'new' ? `${text}\n\n-- \n${signature}` : `\n\n-- \n${signature}${text}`;
   const project = pid || (m?.projects || [])[0] || m?.project_id || null;
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
@@ -231,7 +247,8 @@ function attsHtml(docs) {
     ${st.project_id ? (docs == null ? `<p class="hint">${tr('Loading…')}</p>` : docs.length ? `<p class="mx-att-g">${tr('From the project’s documents')}</p><ul class="mx-att-list">${docs.map((d) => row({ name: d.title, size: d.size_bytes, type: d.mime || d.content_type || '' }, `doc:${d.id}`, d.version || '')).join('')}</ul>` : `<p class="hint">${tr('This project has no documents yet.')}</p>`)
       : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
     ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
-    <p class="hint mx-att-hint">${tr('A file from your computer: put it in the project’s Documents first, then attach it here.')}</p>
+    <div class="mx-att-up"><label class="btn btn-sm btn-ghost">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple hidden></label>
+      <span class="hint">${tr(st.project_id ? 'The file goes into the project’s Documents (team only) and is attached from there: one copy.' : 'Choose the project first: the file is kept in its Documents and attached from there.')}</span></div>
   </fieldset>`;
 }
 let docsNow = null;
@@ -262,6 +279,7 @@ function draw() {
       <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
       <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="10" placeholder="${esc(tr('Write your message…'))}">${esc(st.text)}</textarea></div>
       <div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>
+      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : ''}
       <div data-mx-atts-slot>${attsHtml(st.project_id ? null : [])}</div>
       <label class="consent mx-copy"><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     </div>
@@ -277,6 +295,22 @@ function draw() {
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
 }
 function bindAtts(panel) {
+  // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
+  $('[data-mx-upload]', panel)?.addEventListener('change', async (e) => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
+    if (!st.project_id) { toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' }); return; }
+    const big = files.find((f) => f.size > 50e6); if (big) { toast(tr('{name} is over 50 MB.', { name: big.name }), { tone: 'error' }); return; }
+    try {
+      const ext = (n) => (/\.(pdf)$/i.test(n) ? 'other' : 'other');
+      await store.uploadFiles(st.project_id, files, { kind: ext(files[0].name), visible: false });
+      docsOf.delete(st.project_id);
+      const docs = await loadDocs(st.project_id);
+      files.forEach((f) => { const d = docs.find((x) => x.title === f.name); if (d) st.picks[`doc:${d.id}`] = true; });
+      st.touched = true; saveDraft(); redrawAtts(panel);
+      toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  });
   $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; saveDraft(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
 }
 function bind(panel) {
@@ -301,6 +335,8 @@ function bind(panel) {
   lk.addEventListener('linker:pick', (e) => { st.project_id = e.detail.id; st.project_label = e.detail.label; touch(); redrawAtts(panel); });
   $('[data-linker-input]', lk).addEventListener('input', (e) => { if (!e.target.value.trim() && st.project_id) { st.project_id = null; st.project_label = ''; touch(); redrawAtts(panel); } });
   bindAtts(panel);
+  // A template fills the text above the quoted history (BP-K-10).
+  $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
 }
 function redrawAtts(panel) {

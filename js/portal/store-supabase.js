@@ -321,7 +321,7 @@ export const store = {
     for (let i = 0; i < ids.length; i += 100) {
       const part = ids.slice(i, i + 100);
       const [x, r, b] = await Promise.all([
-        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox').in('id', part).then(({ data }) => data || []),
+        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at').in('id', part).then(({ data }) => data || []),
         sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
         sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
       ]);
@@ -342,7 +342,7 @@ export const store = {
       return {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
-        seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
         readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
@@ -412,7 +412,14 @@ export const store = {
     emit(); return data;
   },
   async mailAccounts() { return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
-  async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id }).eq('id', id)); emit(); },
+  async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
+  // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
+  async unpinMail(ids) { ok(await sb.from('mail_messages').update({ project_id: null, auto_off: true }).in('id', [].concat(ids))); emit(); },
+  async archiveMail(ids, on = true) { ok(await sb.from('mail_messages').update({ archived_at: on ? new Date().toISOString() : null }).in('id', [].concat(ids))); emit(); },
+  async mailSettings() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle(); return data || { signature: '', templates: [] }; },
+  async saveMailSettings({ signature = '', templates = [] }) { const { data: { user } } = await authUser(); ok(await sb.from('mail_settings').upsert({ user_id: user.id, signature, templates, updated_at: new Date().toISOString() })); },
+  async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
+  async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
   async listMailContacts() { return ok(await sb.from('mail_contacts').select('*').order('match')); },
   async addMailContact({ match, kind, label, project_id }) { ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id })); emit(); },

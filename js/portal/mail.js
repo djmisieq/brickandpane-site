@@ -8,7 +8,7 @@ import { esc, fmtDate, ago, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
-import { compose, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
+import { compose, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
 
 const KINDS = { client: 'Client', supplier: 'Supplier', other: 'Other' };
 
@@ -23,7 +23,7 @@ const initials = (s) => esc(String(s || '').replace(/[<@].*$/, '').replace(/[^\p
 const avClass = (s) => `av-${[...String(s || '')].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0)}`;
 const avatar = (s, cls = 'mail-av') => `<span class="avatar ${cls} ${avClass(s)}" aria-hidden="true">${initials(s)}</span>`;
 // A chip per attachment: the kind of file, its name and its size; it opens the viewer (or saves the file).
-const fileChips = (m) => (m.attachments || []).length ? `<ul class="mx-chips" aria-label="${esc(tr('Attachments'))}">${m.attachments.map((a, i) => `<li><button type="button" class="mx-chip" data-mx-att="${i}" title="${esc(tr('Open {name}', { name: a.name }))}">${fileBadge(a)}<span class="mx-chip-n">${esc(a.name)}</span><span class="mx-chip-s">${esc(fmtSize(a.size))}</span></button></li>`).join('')}</ul>` : '';
+const fileChips = (m, canSave = false) => (m.attachments || []).length ? `<ul class="mx-chips" aria-label="${esc(tr('Attachments'))}">${m.attachments.map((a, i) => `<li><button type="button" class="mx-chip" data-mx-att="${i}" title="${esc(tr('Open {name}', { name: a.name }))}">${fileBadge(a)}<span class="mx-chip-n">${esc(a.name)}</span><span class="mx-chip-s">${esc(fmtSize(a.size))}</span></button>${canSave ? `<button type="button" class="mx-chip-save" data-mx-save="${i}" aria-label="${esc(tr('Save {name} in the project’s Documents', { name: a.name }))}" title="${esc(tr('Save in the project’s Documents'))}">${MI.pin}</button>` : ''}</li>`).join('')}</ul>` : '';
 // The text as written, the quoted history folded away under "…" (as mail clients do).
 const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 function bodyHtml(text) {
@@ -149,7 +149,7 @@ export function bindMail(root, pid = null) {
 // ---------- the Email view: a mail client ----------
 // Mailbox (all / one), folder (received / sent), "to answer", "not on a project" and a search; the list of
 // conversations on the left, the open one on the right (on a phone: the list, then the conversation full screen).
-const vs = { account: '', folder: 'in', needs: false, loose: false, unread: false, mine: false, q: '' };
+const vs = { account: '', folder: 'in', needs: false, loose: false, unread: false, mine: false, archive: false, q: '' };
 let me = null, team = []; // the signed-in person and the staff (who answers, who read it)
 const nameOf = (id) => team.find((u) => u.id === id)?.full_name || '';
 // Newsletters and robots never wait for an answer (BP-K-06).
@@ -175,7 +175,7 @@ function toThreads(list) {
       // To answer (one definition for the list, the counters and Today): the newest email came in, from a person, and
       // nobody dealt with it in the CRM or answered it in Zimbra.
       waiting: last.direction === 'in' && !last.handled_at && !last.answered_in_mailbox && !robot(last.from_addr), hasIn: ms.some((m) => m.direction === 'in'), hasOut: ms.some((m) => m.direction === 'out'),
-      unread: ms.some((m) => m.unread), assignee: last.assignee_id || [...ms].reverse().find((m) => m.assignee_id)?.assignee_id || null,
+      unread: ms.some((m) => m.unread), archived: ms.every((m) => m.archived_at), assignee: last.assignee_id || [...ms].reverse().find((m) => m.assignee_id)?.assignee_id || null,
       answeredInBox: last.direction === 'in' && !!last.answered_in_mailbox, goneFromBox: ms.some((m) => m.in_mailbox === false),
       dismissed: ms.every((m) => m.dismissed), files: ms.reduce((n, m) => n + (m.attachments || []).length, 0), accounts: new Set(ms.map((m) => String(m.account || '').toLowerCase())),
       party: (ms.find((m) => m.direction === 'in')?.from_name || ms.find((m) => m.direction === 'in')?.from_addr || (last.to_addrs || [])[0] || ''),
@@ -196,7 +196,9 @@ const boxesOf = (m, folder) => {
   return out;
 };
 const inMailbox = (t) => (vs.account ? t.ms.some((m) => boxesOf(m, vs.folder).has(vs.account.toLowerCase())) : t.ms.some((m) => boxesOf(m, vs.folder).size));
-const matches = (t, { skip = '' } = {}) => inMailbox(t)
+// A typed search looks in Received and Sent at once (BP-K-61); the archive shows only what was archived.
+const matches = (t, { skip = '' } = {}) => (vs.q ? (vs.account ? t.ms.some((m) => boxesOf(m, 'in').has(vs.account.toLowerCase()) || boxesOf(m, 'sent').has(vs.account.toLowerCase())) : true) : inMailbox(t))
+  && (vs.archive ? t.archived : !t.archived)
   && (skip === 'unread' || !vs.unread || t.unread)
   && (skip === 'mine' || !vs.mine || t.assignee === me?.id)
   && (skip === 'needs' || !vs.needs || t.waiting)
@@ -231,7 +233,7 @@ function msgHtml(m, open) {
     </summary>
     <div class="mx-msg-b">
       ${bodyHtml(m.body_text)}
-      ${fileChips(m)}
+      ${fileChips(m, !!(m.projects || []).length || !!m.project_id)}
       <p class="mx-msg-meta note">${tr('Mailbox')}: ${esc(m.account || '')}${m.folder && m.folder !== 'INBOX' ? ` / ${esc(m.folder === 'CRM' ? tr('sent from the CRM by {name}', { name: m.from_name || m.from_addr }) : m.folder)}` : ''}${m.direction === 'in' && m.handled_at ? ` · ${tr('dealt with')}${m.handled_by && nameOf(m.handled_by) ? ` (${esc(nameOf(m.handled_by))})` : ''}` : ''}${m.direction === 'in' ? ` · ${(m.readers || []).length ? tr('read by {names}', { names: (m.readers || []).map(nameOf).filter(Boolean).join(', ') || '—' }) : tr('nobody has read it in the CRM yet')}` : ''}${m.seen_in_mailbox ? ` · ${tr('read in Zimbra')}` : ''}${m.answered_in_mailbox ? ` · ${tr('answered in Zimbra')}` : ''}</p>
       ${m.in_mailbox === false ? `<p class="mx-gone" role="note">${tr('This email is no longer in that folder in Zimbra (moved or deleted there). Its attachments may not open.')}</p>` : ''}
       <div class="mx-msg-acts">
@@ -267,6 +269,9 @@ function pane(t, projects) {
       <details class="mx-more"><summary class="icon-btn" aria-label="${esc(tr('More'))}" title="${esc(tr('More'))}">${ICON.more}</summary>
         <div class="mx-more-m">
           ${lastIn ? `<button type="button" class="linkish" data-mx-unread>${MI.undo}<span>${tr('Mark as unread')}</span></button>` : ''}
+          ${ps.length ? `<button type="button" class="linkish" data-mx-unpin>${MI.hide}<span>${tr('Unpin from the project')}</span></button>` : ''}
+          <button type="button" class="linkish" data-mx-archive="${t.archived ? '' : '1'}">${MI.done}<span>${tr(t.archived ? 'Back from the archive' : 'Archive')}</span></button>
+          <button type="button" class="linkish" data-mx-print>${MI.pen}<span>${tr('Print')}</span></button>
           ${lastIn ? `<button type="button" class="linkish" data-mail-known="${esc(target.from_addr)}">${MI.person}<span>${tr('Add sender as contact')}</span></button>` : ''}
           ${!ps.length && !t.dismissed ? `<button type="button" class="linkish" data-mail-dismiss>${MI.hide}<span>${tr('Not for the CRM')}</span></button>` : ''}
         </div></details>
@@ -280,12 +285,24 @@ function pane(t, projects) {
   </article>`;
 }
 
-function settingsHtml(accounts, contacts, projects) {
+// Each person's signature and reply templates (0069, BP-K-10): a template is a name and its text, one per block.
+const tplText = (list) => (list || []).map((x) => `${x.name}\n${x.text}`).join('\n---\n');
+const tplParse = (v) => String(v || '').split(/\n-{3,}\n/).map((b) => b.trim()).filter(Boolean).map((b) => { const [name, ...rest] = b.split('\n'); return { name: name.trim().slice(0, 80), text: rest.join('\n').trim().slice(0, 4000) }; }).filter((x) => x.name && x.text).slice(0, 20);
+function mineHtml(my) {
+  return `<form class="ctl" data-mail-mine>
+      <h2 class="panel-h">${tr('Your signature and templates')}</h2>
+      <div class="field"><label for="mm-sig">${tr('Signature')}</label><textarea id="mm-sig" name="signature" rows="3" maxlength="2000">${esc(my.signature || '')}</textarea><span class="hint">${tr('Added under what you write, in every new email and reply.')}</span></div>
+      <div class="field"><label for="mm-tpl">${tr('Templates')}</label><textarea id="mm-tpl" name="templates" rows="6">${esc(tplText(my.templates))}</textarea><span class="hint">${tr('First line: the name. Then the text. Separate templates with a line of three dashes (---).')}</span></div>
+      <button class="btn btn-sm" type="submit">${tr('Save')}</button>
+    </form>`;
+}
+function settingsHtml(accounts, contacts, projects, my = { signature: '', templates: [] }) {
   const open = projects.filter((p) => !['closed'].includes(p.stage));
-  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? tr('known people only') : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
+  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? `${tr('known people and the team')} <span class="q-warn">${esc(tr('the first email from someone new is not read here: it comes in through contact@'))}</span>` : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
   return `<section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2>
       <p class="hint">${tr('Read from Zimbra every few minutes. Nothing is deleted, moved or marked read there.')}</p>
       <ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
+    ${mineHtml(my)}
     <form class="ctl" data-mail-contact>
       <h2 class="panel-h">${tr('Known contacts')}</h2>
       <p class="hint">${tr('Mail from these addresses is read from chris@ and kate@ too, and shows on the project chosen. A domain (@okna.pl) covers everyone there.')}</p>
@@ -304,10 +321,11 @@ let settingsOpen = false;
 let replyTimer = null;
 export async function mailView(app, switcher) {
   document.title = `${tr('Email')} | CRM`;
-  const [list, accounts, projects, contacts] = await Promise.all([
+  const [list, accounts, projects, contacts, my] = await Promise.all([
     fetchMail().catch(() => []), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
+    store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
   ]);
-  await loadBoxes();
+  await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
   const all = toThreads(list);
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
@@ -332,12 +350,12 @@ export async function mailView(app, switcher) {
           <button type="button" class="btn btn-sm btn-ghost mx-set-btn" data-mx-settings aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}<span>${tr('Mailboxes and contacts')}</span></button>
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
-      <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects)}</section>
+      <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my)}</section>
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
         ${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
         ${seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
-        <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('needs', tr('To answer'), nNeeds)}${toggle('mine', tr('Mine'), nMine)}${toggle('loose', tr('Not on a project'), nLoose)}</div>
+        <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('needs', tr('To answer'), nNeeds)}${toggle('mine', tr('Mine'), nMine)}${toggle('loose', tr('Not on a project'), nLoose)}${toggle('archive', tr('Archive'), 0)}</div>
       </div>
       <div class="mx-body">
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
@@ -401,6 +419,17 @@ export async function mailView(app, switcher) {
         const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = Math.max(0, (+n.textContent || 0) - 1); if (v) n.textContent = v; else n.remove(); }
       }).catch(() => {});
     }
+    // Unpin, archive, print (BP-K-58/10); save a file in the project's Documents (BP-K-08).
+    $('[data-mx-unpin]', read)?.addEventListener('click', async () => { try { await store.unpinMail(t.ms.map((m) => m.id)); toast(tr('Unpinned: on no project, and it will not be matched again.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } });
+    $('[data-mx-archive]', read)?.addEventListener('click', async (e) => { const on = !!e.currentTarget.dataset.mxArchive; try { await store.archiveMail(t.ms.map((m) => m.id), on); toast(tr(on ? 'Archived in the CRM (nothing moves in Zimbra).' : 'Back in the list.'), { tone: 'ok', undo: () => store.archiveMail(t.ms.map((m) => m.id), !on) }); location.hash = '#/mail'; } catch (err) { toast(tr(err.message), { tone: 'error' }); } });
+    $('[data-mx-print]', read)?.addEventListener('click', () => { document.body.classList.add('mx-printing'); setTimeout(() => { print(); document.body.classList.remove('mx-printing'); }, 50); });
+    $$('[data-mx-save]', read).forEach((b) => b.addEventListener('click', async () => {
+      const m = msgById(b.closest('[data-mail]').dataset.mail), a = m?.attachments?.[+b.dataset.mxSave], pid = (m?.projects || [])[0] || m?.project_id;
+      if (!a || !pid) return;
+      b.disabled = true;
+      try { const blob = await store.mailAttachment(m.id, +b.dataset.mxSave); const kind = /\.(dwg|dxf)$/i.test(a.name) ? 'drawing' : 'other'; await store.uploadFiles(pid, [new File([blob], a.name, { type: blob.type || a.type || 'application/octet-stream' })], { kind, visible: false }); toast(tr('Saved in the project’s Documents (team only).'), { tone: 'ok' }); }
+      catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
+    }));
     $('[data-mx-unread]', read)?.addEventListener('click', async (e) => {
       e.currentTarget.closest('details')?.removeAttribute('open');
       const target = [...t.ms].reverse().find((m) => m.direction === 'in');
@@ -449,6 +478,10 @@ export async function mailView(app, switcher) {
   }
   bindPane(sel);
 
+  $('[data-mail-mine]', app)?.addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.currentTarget;
+    try { await store.saveMailSettings({ signature: f.signature.value.trim(), templates: tplParse(f.templates.value) }); toast(tr('Signature and templates saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  });
   const cf = $('[data-mail-contact]', app);
   cf.addEventListener('submit', async (e) => {
     e.preventDefault();

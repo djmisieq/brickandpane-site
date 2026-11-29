@@ -1785,3 +1785,15 @@ body.crm .doc-vis{display:inline-flex;align-items:center;gap:4px;font-size:.8125
 body.crm .ph-menu .ph-sep{border:0;border-top:1px solid var(--card-line);margin:6px 0}
 body.crm .ph-menu .is-danger{color:var(--c-danger-fg,#a1261b)}
 body.crm dialog.ask-text input{width:100%;margin:0 0 14px}
+
+/* Mail tools (0069): save a file to the project, upload from the computer, templates, printing a conversation. */
+body.crm .mx-chips li{display:inline-flex;align-items:center;gap:2px}
+body.crm .mx-chip-save{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink-2);cursor:pointer}
+body.crm .mx-chip-save:hover{color:var(--accent);border-color:var(--accent)}
+body.crm .mx-att-up{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}
+@media print{
+  body.crm.mx-printing .appbar,body.crm.mx-printing .side-nav,body.crm.mx-printing .mx-head,body.crm.mx-printing .mx-tools,body.crm.mx-printing .mx-list,body.crm.mx-printing .mx-acts,body.crm.mx-printing .mx-msg-acts,body.crm.mx-printing .mx-settings,body.crm.mx-printing .offline-bar{display:none!important}
+  body.crm.mx-printing .mx-read{width:100%}
+  body.crm.mx-printing details.mx-msg{display:block}
+}
