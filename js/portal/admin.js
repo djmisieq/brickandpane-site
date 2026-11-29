@@ -609,7 +609,13 @@ app.addEventListener('reset', (ev) => { [...(ev.target.elements || [])].forEach(
 // A failed save causes no redraw, so what was typed stays; the mark goes after a few seconds either way.
 app.addEventListener('submit', (ev) => { const f = ev.target; if (!(f instanceof HTMLFormElement) || f.matches('[data-gsearch]')) return; f.dataset.saving = '1'; setTimeout(() => { delete f.dataset.saving; }, 4000); }, true);
 let t = null;
-store.onChange(() => { clearTimeout(t); t = setTimeout(() => render(true), 120); });
+// A change from someone else while you are typing on the same page (BP-K-69): your typing is kept, and you are told.
+let toldAt = 0;
+store.onChange(() => {
+  clearTimeout(t); t = setTimeout(() => render(true), 120);
+  const typing = [...app.querySelectorAll('textarea[data-dirty], input[data-dirty]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=date])')].some((el) => el.value.trim() && !el.closest('form[data-saving]') && (el === document.activeElement || !!el.closest('[data-stage], [data-message], [data-quick-note], .task-form, [data-cost-add]')));
+  if (typing && !app.querySelector('form[data-saving]') && Date.now() - toldAt > 30000) { toldAt = Date.now(); toast(tr('Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.')); }
+});
 addEventListener('hashchange', () => render());
 // Keyboard: Ctrl+K or / finds anything, N a new project, T a task, G then a letter goes to a place, ? lists them.
 bindKeys(() => user);

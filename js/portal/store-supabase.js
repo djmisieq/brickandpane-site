@@ -84,6 +84,9 @@ export const store = {
     restoreRoute();
     if (meCache && meCache.id === user.id && Date.now() - meCache.at < 300e3) return { ...meCache.p };
     const p = ok(await sb.from('profiles').select('*').eq('id', user.id).single());
+    // The language this person reads in, for the emails the system sends them (0071, BP-K-19).
+    const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
+    if (p && 'lang' in p && p.lang !== lang) sb.from('profiles').update({ lang }).eq('id', user.id).then(() => {}, () => {});
     // First sign-in through Google/Apple/Microsoft: apply the account type picked on the sign-up panel.
     let pending = null;
     try { pending = localStorage.getItem(PENDING_TYPE); localStorage.removeItem(PENDING_TYPE); } catch { /* ignore */ }
@@ -459,6 +462,8 @@ export const store = {
   async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },
   async quotePdfUrl(path) { return ok(await sb.storage.from('quote-pdfs').createSignedUrl(path, 300))?.signedUrl; },
   // Staff inbox: requests from the public form, sent with or without an account (migration 0005, staff-only RLS).
+  // An enquiry the team takes down itself (0070, BP-K-30).
+  async addRequest({ name, email, phone = '', company = '', location = '', message = '' }) { return ok(await sb.from('contact_requests').insert({ name, email: String(email).trim().toLowerCase(), phone, company, location, message, consent_at: new Date().toISOString(), lang: document.documentElement.lang === 'pl' ? 'pl' : 'en' }).select('id').single()).id; },
   async listRequests() {
     return every(() => sb.from('contact_requests').select('*').order('created_at', { ascending: false }).order('id'));
   },

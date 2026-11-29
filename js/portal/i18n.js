@@ -1939,3 +1939,23 @@ const PL_MISC = {
   "{name} is already in the CRM. Press Add again to make another one, or open the one there.": "{name} jest już w CRM. Naciśnij Dodaj jeszcze raz, żeby dodać drugą, albo otwórz istniejącą.",
 };
 Object.assign(PL, PL_MISC);
+
+const PL_RR = {
+  "Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.": "Coś na tej stronie właśnie się zmieniło (może ktoś z zespołu). To, co piszesz, zostaje: sprawdź przed zapisem.",
+  "The newest 500 emails are listed. Older ones: the search at the top of the CRM looks through all of them.": "Lista pokazuje 500 najnowszych maili. Starsze: wyszukiwarka u góry CRM przeszukuje wszystkie.",
+};
+Object.assign(PL, PL_RR);
+
+const PL_ENQ = {
+  "Add the enquiry": "Dodaj zapytanie",
+  "It joins Enquiries like one from the website; turn it into a project from there. Nothing is emailed to them.": "Trafi do Zapytań jak to ze strony; stamtąd zamienisz je w projekt. Nic do tej osoby nie wychodzi.",
+  "Write their name.": "Wpisz imię i nazwisko.",
+  "Write their email address.": "Wpisz adres e-mail.",
+  "Enquiry added.": "Dodano zapytanie.",
+};
+Object.assign(PL, PL_ENQ);
+
+const PL_SITE = {
+  "On site, no visit booked": "Na budowie, bez umówionej wizyty",
+};
+Object.assign(PL, PL_SITE);

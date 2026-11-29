@@ -16,7 +16,9 @@ let mineOnly = true;
 export async function siteView(app, user) {
   document.title = `${tr('On site')} | CRM`;
   const from = dayOf(-1), to = dayOf(7);
-  const [bookings, staff] = await Promise.all([store.listBookings ? store.listBookings({ from, to }).catch(() => []) : [], store.listStaff ? store.listStaff().catch(() => []) : []]);
+  const [bookings, staff, projects] = await Promise.all([store.listBookings ? store.listBookings({ from, to }).catch(() => []) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.listProjects().catch(() => [])]);
+  // A project in delivery, fitting or handover without a visit booked this week still belongs here (BP-K-15).
+  const unbooked = projects.filter((p) => !p.archived_at && ['delivery', 'installation', 'handover'].includes(p.stage) && !bookings.some((b) => b.project_id === p.id) && (!mineOnly || p.assignee_id === user.id));
   const list = bookings.filter((b) => !mineOnly || !b.staff_id || b.staff_id === user.id).filter((b) => b.ends_on >= dayOf(0));
   const ids = [...new Set(list.map((b) => b.project_id))].slice(0, 12);
   const data = new Map(await Promise.all(ids.map(async (id) => [id, await Promise.all([
@@ -43,6 +45,7 @@ export async function siteView(app, user) {
       <div class="seg" role="group" aria-label="${tr('Whose visits')}"><button type="button" data-site-mine="1" class="${mineOnly ? 'is-on' : ''}" aria-pressed="${mineOnly}">${tr('Mine')}</button><button type="button" data-site-mine="" class="${mineOnly ? '' : 'is-on'}" aria-pressed="${!mineOnly}">${tr('Everyone')}</button></div></div>
     <p class="hint">${tr('Surveys, deliveries and fitting from today for a week: the address, the openings and the checklists to tick on site.')}</p>
     ${list.length ? list.map(card).join('') : `<p class="callout">${tr('Nothing booked from today for a week. Bookings are made on the project card, in the calendar.')}</p>`}
+    ${unbooked.length ? `<section class="today-sec"><h2 class="panel-h">${tr('On site, no visit booked')} <span class="today-n">${unbooked.length}</span></h2><ul class="today-list">${unbooked.map((p) => `<li><a class="today-row" href="#/p/${esc(p.id)}"><span class="today-t">${esc(p.ref)} · ${esc(p.name)}</span><span class="today-s">${esc(p.location || '')}</span></a> <a class="btn btn-sm btn-ghost" href="#/handover/${esc(p.id)}">${tr('Handover record')}</a></li>`).join('')}</ul></section>` : ''}
   </div>`;
   $$('[data-site-mine]', app).forEach((b) => b.addEventListener('click', () => { mineOnly = !!b.dataset.siteMine; siteView(app, user); }));
   bindChecklists(app);

@@ -921,7 +921,20 @@ function parseSchedule(textIn) {
   if (named2) cells = cells.slice(1);
   const numOf = (v) => { const n = Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
   return cells.flatMap((r) => {
-    const v = {}; map.forEach((k, i) => { if (k && r[i] != null && r[i] !== '') v[k] = r[i]; });
+    const v = {};
+    if (named2) map.forEach((k, i) => { if (k && r[i] != null && r[i] !== '') v[k] = r[i]; });
+    else {
+      // No header (BP-K-46): read the cells by what they hold — numbers are width, height, quantity in that order; a short code
+      // with a digit (W01, D2) is the reference; the other words are the description.
+      const cellsIn = r.filter((c) => c !== '');
+      const isNum = (c) => /^[\d\s.,]+(mm)?$/i.test(c);
+      const nums = cellsIn.filter(isNum), words = cellsIn.filter((c) => !isNum(c));
+      const code = words.find((c) => c.length <= 10 && !/\s/.test(c) && /\d/.test(c));
+      if (code) v.ref = code;
+      const desc = words.filter((c) => c !== code).join(' ');
+      if (desc) v.system = desc;
+      if (nums[0]) v.widthMm = nums[0]; if (nums[1]) v.heightMm = nums[1]; if (nums[2]) v.qty = nums[2];
+    }
     if (!v.system && !v.ref && !v.widthMm) return [];
     const desc = [v.system, v.material].filter(Boolean).join(' ');
     return [{ ...newProduct(), ref: (v.ref || '').slice(0, 20), system: v.system || '', material: v.material || '', kind: guessKind(desc), frame: guessFrame(desc),

@@ -35,6 +35,8 @@ const busy = async (btn, fn) => { if (btn.disabled) return; btn.disabled = true;
 // Coming from the quote form: offer the same email address, so the enquiry shows up in the portal.
 try { const e = JSON.parse(sessionStorage.getItem('bp-enquiry') || '{}').email; if (e) $$('input[type=email]', root).forEach((i) => { if (!i.value) i.value = e; }); } catch { /* ignore */ }
 
+// On the live site the demo sign-in leaves the page, not just hidden (BP-K-29); demo mode only exists without keys.
+if (store.mode !== 'demo') $$('[data-demo]', root).forEach((el) => el.remove());
 if (store.mode === 'demo') {
   $('[data-demo]', root).hidden = false;
   $$('[data-demo-login]', root).forEach((b) => b.addEventListener('click', async () => {

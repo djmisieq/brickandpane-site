@@ -65,7 +65,7 @@ export function stageDialog(p, to = '') {
 // ---------- + New ----------
 export function newDialog(user, kind = 'project') {
   const d = dialog('qd-new', `${head(tr('New'))}
-    <div class="seg qd-tabs" role="tablist">${[['project', 'Project from a call'], ['task', 'Task']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === kind}" class="${k === kind ? 'is-on' : ''}" data-new-kind="${k}">${tr(l)}</button>`).join('')}</div>
+    <div class="seg qd-tabs" role="tablist">${[['project', 'Project from a call'], ['enquiry', 'Enquiry'], ['task', 'Task']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === kind}" class="${k === kind ? 'is-on' : ''}" data-new-kind="${k}">${tr(l)}</button>`).join('')}</div>
     <form class="qd-body" data-new="project" ${kind === 'project' ? '' : 'hidden'} novalidate>
       <div class="field"><label for="qn-name">${tr('Project name')}</label><input id="qn-name" name="name" required maxlength="200" placeholder="${esc(tr('e.g. Rear sliders, Hackney'))}"></div>
       <div class="field"><label for="qn-loc">${tr('Site / postcode')}</label><input id="qn-loc" name="location" maxlength="200"></div>
@@ -78,6 +78,16 @@ export function newDialog(user, kind = 'project') {
       <div class="field"><label for="qn-am">${tr('Account manager')}</label><select id="qn-am" name="am"><option value="${esc(user.id)}">${esc(user.full_name || tr('me'))}</option></select></div>
       <p class="hint">${tr('The project starts at Received. The client gets nothing until you invite them.')}</p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Create the project')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
+    </form>
+    <form class="qd-body" data-new="enquiry" ${kind === 'enquiry' ? '' : 'hidden'} novalidate>
+      <div class="field-row"><div class="field"><label for="qe-name">${tr('Name')}</label><input id="qe-name" name="name" required maxlength="200"></div>
+        <div class="field"><label for="qe-co">${tr('Company')}</label><input id="qe-co" name="company" maxlength="200"></div></div>
+      <div class="field-row"><div class="field"><label for="qe-mail">${tr('Email address')}</label><input id="qe-mail" name="email" type="email" required maxlength="200"></div>
+        <div class="field"><label for="qe-tel">${tr('Phone')}</label><input id="qe-tel" name="phone" type="tel" maxlength="60"></div></div>
+      <div class="field"><label for="qe-loc">${tr('Site / postcode')}</label><input id="qe-loc" name="location" maxlength="200"></div>
+      <div class="field"><label for="qe-msg">${tr('What they want')}</label><textarea id="qe-msg" name="message" rows="3" maxlength="10000"></textarea></div>
+      <p class="hint">${tr('It joins Enquiries like one from the website; turn it into a project from there. Nothing is emailed to them.')}</p>
+      <div class="qd-acts"><button class="btn" type="submit">${tr('Add the enquiry')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>
     <form class="qd-body" data-new="task" ${kind === 'task' ? '' : 'hidden'} novalidate>
       <div class="field"><label for="qt-title">${tr('Task')}</label><input id="qt-title" name="title" required maxlength="300"></div>
@@ -105,6 +115,14 @@ export function newDialog(user, kind = 'project') {
       }
       d.close(); toast(tr('Project created.'), { tone: 'ok' }); location.hash = `#/p/${id}`;
     } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+  });
+  $('[data-new="enquiry"]', d).addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.currentTarget;
+    if (!f.name.value.trim()) { f.name.focus(); toast(tr('Write their name.'), { tone: 'error' }); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.value.trim())) { f.email.focus(); toast(tr('Write their email address.'), { tone: 'error' }); return; }
+    const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
+    try { const id = await store.addRequest({ name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), company: f.company.value.trim(), location: f.location.value.trim(), message: f.message.value.trim() }); d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
+    catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-new="task"]', d).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
