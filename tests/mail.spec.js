@@ -154,13 +154,12 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   await expect(c.locator('[data-pick="mail:mail-1:0"]')).not.toBeChecked();
   const docs = c.locator('[data-pick^="doc:"]');
   await expect(docs).toHaveCount(3);
-  await docs.first().check();
+  for (const d of await docs.all()) await d.check(); // every document of the project: the total is over 10 MB whatever the order
   await c.locator('[data-pick="mail:mail-1:0"]').check();
-  await c.locator('[data-pick^="doc:"]').nth(1).check();
   await expect(c.locator('.mx-warn')).toContainText('Over 10 MB');
   await c.locator('[data-mx-review]').click();
   const rv = page.locator('[data-mx-review-step]');
-  await expect(rv.locator('.mx-rv-files li')).toHaveCount(3);
+  await expect(rv.locator('.mx-rv-files li')).toHaveCount(4);
   await expect(rv.locator('.mx-warn')).toContainText('Over 10 MB');
   await expect(rv).toContainText('Hartley Road');
 });
