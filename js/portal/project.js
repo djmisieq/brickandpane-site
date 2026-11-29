@@ -141,7 +141,7 @@ function feed(d, ctx) {
     push(t.created_at, 'task', '☐', `${esc(tr('Task'))}: ${esc(t.title)}`, esc([who(t.assignee_id), t.due_on ? tr('by {date}', { date: fmtDay(t.due_on) }) : '', t.template_id ? tr('from the stage playbook') : ''].filter(Boolean).join(' · ')), who(t.created_by));
     if (t.done_at) push(t.done_at, 'task', '☑', `${esc(tr('Done'))}: ${esc(t.title)}`, t.note ? esc(t.note) : '', who(t.done_by));
   });
-  (mail || []).forEach((m) => push(m.sent_at, 'mail', m.direction === 'out' ? '↗' : '↙', `${esc(m.subject || tr('(no subject)'))}`, esc(m.direction === 'out' ? `${tr('To')} ${(m.to_addrs || []).join(', ')}` : `${m.from_name || ''} <${m.from_addr}>`), '', true, `data-feed-mail="${esc(m.id)}"`));
+  (mail || []).forEach((m) => push(m.sent_at, 'mail', m.direction === 'out' ? '↗' : '↙', `<a href="#/mail/${esc(m.id)}" class="feed-mail-a">${esc(m.subject || tr('(no subject)'))}</a>`, esc(m.direction === 'out' ? `${tr('To')} ${(m.to_addrs || []).join(', ')}` : `${m.from_name || ''} <${m.from_addr}>`), '', true, `data-feed-mail="${esc(m.id)}"`));
   (costs?.costs || []).forEach((c) => push(c.created_at, 'money', '£', `${esc(tr(c.status === 'requested' ? 'Supplier asked' : 'Supplier quote'))}: ${esc(c.supplier)}`, c.status === 'requested' ? '' : esc(fmtMoney(c.net_gbp ?? c.amount)), '', true));
   (bookings || []).forEach((b) => push(b.created_at, 'booking', '📅', `${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}: ${esc(fmtDay(b.starts_on))}${b.ends_on !== b.starts_on ? ` – ${esc(fmtDay(b.ends_on))}` : ''}`, esc([nameOf(b.crew_company_id), who(b.staff_id), b.note].filter(Boolean).join(' · ')), who(b.created_by)));
   // The log of links and key facts (migration 0049), in words.
@@ -423,7 +423,8 @@ export async function projectView(app, id, ctx) {
   bindLinkers(app);
   bindReqFiles();
   $$('[data-feed]', app).forEach((b) => b.addEventListener('click', () => { feedFilter = b.dataset.feed; redraw(); }));
-  $$('[data-feed-mail]', app).forEach((li) => li.addEventListener('click', () => { activeTab = 'mail'; redraw(); }));
+  // An email in the feed opens that email in its conversation in Email (mail client, agent B).
+  $$('[data-feed-mail]', app).forEach((li) => li.addEventListener('click', (e) => { if (e.target.closest('a, button')) return; location.hash = `#/mail/${encodeURIComponent(li.dataset.feedMail)}`; }));
   $('[data-new-quote]', app)?.addEventListener('click', async (e) => {
     const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
     try { location.hash = `#/quotes/${await newQuoteFor(d)}`; } catch (err) { b.disabled = false; toast(tr(err.message)); }

@@ -161,7 +161,7 @@ const need = (s) => { const u = me(s); if (!u) throw new Error('Please sign in.'
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DEMO_ATTS = {
   'mail-1': [{ name: 'threshold-detail.pdf', type: 'application/pdf', size: 1200, part: '2', enc: 'base64', path: null }],
-  'mail-3': [{ name: 'Frames offer.docx', type: DOCX, size: 1500, part: '2', enc: 'base64', path: null }, { name: 'frames-drawing.pdf', type: 'application/pdf', size: 1200, part: '3', enc: 'base64', path: null }],
+  'mail-3': [{ name: 'Okna-offer-114.pdf', type: 'application/pdf', size: 1840000, part: '2', enc: 'base64', path: null }, { name: 'frame-section.jpg', type: 'image/jpeg', size: 620000, part: '3', enc: 'base64', path: null }],
 };
 // The thread of a mail, as public.mail_thread_key() (0059): subject without Re:/Fwd: and the other side.
 const threadKey = (m) => `${String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').replace(/\s+/g, ' ').toLowerCase().trim()}|${String((m.direction === 'out' ? (m.to_addrs || [])[0] : m.from_addr) || '').toLowerCase()}`;

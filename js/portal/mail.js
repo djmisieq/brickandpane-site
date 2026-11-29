@@ -1,43 +1,69 @@
 // Mail in the CRM (migration 0035, plan: brickandpane-docs/docs/PLAN-WLASNY-CRM.md). STAFF ONLY: imported by admin.js
-// alone. A READ-ONLY copy of the Zimbra mailboxes (contact@ whole, chris@ and kate@ for known people only), shown on
-// the project it belongs to and, for what matches no project, in the Mail view.
-// Replies (stage 1b, migration 0045): written on the project and sent only when the person ticks that they checked
-// the recipients and the text and presses Send (mail-send checks both). Nothing is sent on its own.
+// alone. A copy of the Zimbra mailboxes (contact@ whole, chris@ and kate@ for known people only), read as a mail
+// client in the Email view (mail client, agent B, 29.11.2026) and shown on the project it belongs to.
+// Writing (reply, reply all, forward, new) is one composer, js/portal/mail-compose.js: nothing goes until the person
+// checks it on the "Check and send" screen and presses Send there (mail-send gets confirm:true only from that button).
 import { store } from './store.js';
 import { esc, fmtDate, ago, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
-import { linker, bindLinkers, picked } from './linker.js';
+import { linker, bindLinkers, picked, fold } from './linker.js';
+import { ICON } from './icons.js';
+import { compose, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
 
 const KINDS = { client: 'Client', supplier: 'Supplier', other: 'Other' };
-const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export async function loadMail(pid) {
   if (!store.listMail) return null;
   const [list, keywords] = await Promise.all([store.listMail({ pid }).catch(() => null), store.listMailKeywords ? store.listMailKeywords(pid).catch(() => []) : []]);
   return list == null ? null : Object.assign(list, { keywords });
 }
-let boxes = null; // the company mailboxes that can send
-const loadBoxes = async () => (boxes ||= store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : []);
-let draft = null; // { pid, reply_to, from, to, cc, subject, text }
 
-function item(m, { projects = null } = {}) {
-  const files = (m.attachments || []).map((a) => a.path
-    ? `<button type="button" class="q-link" data-mail-file="${esc(a.path)}">${esc(a.name)}</button> <span class="note">${esc(size(a.size))}</span>`
-    : `<span class="note">${esc(a.name)} (${tr('in Zimbra only')})</span>`).join(' · ');
-  const assign = projects ? `<form class="mail-assign" data-mail-assign>
-      ${linker({ id: `ma-${m.id}`, label: tr('Project'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…') })}
-      <button class="btn btn-sm btn-ghost" type="submit">${tr('File on project')}</button>
-      ${m.direction === 'in' ? `<button class="btn btn-sm btn-ghost" type="button" data-mail-known="${esc(m.from_addr)}">${tr('Add sender as contact')}</button>` : ''}
-      ${!m.dismissed ? `<button class="btn btn-sm btn-ghost" type="button" data-mail-dismiss>${tr('Not for the CRM')}</button>` : ''}
-    </form>` : '';
-  // CRM UI 2: a row as in a mail client: the sender's initials, who and when on top, the subject, a line of the text.
+// ---------- shared bits ----------
+const initials = (s) => esc(String(s || '').replace(/[<@].*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?');
+const avClass = (s) => `av-${[...String(s || '')].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0)}`;
+const avatar = (s, cls = 'mail-av') => `<span class="avatar ${cls} ${avClass(s)}" aria-hidden="true">${initials(s)}</span>`;
+// A chip per attachment: the kind of file, its name and its size; it opens the viewer (or saves the file).
+const fileChips = (m) => (m.attachments || []).length ? `<ul class="mx-chips" aria-label="${esc(tr('Attachments'))}">${m.attachments.map((a, i) => `<li><button type="button" class="mx-chip" data-mx-att="${i}" title="${esc(tr('Open {name}', { name: a.name }))}">${fileBadge(a)}<span class="mx-chip-n">${esc(a.name)}</span><span class="mx-chip-s">${esc(fmtSize(a.size))}</span></button></li>`).join('')}</ul>` : '';
+// The text as written, the quoted history folded away under "…" (as mail clients do).
+const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+function bodyHtml(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const hdr = lines.findIndex((l) => /^\s*(On .{4,200} wrote:|W dniu .{4,200} napisał(a)?:|-{4,}\s*(Original Message|Forwarded message|Wiadomość oryginalna)\s*-{4,})\s*$/i.test(l));
+  let cut = hdr;
+  if (cut < 0) { // a block of "> " lines at the end
+    let i = lines.length - 1; while (i >= 0 && (!lines[i].trim() || /^\s*>/.test(lines[i]))) i -= 1;
+    if (i < lines.length - 1 && lines.slice(i + 1).some((l) => /^\s*>/.test(l))) cut = i + 1;
+  }
+  const own = (cut >= 0 ? lines.slice(0, cut) : lines).join('\n').replace(/\s+$/, '');
+  const quoted = cut >= 0 ? lines.slice(cut).join('\n').trim() : '';
+  return `<div class="mail-text mx-text">${linkify(esc(own))}</div>${quoted ? `<details class="mx-quote"><summary aria-label="${esc(tr('Show the quoted text'))}" title="${esc(tr('Show the quoted text'))}">•••</summary><div class="mx-quote-b">${linkify(esc(quoted))}</div></details>` : ''}`;
+}
+
+// ---------- on a project ----------
+// Threads (UX audit U3): replies hang under the email they answer (In-Reply-To), the rest by subject without
+// "Re:/Fwd:" and the other side of the conversation. Newest email first in each, newest thread first.
+const subjKey = (s) => String(s || '').toLowerCase().replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/g, '').replace(/\s+/g, ' ').trim();
+export function threads(list) {
+  if (list.some((m) => m.thread_id)) { // the server grouped them (mailThreads): keep its grouping
+    const g = new Map(); list.forEach((m) => { const k = m.thread_id || `id:${m.id}`; g.set(k, [...(g.get(k) || []), m]); });
+    return [...g.values()].map((ms) => ms.sort((a, b) => b.sent_at.localeCompare(a.sent_at))).sort((a, b) => b[0].sent_at.localeCompare(a[0].sent_at));
+  }
+  const byMsg = new Map(list.filter((m) => m.message_id).map((m) => [m.message_id, m]));
+  const byId = new Map(list.map((m) => [m.id, m]));
+  const root = (m, seen = new Set()) => { const up = m.in_reply_to && (byMsg.get(m.in_reply_to) || byId.get(m.in_reply_to)); if (!up || seen.has(up.id)) return m; seen.add(up.id); return root(up, seen); };
+  const groups = new Map();
+  const party = (m) => String((m.direction === 'out' ? (m.to_addrs || [])[0] : m.from_addr) || '').toLowerCase();
+  list.forEach((m) => { const r = root(m); const k = subjKey(r.subject) ? `${subjKey(r.subject)}|${party(r)}` : `id:${r.id}`; groups.set(k, [...(groups.get(k) || []), m]); });
+  return [...groups.values()].map((ms) => ms.sort((a, b) => b.sent_at.localeCompare(a.sent_at))).sort((a, b) => b[0].sent_at.localeCompare(a[0].sent_at));
+}
+
+function item(m) {
   const out = m.direction === 'out', waiting = !out && !m.handled_at;
   const party = out ? (m.to_addrs || [])[0] || '' : m.from_name || m.from_addr || '';
   const snip = String(m.body_text || '').replace(/^>.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 140);
-  // CRM UI 3 (F): in the Mail view one email is open at a time and, on a computer, reads in the pane beside the list.
-  return `<details class="mail${out ? ' is-out' : ''}${waiting ? ' is-waiting' : ''}" data-mail="${esc(m.id)}"${projects ? ' name="mail-open"' : ''}>
+  return `<details class="mail${out ? ' is-out' : ''}${waiting ? ' is-waiting' : ''}" data-mail="${esc(m.id)}">
     <summary>
-      <span class="avatar mail-av av-${[...party].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 8, 0)}" aria-hidden="true">${esc(party.replace(/[<@].*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?')}</span>
+      ${avatar(party)}
       <span class="mail-dir" aria-label="${tr(out ? 'Sent' : 'Received')}">${out ? '↗' : '↙'}</span>
       <span class="mail-who">${out ? `${tr('To')} ${esc((m.to_addrs || []).join(', '))}` : `<strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` <span class="mail-addr">&lt;${esc(m.from_addr)}&gt;</span>` : ''}`}</span>
       <span class="mail-when" title="${esc(fmtDate(m.sent_at, true))}">${(m.attachments || []).length ? `<span class="mail-clip">📎 ${(m.attachments || []).length}</span> ` : ''}${esc(ago(m.sent_at))}</span>
@@ -45,48 +71,38 @@ function item(m, { projects = null } = {}) {
       ${snip ? `<span class="mail-snip">${esc(snip)}</span>` : ''}
     </summary>
     <div class="mail-body">
-      ${projects ? `<div class="mail-read-h"><h2>${esc(m.subject || tr('(no subject)'))}</h2><p class="note">${out ? `${tr('To')} ${esc((m.to_addrs || []).join(', '))}` : `<strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` &lt;${esc(m.from_addr)}&gt;` : ''}`}</p></div>` : ''}
       <p class="note">${esc(fmtDate(m.sent_at, true))} · ${esc(m.account)}${m.folder !== 'INBOX' ? ` / ${esc(m.folder)}` : ''}${(m.cc_addrs || []).length ? ` · ${tr('Cc')} ${esc(m.cc_addrs.join(', '))}` : ''}</p>
-      <div class="mail-text">${esc(m.body_text || '')}</div>
-      ${files ? `<p class="mail-files">${files}</p>` : ''}
-      ${projects ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-mail-reply>${tr('Reply')}</button>`}
-      ${m.direction === 'in' ? `<button type="button" class="btn btn-sm btn-ghost" data-mail-handled="${m.handled_at ? '' : '1'}">${m.handled_at ? tr('Mark as waiting for us') : tr('Mark as dealt with')}</button>` : ''}
-      ${assign}
-      ${projects ? '' : `<details class="mail-move"><summary class="note">${tr('Not this project? Move it')}</summary><form class="mail-assign" data-mail-assign>
+      ${bodyHtml(m.body_text)}
+      ${fileChips(m)}
+      <div class="mx-inline-acts">
+        <button type="button" class="btn btn-sm btn-ghost" data-mail-reply>${MI.reply}<span>${tr('Reply')}</span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-mail-forward>${MI.forward}<span>${tr('Forward')}</span></button>
+        ${m.direction === 'in' ? `<button type="button" class="btn btn-sm btn-ghost" data-mail-handled="${m.handled_at ? '' : '1'}">${m.handled_at ? tr('Mark as waiting for us') : tr('Mark as dealt with')}</button>` : ''}
+        <a class="btn btn-sm btn-text" href="#/mail/${esc(m.id)}">${tr('Open in Email')}</a>
+      </div>
+      <details class="mail-move"><summary class="note">${tr('Not this project? Move it')}</summary><form class="mail-assign" data-mail-assign>
         ${linker({ id: `mm-${m.id}`, label: tr('Move to project'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…') })}
-        <button class="btn btn-sm btn-ghost" type="submit">${tr('Move here')}</button></form></details>`}
+        <button class="btn btn-sm btn-ghost" type="submit">${tr('Move here')}</button></form></details>
     </div>
   </details>`;
 }
-
-// On a project: its mail, newest first.
-// Threads (UX audit U3): replies hang under the email they answer (In-Reply-To), the rest by subject without
-// "Re:/Fwd:". A thread whose newest email came in and is not dealt with is "waiting for us".
-const subjKey = (s) => String(s || '').toLowerCase().replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/g, '').replace(/\s+/g, ' ').trim();
-export function threads(list) {
-  const byMsg = new Map(list.filter((m) => m.message_id).map((m) => [m.message_id, m]));
-  const root = (m, seen = new Set()) => { const up = m.in_reply_to && byMsg.get(m.in_reply_to); if (!up || seen.has(up.id)) return m; seen.add(up.id); return root(up, seen); };
-  const groups = new Map();
-  // The other side of the conversation: who wrote to us, or whom we wrote to. Same subject with someone else = another thread.
-  const party = (m) => String((m.direction === 'out' ? (m.to_addrs || [])[0] : m.from_addr) || '').toLowerCase();
-  list.forEach((m) => { const r = root(m); const k = subjKey(r.subject) ? `${subjKey(r.subject)}|${party(r)}` : `id:${r.id}`; groups.set(k, [...(groups.get(k) || []), m]); });
-  return [...groups.values()].map((ms) => ms.sort((a, b) => b.sent_at.localeCompare(a.sent_at))).sort((a, b) => b[0].sent_at.localeCompare(a[0].sent_at));
-}
-const threadBox = (ms, opts) => {
-  if (ms.length === 1) return item(ms[0], opts);
+const threadBox = (ms) => {
+  if (ms.length === 1) return item(ms[0]);
   const last = ms[0], waiting = last.direction === 'in' && !last.handled_at;
   return `<section class="mail-thread${waiting ? ' is-waiting' : ''}" aria-label="${esc(last.subject || tr('(no subject)'))}">
     <h3 class="mail-thread-h"><span>${esc(last.subject || tr('(no subject)'))}</span> <span class="tag">${tr('{n} emails', { n: ms.length })}</span>${waiting ? ` <span class="tag tone-info">${tr('waiting for us')}</span>` : ''}</h3>
-    ${ms.map((m) => item(m, opts)).join('')}</section>`;
+    ${ms.map((m) => item(m)).join('')}</section>`;
 };
+const resumeBtn = () => `<button type="button" class="btn btn-sm btn-ghost" data-mx-resume ${savedDraft() ? '' : 'hidden'}>${MI.pen}<span>${tr('Continue the draft')}</span></button>`;
+document.addEventListener('mx:draft', () => $$('[data-mx-resume]').forEach((b) => { b.hidden = !savedDraft(); }));
+
 export function mailPanel(list) {
   const head = `<h2 class="panel-h">${tr('Email')} <span class="tag">${tr('staff only')}</span></h2>`;
   if (list == null) return `<section class="mail-panel" data-mail-panel>${head}<p class="hint">${tr('Mail is not available right now.')}</p></section>`;
   return `<section class="mail-panel" data-mail-panel>${head}
-    <p class="hint">${tr('A copy of the Zimbra mailboxes. A reply written here goes out only after you check it and press Send.')}</p>
+    <p class="hint">${tr('A copy of the Zimbra mailboxes. Nothing goes out until you check it on the last screen and press Send.')}</p>
+    <div class="btn-row mx-panel-acts"><button type="button" class="btn btn-sm" data-mail-new>${MI.pen}<span>${tr('New email')}</span></button>${resumeBtn()}<a class="btn btn-sm btn-text" href="#/mail">${tr('All email')}</a></div>
     ${list.length ? `<div class="mail-list">${threads(list).map((ms) => threadBox(ms)).join('')}</div>` : `<p class="hint">${tr('No email with this project’s client yet.')}</p>`}
-    <div data-mail-compose-slot>${composeForm()}</div>
-    ${draft ? '' : `<button type="button" class="btn btn-sm" data-mail-new>${tr('New email')}</button>`}
     <form class="mail-keywords" data-mail-keywords>
       <p class="hint">${tr('Site names: mail with one of these in its subject shows here, e.g. “Avon Run” when a client has several sites.')}</p>
       ${(list.keywords || []).length ? `<ul class="mail-contacts">${list.keywords.map((k) => `<li data-keyword="${esc(k.id)}"><strong>${esc(k.keyword)}</strong> <button type="button" class="q-link" data-keyword-del>${tr('Remove')}</button></li>`).join('')}</ul>` : ''}
@@ -98,65 +114,24 @@ export function mailPanel(list) {
   </section>`;
 }
 
-function composeForm() {
-  if (!draft) return '';
-  const opts = (boxes || []).map((a) => `<option value="${esc(a)}" ${a === draft.from ? 'selected' : ''}>${esc(a)}</option>`).join('');
-  return `<form class="ctl mail-compose" data-mail-compose novalidate>
-    <h3 class="panel-h">${draft.reply_to ? tr('Reply') : tr('New email')}</h3>
-    <div class="field-row"><div class="field"><label for="mc-from">${tr('From')}</label><select id="mc-from" name="from">${opts}</select></div>
-      <div class="field"><label for="mc-to">${tr('To')}</label><input id="mc-to" name="to" value="${esc(draft.to)}" autocomplete="off"></div></div>
-    <div class="field"><label for="mc-cc">${tr('Cc')}</label><input id="mc-cc" name="cc" value="${esc(draft.cc)}" autocomplete="off"></div>
-    <div class="field"><label for="mc-subj">${tr('Subject')}</label><input id="mc-subj" name="subject" maxlength="300" value="${esc(draft.subject)}"></div>
-    <div class="field"><label for="mc-text">${tr('Message')}</label><textarea id="mc-text" name="text" rows="8">
-${esc(draft.text)}</textarea></div>
-    <label class="consent"><input type="checkbox" name="copy_me" checked> <span>${tr('Put a copy in the mailbox it is sent from')}</span></label>
-    <label class="consent mail-confirm"><input type="checkbox" name="confirm"> <span><strong>${tr('I checked the recipients and the text')}</strong></span></label>
-    <div class="btn-row"><button class="btn btn-sm" type="submit">${tr('Send')}</button><button class="btn btn-sm btn-ghost" type="button" data-mail-cancel>${tr('Cancel')}</button></div>
-  </form>`;
-}
-const redrawCompose = (root, pid) => { const slot = $('[data-mail-compose-slot]', root); if (slot) slot.innerHTML = composeForm(); $('[data-mail-new]', root)?.toggleAttribute('hidden', !!draft); bindCompose(root, pid); if (draft) $('#mc-text', root)?.focus(); };
-function bindCompose(root, pid) {
-  const f = $('[data-mail-compose]', root); if (!f) return;
-  // What is typed survives a live redraw of the card.
-  f.addEventListener('input', () => { if (draft) Object.assign(draft, { from: f.from.value, to: f.to.value, cc: f.cc.value, subject: f.subject.value, text: f.text.value }); });
-  $('[data-mail-cancel]', f).addEventListener('click', () => { draft = null; redrawCompose(root, pid); });
-  f.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!f.confirm.checked) { f.confirm.focus(); toast(tr('Tick that you checked the recipients and the text.')); return; }
-    if (!f.to.value.trim()) { f.to.focus(); toast(tr('Add a recipient.')); return; }
-    const btn = $('button[type="submit"]', f); btn.disabled = true;
-    try {
-      const res = await store.sendMail({ from: f.from.value, to: f.to.value, cc: f.cc.value, subject: f.subject.value, text: f.text.value, reply_to: draft?.reply_to || null, project_id: pid, copy_me: f.copy_me.checked, confirm: true });
-      if (res?.error) throw new Error(res.error);
-      draft = null; toast(tr('Sent.')); redrawCompose(root, pid);
-    } catch (err) { btn.disabled = false; toast(tr(err.message)); }
-  });
-}
-
 export function bindMail(root, pid = null) {
+  const msgs = () => store.listMail({ pid }).catch(() => []);
+  const msgOf = async (el) => (await msgs()).find((x) => x.id === el.closest('[data-mail]').dataset.mail);
   // Dealt with (0053): CRM-side only, nothing changes in the mailbox; "Email came in, our move" stops showing it.
   $$('[data-mail-handled]', root).forEach((b) => b.addEventListener('click', async () => {
     try { await store.markMailHandled(b.closest('[data-mail]').dataset.mail, !!b.dataset.mailHandled); toast(tr(b.dataset.mailHandled ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
-  if (pid) {
-    loadBoxes().then(() => { if (draft && draft.pid === pid && !draft.from) draft.from = boxes[0] || ''; redrawCompose(root, pid); });
-    if (draft && draft.pid !== pid) draft = null;
-    $('[data-mail-new]', root)?.addEventListener('click', async () => { await loadBoxes(); draft = { pid, reply_to: null, from: boxes.includes('contact@brickandpane.co.uk') ? 'contact@brickandpane.co.uk' : boxes[0] || '', to: '', cc: '', subject: '', text: '' }; redrawCompose(root, pid); });
-    $$('[data-mail-reply]', root).forEach((b) => b.addEventListener('click', async () => {
-      await loadBoxes();
-      const m = (await store.listMail({ pid }).catch(() => [])).find((x) => x.id === b.closest('[data-mail]').dataset.mail); if (!m) return;
-      const to = m.direction === 'in' ? m.from_addr : (m.to_addrs || []).join(', ');
-      const quote = (m.body_text || '').split('\n').map((l) => `> ${l}`).join('\n');
-      draft = { pid, reply_to: m.id, from: boxes.includes(m.account) ? m.account : boxes[0] || '', to, cc: '', subject: /^re:/i.test(m.subject || '') ? m.subject : `Re: ${m.subject || ''}`, text: `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who: m.from_name || m.from_addr })}\n${quote}` };
-      redrawCompose(root, pid);
-    }));
-  }
-  // Filing an email on a project, or moving it from the wrong one (projects audit 26.11.2026).
+  $('[data-mail-new]', root)?.addEventListener('click', () => compose({ mode: 'new', pid }));
+  $('[data-mx-resume]', root)?.addEventListener('click', () => resume());
+  $$('[data-mail-reply]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) compose({ mode: 'reply', m, pid }); }));
+  $$('[data-mail-forward]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) compose({ mode: 'forward', m, pid }); }));
+  $$('[data-mx-att]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) openAttachment(m, +b.dataset.mxAtt); }));
+  // Moving an email from the wrong project (projects audit 26.11.2026).
   bindLinkers(root);
   $$('[data-mail-assign]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const to = picked(f, 'project');
     if (!to) { $('[data-linker-input]', f)?.focus(); toast(tr('Choose a project first.')); return; }
-    try { await store.assignMail(f.closest('[data-mail]').dataset.mail, to.id); toast(tr(pid ? 'Moved to the other project.' : 'Filed on the project.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.assignMail(f.closest('[data-mail]').dataset.mail, to.id); toast(tr('Moved to the other project.')); } catch (err) { toast(tr(err.message)); }
   }));
   const kw = $('[data-mail-keywords]', root);
   kw?.addEventListener('submit', async (e) => {
@@ -168,77 +143,251 @@ export function bindMail(root, pid = null) {
   $$('[data-keyword-del]', root).forEach((b) => b.addEventListener('click', async () => {
     try { await store.deleteMailKeyword(b.closest('[data-keyword]').dataset.keyword); } catch (err) { toast(tr(err.message)); }
   }));
-  $$('[data-mail-file]', root).forEach((b) => b.addEventListener('click', async () => {
-    try { const url = await store.mailFileUrl(b.dataset.mailFile); if (url) open(url, '_blank', 'noopener'); else toast(tr('Files are not stored in demo mode.')); } catch (err) { toast(tr(err.message)); }
-  }));
 }
 
-let filter = 'unassigned';
+// ---------- the Email view: a mail client ----------
+// Mailbox (all / one), folder (received / sent), "to answer", "not on a project" and a search; the list of
+// conversations on the left, the open one on the right (on a phone: the list, then the conversation full screen).
+const vs = { account: '', folder: 'in', needs: false, loose: false, q: '' };
+const openMsgs = new Set(); let openFor = null; // emails unfolded in the open conversation
 
-// The Mail view: what matches no project (strangers writing to contact@, new suppliers), or everything.
+async function fetchMail() {
+  if (store.mailThreads) {
+    try {
+      const res = await store.mailThreads({ account: vs.account || undefined, q: vs.q || undefined, limit: 200 });
+      const flat = (res || []).flatMap((t) => (Array.isArray(t.messages) ? t.messages.map((m) => ({ thread_id: t.id, projects: t.projects, ...m })) : [t]));
+      if (flat.length || !store.listMail) return flat;
+    } catch { /* the older list below */ }
+  }
+  return store.listMail ? store.listMail({}) : [];
+}
+function toThreads(list) {
+  return threads(list).map((desc) => {
+    const ms = [...desc].reverse(), last = desc[0];
+    const projects = [...new Set(ms.flatMap((m) => m.projects || (m.project_id ? [m.project_id] : [])))];
+    const people = [...new Set(ms.map((m) => (m.direction === 'out' ? tr('me') : (m.from_name || m.from_addr || '').split(/\s+/)[0])))];
+    return {
+      id: ms[0].id, ms, last, subject: ms[0].subject || last.subject || '', projects,
+      waiting: last.direction === 'in' && !last.handled_at, hasIn: ms.some((m) => m.direction === 'in'), hasOut: ms.some((m) => m.direction === 'out'),
+      dismissed: ms.every((m) => m.dismissed), files: ms.reduce((n, m) => n + (m.attachments || []).length, 0), accounts: new Set(ms.map((m) => String(m.account || '').toLowerCase())),
+      party: (ms.find((m) => m.direction === 'in')?.from_name || ms.find((m) => m.direction === 'in')?.from_addr || (last.to_addrs || [])[0] || ''),
+      people, hay: fold(ms.map((m) => [m.subject, m.from_name, m.from_addr, ...(m.to_addrs || []), ...(m.cc_addrs || []), m.body_text, ...(m.attachments || []).map((a) => a.name)].join(' ')).join(' ')),
+    };
+  });
+}
+// In a mailbox and a folder: an email of the conversation came to (or went from) that mailbox in that direction.
+const matches = (t, { skip = '' } = {}) => t.ms.some((m) => (!vs.account || String(m.account || '').toLowerCase() === vs.account.toLowerCase()) && (vs.folder === 'sent' ? m.direction === 'out' : m.direction === 'in'))
+  && (skip === 'needs' || !vs.needs || t.waiting)
+  && (skip === 'loose' || !vs.loose || (!t.projects.length && !t.dismissed))
+  && (!vs.q || fold(vs.q).split(/\s+/).filter(Boolean).every((w) => t.hay.includes(w)));
+
+function row(t, sel, projects) {
+  const p = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean)[0];
+  const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return `<li><a class="mx-row${t.waiting ? ' is-waiting' : ''}${sel ? ' is-sel' : ''}" href="#/mail/${esc(t.id)}" data-thread="${esc(t.id)}" ${sel ? 'aria-current="true"' : ''}>
+    ${avatar(t.party, 'mail-av mx-av')}
+    <span class="mx-row-who">${t.waiting ? `<span class="mx-dot" title="${esc(tr('To answer'))}"></span><span class="visually-hidden">${tr('To answer')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
+    <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
+    <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
+    <span class="mx-row-snip">${t.last.direction === 'out' ? `<span class="mx-you">${tr('You:')}</span> ` : ''}${esc(snip)}</span>
+    ${p || t.last.handled_at ? `<span class="mx-row-tags">${p ? `<span class="mx-ptag">${esc(p.ref)}</span>` : ''}${t.last.direction === 'in' && t.last.handled_at ? `<span class="mx-ok">${tr('dealt with')}</span>` : ''}</span>` : ''}
+  </a></li>`;
+}
+
+function msgHtml(m, open) {
+  const out = m.direction === 'out';
+  const who = m.from_name || m.from_addr || '';
+  const snip = String(m.body_text || '').replace(/^\s*>.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 110);
+  return `<details class="mx-msg${out ? ' is-out' : ''}" data-mail="${esc(m.id)}" ${open ? 'open' : ''}>
+    <summary class="mx-msg-h">
+      ${avatar(out ? who || m.account : who, 'mail-av mx-av')}
+      <span class="mx-msg-from"><strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` <span class="mx-addr">&lt;${esc(m.from_addr)}&gt;</span>` : ''}</span>
+      <time class="mx-msg-when" datetime="${esc(m.sent_at)}" title="${esc(fmtDate(m.sent_at, true))}">${esc(fmtDate(m.sent_at, true))}</time>
+      <span class="mx-msg-to">${tr('to')} ${esc((m.to_addrs || []).join(', '))}${(m.cc_addrs || []).length ? ` · ${tr('Cc')} ${esc(m.cc_addrs.join(', '))}` : ''}</span>
+      <span class="mx-msg-snip">${(m.attachments || []).length ? `${MI.clip} ` : ''}${esc(snip)}</span>
+    </summary>
+    <div class="mx-msg-b">
+      ${bodyHtml(m.body_text)}
+      ${fileChips(m)}
+      <p class="mx-msg-meta note">${tr('Mailbox')}: ${esc(m.account || '')}${m.folder && m.folder !== 'INBOX' ? ` / ${esc(m.folder === 'CRM' ? tr('sent from the CRM') : m.folder)}` : ''}${m.direction === 'in' && m.handled_at ? ` · ${tr('dealt with')}` : ''}</p>
+      <div class="mx-msg-acts">
+        <button type="button" class="btn btn-sm btn-ghost" data-mx-do="reply">${MI.reply}<span>${tr('Reply')}</span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-mx-do="replyAll">${MI.replyAll}<span>${tr('Reply all')}</span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-mx-do="forward">${MI.forward}<span>${tr('Forward')}</span></button>
+      </div>
+    </div>
+  </details>`;
+}
+
+function pane(t, projects) {
+  if (!t) return `<div class="mx-empty-pane"><span class="mx-empty-ico" aria-hidden="true">${MI.reply}</span><p>${tr('Choose an email on the left to read it here.')}</p></div>`;
+  const ps = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean);
+  const target = [...t.ms].reverse().find((m) => m.direction === 'in') || t.last;
+  const lastIn = target.direction === 'in';
+  if (openFor !== t.id) { openMsgs.clear(); openFor = t.id; }
+  const shown = (m, i) => i === t.ms.length - 1 || openMsgs.has(m.id);
+  return `<article class="mx-thread" data-mx-thread="${esc(t.id)}" aria-labelledby="mx-subj">
+    <header class="mx-th-h">
+      <button type="button" class="icon-btn mx-back" data-mx-back aria-label="${esc(tr('Back to the list'))}">${MI.back}</button>
+      <div class="mx-th-title">
+        <h2 id="mx-subj" tabindex="-1">${esc(t.subject || tr('(no subject)'))}</h2>
+        <p class="mx-th-tags">${ps.length ? ps.map((p) => `<a class="mx-ptag" href="#/p/${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</a>`).join(' ') : `<span class="mx-loose">${tr('Not on a project')}</span>`}
+          ${t.ms.length > 1 ? `<span class="mx-pill">${tr('{n} emails', { n: t.ms.length })}</span>` : ''}${t.waiting ? `<span class="mx-pill is-wait">${tr('To answer')}</span>` : ''}</p>
+      </div>
+      ${lastIn ? `<button type="button" class="btn btn-sm btn-ghost mx-th-done" data-mx-handled="${t.last.handled_at ? '' : '1'}" aria-label="${esc(tr(t.last.handled_at ? 'Mark as waiting for us' : 'Mark as dealt with'))}" title="${esc(tr(t.last.handled_at ? 'Mark as waiting for us' : 'Mark as dealt with'))}">${t.last.handled_at ? MI.undo : MI.done}<span aria-hidden="true">${tr(t.last.handled_at ? 'Mark as waiting for us' : 'Mark as dealt with')}</span></button>` : ''}
+    </header>
+    <div class="mx-acts" role="toolbar" aria-label="${esc(tr('Actions'))}">
+      ${[['reply', 'Reply', MI.reply, 'btn btn-sm'], ['replyAll', 'Reply all', MI.replyAll], ['forward', 'Forward', MI.forward]].map(([k, l, ic, cls = 'btn btn-sm btn-ghost']) => `<button type="button" class="${cls}" data-mx-act="${k}" aria-label="${esc(tr(l))}" title="${esc(tr(l))}">${ic}<span aria-hidden="true">${tr(l)}</span></button>`).join('')}
+      <button type="button" class="btn btn-sm btn-ghost" data-mx-pin aria-expanded="false" aria-controls="mx-pin" aria-label="${esc(tr(ps.length ? 'Move to project' : 'Pin to project'))}" title="${esc(tr(ps.length ? 'Move to project' : 'Pin to project'))}">${MI.pin}<span aria-hidden="true">${tr(ps.length ? 'Move to project' : 'Pin to project')}</span></button>
+      <details class="mx-more"><summary class="icon-btn" aria-label="${esc(tr('More'))}" title="${esc(tr('More'))}">${ICON.more}</summary>
+        <div class="mx-more-m">
+          ${lastIn ? `<button type="button" class="linkish" data-mail-known="${esc(target.from_addr)}">${MI.person}<span>${tr('Add sender as contact')}</span></button>` : ''}
+          ${!ps.length && !t.dismissed ? `<button type="button" class="linkish" data-mail-dismiss>${MI.hide}<span>${tr('Not for the CRM')}</span></button>` : ''}
+        </div></details>
+    </div>
+    <form class="mx-pin" id="mx-pin" data-mx-pin-form hidden>
+      ${linker({ id: `mx-pin-${t.id}`, label: tr('Project'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…'), exclude: t.projects })}
+      <button class="btn btn-sm" type="submit">${tr('File on project')}</button>
+    </form>
+    <div class="mx-msgs">${t.ms.map((m, i) => msgHtml(m, shown(m, i))).join('')}</div>
+  </article>`;
+}
+
+function settingsHtml(accounts, contacts, projects) {
+  const open = projects.filter((p) => !['closed'].includes(p.stage));
+  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? tr('known people only') : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
+  return `<section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2>
+      <p class="hint">${tr('Read from Zimbra every few minutes. Nothing is deleted, moved or marked read there.')}</p>
+      <ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
+    <form class="ctl" data-mail-contact>
+      <h2 class="panel-h">${tr('Known contacts')}</h2>
+      <p class="hint">${tr('Mail from these addresses is read from chris@ and kate@ too, and shows on the project chosen. A domain (@okna.pl) covers everyone there.')}</p>
+      ${contacts.length ? `<ul class="mail-contacts">${contacts.map((c) => `<li data-contact="${esc(c.id)}"><strong>${esc(c.match)}</strong> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.label ? ` · ${esc(c.label)}` : ''}${c.project_id ? ` · ${esc(projects.find((p) => p.id === c.project_id)?.ref || '')}` : ''}</span> <button type="button" class="q-link" data-contact-del>${tr('Remove')}</button></li>`).join('')}</ul>` : ''}
+      <div class="field"><label for="mc-match">${tr('Address or @domain')}</label><input id="mc-match" name="match" required placeholder="jan@okna.pl / @okna.pl"></div>
+      <div class="field-row">
+        <div class="field"><label for="mc-kind">${tr('Type')}</label><select id="mc-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
+        <div class="field"><label for="mc-label">${tr('Name')}</label><input id="mc-label" name="label" maxlength="120"></div>
+      </div>
+      <div class="field"><label for="mc-project">${tr('Project')}</label><select id="mc-project" name="project"><option value="">${tr('None')}</option>${open.map((p) => `<option value="${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</option>`).join('')}</select></div>
+      <button class="btn btn-sm" type="submit">${tr('Add contact')}</button>
+    </form>`;
+}
+
+let settingsOpen = false;
 export async function mailView(app, switcher) {
   document.title = `${tr('Email')} | CRM`;
   const [list, accounts, projects, contacts] = await Promise.all([
-    store.listMail({ unassigned: filter === 'unassigned' }),
-    store.mailAccounts().catch(() => []),
-    store.listProjects(),
-    store.listMailContacts().catch(() => []),
+    fetchMail().catch(() => []), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
   ]);
-  const open = projects.filter((p) => !['closed'].includes(p.stage));
-  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? tr('known people only') : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
-  // A live update redraws the list: mails that were open stay open.
-  const openIds = new Set($$('details.mail[open]', app).map((d) => d.dataset.mail));
-  // …and what is being typed into the contact form is kept (read right before the redraw, after the data loads).
+  await loadBoxes();
+  const all = toThreads(list);
+  const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
+  // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
+  const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
+  if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
+  const scroll = $('.mx-list', app)?.scrollTop || 0;
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
+  const boxesSeg = [['', tr('All')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
+  const count = (skip, f) => all.filter((t) => matches(t, { skip }) && f(t)).length;
+  const nNeeds = count('needs', (t) => t.waiting), nLoose = count('loose', (t) => !t.projects.length && !t.dismissed);
+  const shown = all.filter((t) => matches(t));
+  const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+  const toggle = (key, l, n) => `<button type="button" class="mx-toggle${vs[key] ? ' is-on' : ''}" data-mx-toggle="${key}" aria-pressed="${vs[key]}">${esc(l)}${n ? ` <span class="mx-tn">${n}</span>` : ''}</button>`;
   app.innerHTML = `
-    <div class="container-wide section-tight mail-view">
-      <div class="dash-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div></div>
-      <p class="note mb-m">${tr('A copy of the Zimbra mailboxes, read only: nothing is deleted, moved or marked read there. To reply from the CRM, put the email on its project and answer it there.')}</p>
-      <div class="board-tools">
-        ${switcher}
-        <div class="seg" role="group" aria-label="${tr('Show')}">
-          <button type="button" class="${filter === 'unassigned' ? 'is-on' : ''}" data-mail-filter="unassigned">${tr('Not on a project')}</button>
-          <button type="button" class="${filter === 'all' ? 'is-on' : ''}" data-mail-filter="all">${tr('All')}</button>
-        </div>
+    <div class="container-wide section-tight mx${sel ? ' is-reading' : ''}" data-mx>
+      <div class="dash-head mx-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div>
+        <div class="mx-head-acts">${resumeBtn()}
+          <button type="button" class="btn btn-sm btn-ghost mx-set-btn" data-mx-settings aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}<span>${tr('Mailboxes and contacts')}</span></button>
+          <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
+      ${switcher}
+      <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects)}</section>
+      <div class="mx-tools">
+        <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
+        ${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
+        ${seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
+        <div class="mx-toggles">${toggle('needs', tr('To answer'), nNeeds)}${toggle('loose', tr('Not on a project'), nLoose)}</div>
       </div>
-      ${list.length ? `<div class="mail-list md-list" style="--md-n:${threads(list).reduce((n, ms) => n + ms.length + (ms.length > 1 ? 1 : 0), 0)}">${threads(list).map((ms) => threadBox(ms, { projects: open })).join('')}<p class="md-pick" aria-hidden="true">${tr('Choose an email on the left to read it here.')}</p></div>` : `<p class="callout md-empty">${tr(filter === 'unassigned' ? 'Every email is on a project.' : 'No email yet.')}</p>`}
-      <div class="mail-side">
-        <section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2><ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
-        <form class="ctl" data-mail-contact>
-          <h2 class="panel-h">${tr('Known contacts')}</h2>
-          <p class="hint">${tr('Mail from these addresses is read from chris@ and kate@ too, and shows on the project chosen. A domain (@okna.pl) covers everyone there.')}</p>
-          ${contacts.length ? `<ul class="mail-contacts">${contacts.map((c) => `<li data-contact="${esc(c.id)}"><strong>${esc(c.match)}</strong> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.label ? ` · ${esc(c.label)}` : ''}${c.project_id ? ` · ${esc(projects.find((p) => p.id === c.project_id)?.ref || '')}` : ''}</span> <button type="button" class="q-link" data-contact-del>${tr('Remove')}</button></li>`).join('')}</ul>` : ''}
-          <div class="field"><label for="mc-match">${tr('Address or @domain')}</label><input id="mc-match" name="match" required placeholder="jan@okna.pl / @okna.pl"></div>
-          <div class="field-row">
-            <div class="field"><label for="mc-kind">${tr('Type')}</label><select id="mc-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
-            <div class="field"><label for="mc-label">${tr('Name')}</label><input id="mc-label" name="label" maxlength="120"></div>
-          </div>
-          <div class="field"><label for="mc-project">${tr('Project')}</label><select id="mc-project" name="project"><option value="">${tr('None')}</option>${open.map((p) => `<option value="${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</option>`).join('')}</select></div>
-          <button class="btn btn-sm" type="submit">${tr('Add contact')}</button>
-        </form>
+      <div class="mx-body">
+        <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
+          ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
+            : `<p class="mx-none">${esc(tr(vs.q ? 'Nothing found for “{q}”.' : vs.loose ? 'Every email is on a project.' : vs.needs ? 'Nothing waiting for an answer.' : 'No email yet.', { q: vs.q }))}</p>`}
+        </nav>
+        <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
       </div>
     </div>`;
-  openIds.forEach((id) => { const d = $$('details.mail', app).find((x) => x.dataset.mail === id); if (d) d.open = true; });
-  // Up and down arrows walk the list, as in a mail client.
-  $$('.mail-list > details.mail > summary, .mail-list > .mail-thread > details.mail > summary', app).forEach((s, i, all) => s.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const next = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); }
-  }));
+  const listEl = $('.mx-list', app); if (listEl) listEl.scrollTop = scroll;
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
-  bindMail(app);
-  $$('[data-mail-filter]', app).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.mailFilter; again(); }));
-  $$('[data-mail-dismiss]', app).forEach((b) => b.addEventListener('click', async () => {
-    try { await store.dismissMail(b.closest('[data-mail]').dataset.mail); toast(tr('Hidden from this list.')); await again(); } catch (err) { toast(tr(err.message)); }
-  }));
-  $$('[data-mail-known]', app).forEach((b) => b.addEventListener('click', () => {
-    const f = $('[data-mail-contact]', app); f.match.value = b.dataset.mailKnown; f.match.focus();
-  }));
-  $('[data-mail-contact]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
-    const match = f.match.value.trim().toLowerCase();
-    if (!/^([^@\s]+)?@[^@\s]+\.[^@\s]+$/.test(match)) { f.match.focus(); toast(tr('Enter an email address or @domain.')); return; }
-    try { await store.addMailContact({ match, kind: f.kind.value, label: f.label.value.trim(), project_id: f.project.value || null }); f.reset(); toast(tr('Contact added.')); await again(); } catch (err) { toast(tr(err.message)); }
+  const msgById = (id) => list.find((m) => m.id === id);
+
+  // Filters, mailbox, folder, search.
+  $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; again(); }));
+  $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
+  $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
+  const q = $('#mx-q', app);
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(async () => { vs.q = q.value.trim(); const at = q.selectionStart; await again(); const n = $('#mx-q', app); n?.focus(); n?.setSelectionRange(at, at); }, 200); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const first = $('.mx-row', app); if (first) { e.preventDefault(); first.focus(); } } });
+  // The list: a click opens the conversation in place (no reload); ↑/↓ walk it.
+  $$('.mx-row', app).forEach((a, i, rows) => {
+    a.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      history.pushState({ mx: 1 }, '', a.getAttribute('href'));
+      const t = all.find((x) => x.id === a.dataset.thread);
+      $$('.mx-row', app).forEach((r) => { r.classList.toggle('is-sel', r === a); if (r === a) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
+      $('[data-mx-read]', app).innerHTML = pane(t, projects);
+      $('[data-mx]', app).classList.add('is-reading');
+      bindPane(t);
+      if (matchMedia('(max-width:1099px)').matches) { scrollTo(0, 0); $('#mx-subj', app)?.focus({ preventScroll: true }); }
+    });
+    a.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const next = rows[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); q.focus(); }
+    });
+  });
+  $('[data-mx-new]', app).addEventListener('click', () => compose({ mode: 'new' }));
+  $('[data-mx-resume]', app)?.addEventListener('click', () => resume());
+  $('[data-mx-settings]', app).addEventListener('click', (e) => { settingsOpen = !settingsOpen; e.currentTarget.setAttribute('aria-expanded', String(settingsOpen)); $('#mx-settings', app).hidden = !settingsOpen; if (settingsOpen) $('#mc-match', app)?.focus(); });
+
+  function bindPane(t) {
+    const read = $('[data-mx-read]', app);
+    if (!t) return;
+    $('[data-mx-back]', read)?.addEventListener('click', () => { if (history.state?.mx) history.back(); else location.hash = '#/mail'; });
+    $$('details.mx-msg', read).forEach((d) => d.addEventListener('toggle', () => { if (d.open) openMsgs.add(d.dataset.mail); else openMsgs.delete(d.dataset.mail); }));
+    const target = [...t.ms].reverse().find((m) => m.direction === 'in') || t.last;
+    $$('[data-mx-act]', read).forEach((b) => b.addEventListener('click', () => compose({ mode: b.dataset.mxAct, m: b.dataset.mxAct === 'forward' ? t.last : target })));
+    $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) compose({ mode: b.dataset.mxDo, m }); }));
+    $$('[data-mx-att]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) openAttachment(m, +b.dataset.mxAtt); }));
+    $('[data-mx-handled]', read)?.addEventListener('click', async (e) => {
+      const on = !!e.currentTarget.dataset.mxHandled;
+      try { await Promise.all(t.ms.filter((m) => m.direction === 'in' && !!m.handled_at !== on).map((m) => store.markMailHandled(m.id, on))); toast(tr(on ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    });
+    const pin = $('[data-mx-pin-form]', read), pinBtn = $('[data-mx-pin]', read);
+    pinBtn.addEventListener('click', () => { pin.hidden = !pin.hidden; pinBtn.setAttribute('aria-expanded', String(!pin.hidden)); if (!pin.hidden) $('[data-linker-input]', pin).focus(); });
+    bindLinkers(pin);
+    pin.addEventListener('submit', async (e) => {
+      e.preventDefault(); const to = picked(pin, 'project');
+      if (!to) { $('[data-linker-input]', pin)?.focus(); toast(tr('Choose a project first.')); return; }
+      try { for (const m of t.ms) await store.assignMail(m.id, to.id); toast(tr('Filed on the project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message)); }
+    });
+    $('[data-mail-dismiss]', read)?.addEventListener('click', async () => {
+      try { for (const m of t.ms) await store.dismissMail(m.id); toast(tr('Hidden from this list.')); await again(); } catch (err) { toast(tr(err.message)); }
+    });
+    $('[data-mail-known]', read)?.addEventListener('click', (e) => {
+      e.currentTarget.closest('details')?.removeAttribute('open');
+      $('[data-mx]', app).classList.remove('is-reading'); // on a phone the form is above the list, not in the conversation
+      settingsOpen = true; $('#mx-settings', app).hidden = false; $('[data-mx-settings]', app).setAttribute('aria-expanded', 'true');
+      const f = $('[data-mail-contact]', app); f.match.value = e.currentTarget.dataset.mailKnown; f.match.focus(); f.scrollIntoView({ block: 'center' });
+    });
+  }
+  bindPane(sel);
+
+  const cf = $('[data-mail-contact]', app);
+  cf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const match = cf.match.value.trim().toLowerCase();
+    if (!/^([^@\s]+)?@[^@\s]+\.[^@\s]+$/.test(match)) { cf.match.focus(); toast(tr('Enter an email address or @domain.')); return; }
+    try { await store.addMailContact({ match, kind: cf.kind.value, label: cf.label.value.trim(), project_id: cf.project.value || null }); cf.reset(); toast(tr('Contact added.')); await again(); } catch (err) { toast(tr(err.message)); }
   });
   $$('[data-contact-del]', app).forEach((b) => b.addEventListener('click', async () => {
     try { await store.deleteMailContact(b.closest('[data-contact]').dataset.contact); await again(); } catch (err) { toast(tr(err.message)); }
