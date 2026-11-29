@@ -32,7 +32,8 @@ test('documents: the client sees it or not, a document goes with a way back, a q
 
 test('projects: archive and restore, duplicate with the openings, delete only with the reference typed', async ({ page }) => {
   await open(page);
-  const menu = async (k) => { await page.locator('.ph-more summary, details.ph-more > summary').first().click(); await page.locator(`[data-life="${k}"]`).click(); };
+  // Open the More menu for sure (a redraw may have closed it), then the action.
+  const menu = async (k) => { await page.locator('details.ph-more').first().evaluate((d) => { d.open = true; }); await page.locator(`[data-life="${k}"]`).click(); };
   await menu('archive');
   await expect(page.locator('.toast').last()).toContainText('Archived');
   await page.goto('/admin.html#/board');

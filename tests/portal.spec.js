@@ -395,7 +395,7 @@ test('companies: a practice with its people, linked to a project in a role, foun
   await page.locator('#co-name').fill('jsa architects');
   await page.locator('#co-kind').selectOption('architect');
   await page.locator('[data-co-new] button[type="submit"]').click();
-  await expect(page.locator('.toast').last()).toContainText('already exists');
+  await expect(page.locator('.toast').last()).toContainText('already in the CRM'); // the CRM asks before a duplicate (BP-K-57)
   // On the project card, in a role.
   await page.goto('/admin.html#/board');
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
