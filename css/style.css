@@ -3181,3 +3181,14 @@ body.crm #app .callout.tone-danger[role=alert]{display:flex;flex-wrap:wrap;align
 body.crm :is(.app-h1,.panel-h,.qd-h,.today-t,.kcard-name,.notif-title,.um-who strong,.field-p){overflow-wrap:anywhere}
 body.crm .panel-h{flex-wrap:wrap;row-gap:4px}
 /* ==================== END CRM UI 3 — D ==================== */
+
+/* ==================== CRM UI 3 — integration follow-ups ==================== */
+/* An empty list is a quiet dashed card, not a brick warning. */
+body.crm .callout.co-empty{border:1px dashed var(--ctrl-line);border-left-width:1px;background:transparent;box-shadow:none;color:var(--ink-2)}
+/* Add a company: the button stands level with the fields beside it. */
+body.crm .co-new-row{align-items:end}
+body.crm .co-new-row .btn{min-height:var(--ctl-h,38px);height:auto;align-self:end}
+@media (hover:none),(pointer:coarse){body.crm .co-new-row .btn{min-height:44px}}
+/* Kanban column titles stay on one line (long Polish and English names are cut with an ellipsis; the full name is the column's label). */
+body.crm .col-h .col-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+body.crm .col-h{min-width:0}
