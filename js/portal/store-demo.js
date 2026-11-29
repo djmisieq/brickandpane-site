@@ -361,6 +361,7 @@ export const store = {
     ].slice(0, 30);
   },
   async stageHistory() { const s = load(); needStaff(s); return s.events.map((e) => ({ project_id: e.project_id, to_stage: e.to_stage, created_at: e.created_at })).sort((a, b) => a.created_at.localeCompare(b.created_at)); },
+  async allOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ id: c.id, project_id: c.project_id, supplier: c.supplier, po_number: c.po_number, eta: c.eta || null })); },
   async allPayments() { const s = load(); needStaff(s); return (s.payments || []).map((x) => ({ project_id: x.project_id, amount: x.amount, due_date: x.due_date, paid_at: x.paid_at })); },
   async ownerDashboard(days = 90) {
     const s = load(); needStaff(s);

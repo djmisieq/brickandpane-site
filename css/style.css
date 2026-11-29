@@ -1810,3 +1810,5 @@ dialog.fv::backdrop{background:rgba(0,0,0,.7)}
 .hint.is-warn{color:var(--c-warn-fg);font-weight:600}
 .btn-row .linkish{min-height:44px;display:inline-flex;align-items:center} /* a tap target on its own (login, layout.spec) */
 .doc-vis{display:inline-flex;align-items:center;gap:4px;font-size:.8125rem}
+/* The account button outside the CRM too: initials in a circle, the name apart (BP-K-49). */
+.um-av{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:.75rem;font-weight:700;margin-right:8px;flex:none}

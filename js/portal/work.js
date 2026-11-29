@@ -103,6 +103,7 @@ const ics = (rows) => {
     ...rows.flatMap((r) => ['BEGIN:VEVENT', `UID:${r.id}@brickandpane.co.uk`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${r.starts_on.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${plus(r.ends_on, 1).replace(/-/g, '')}`,
       `SUMMARY:${txt(r.summary)}`, `LOCATION:${txt(r.location)}`, `DESCRIPTION:${txt(r.description)}`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
 };
+const DEADLINES = { due: 'Update due', po: 'Delivery promised', pay: 'Instalment due', task: 'Task due' };
 export async function calendarView(app, nav, user) {
   document.title = `${tr('Calendar')} | CRM`;
   anchor ||= today();
@@ -119,7 +120,18 @@ export async function calendarView(app, nav, user) {
     .filter(([k, at]) => !bookings.some((b) => b.project_id === p.id && b.kind === k && b.starts_on <= at.slice(0, 10) && b.ends_on >= at.slice(0, 10)))
     .map(([k, at]) => ({ id: `c-${p.id}-${k}`, project_id: p.id, kind: k, starts_on: at.slice(0, 10), ends_on: at.slice(0, 10), clientOnly: true })))
     .filter((b) => (!calKind || b.kind === calKind) && (!calWho || pOf(b.project_id)?.assignee_id === calWho));
-  const all = [...shown, ...client];
+  // Deadlines next to the bookings (BP-K-14): the project's "update by" date, deliveries promised on orders, instalments due
+  // and tasks due. They show faded, like client dates, and open the project.
+  const [pays, orders, dueTasks] = await Promise.all([store.allPayments ? store.allPayments().catch(() => []) : [], store.allOrders ? store.allOrders().catch(() => []) : [], loadTasks({ open: true }).catch(() => [])]);
+  const inRange = (d) => d && d >= start && d <= end;
+  const mark = (id, project_id, kind, d, note = '') => ({ id, project_id, kind, starts_on: d, ends_on: d, clientOnly: true, deadline: true, note });
+  const deadlines = [
+    ...projects.filter((p) => !p.archived_at && p.due_at && inRange(p.due_at.slice(0, 10))).map((p) => mark(`due-${p.id}`, p.id, 'due', p.due_at.slice(0, 10))),
+    ...(orders || []).filter((o) => inRange(String(o.eta || '').slice(0, 10))).map((o) => mark(`po-${o.id}`, o.project_id, 'po', String(o.eta).slice(0, 10), `${o.po_number} · ${o.supplier}`)),
+    ...(pays || []).filter((x) => !x.paid_at && inRange(String(x.due_date || '').slice(0, 10))).map((x, i) => mark(`pay-${x.project_id}-${i}`, x.project_id, 'pay', String(x.due_date).slice(0, 10))),
+    ...(dueTasks || []).filter((x) => x.project_id && inRange(x.due_on)).map((x) => mark(`tk-${x.id}`, x.project_id, 'task', x.due_on, x.title)),
+  ].filter((b) => !calKind || calKind === 'deadline').filter((b) => !calWho || pOf(b.project_id)?.assignee_id === calWho);
+  const all = [...shown, ...client, ...deadlines];
   // A crew or a person on two jobs the same day.
   const clash = new Set();
   for (let i = 0; i < days; i++) {
@@ -128,7 +140,7 @@ export async function calendarView(app, nav, user) {
     by('crew_company_id'); by('staff_id');
   }
   const entry = (b, d) => { const p = pOf(b.project_id); return `<a class="cal-e cal-${esc(b.kind)}${b.clientOnly ? ' is-client' : ''}${clash.has(`${b.id}|${d}`) ? ' is-clash' : ''}" href="#/p/${esc(b.project_id)}" title="${esc([p?.name, nameOf(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name, b.note].filter(Boolean).join(' · '))}">
-    <span class="cal-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}${b.clientOnly ? ` · ${tr('client date')}` : ''}${clash.has(`${b.id}|${d}`) ? ` · ${tr('clash')}` : ''}</span><span class="cal-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${b.crew_company_id || b.staff_id ? `<span class="cal-w">${esc([nameOf(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name].filter(Boolean).join(' · '))}</span>` : ''}</a>`; };
+    <span class="cal-k">${esc(tr(BOOKING_KINDS[b.kind] || DEADLINES[b.kind] || b.kind))}${b.note ? ` · ${esc(b.note)}` : ''}${b.clientOnly && !b.deadline ? ` · ${tr('client date')}` : ''}${clash.has(`${b.id}|${d}`) ? ` · ${tr('clash')}` : ''}</span><span class="cal-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${b.crew_company_id || b.staff_id ? `<span class="cal-w">${esc([nameOf(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name].filter(Boolean).join(' · '))}</span>` : ''}</a>`; };
   const cells = Array.from({ length: days }, (_, i) => plus(start, i));
   const month = anchor.slice(0, 7), t0 = today();
   // CRM UI 2: a day reads as its number, large, with the weekday beside it on a phone (the header row has it on a
@@ -144,7 +156,7 @@ export async function calendarView(app, nav, user) {
       <div class="seg" role="group" aria-label="${tr('Move')}"><button type="button" data-cal="-1" aria-label="${tr('Earlier')}">‹</button><button type="button" data-cal="0">${tr('Today')}</button><button type="button" data-cal="1" aria-label="${tr('Later')}">›</button></div>
       <div class="seg" role="group" aria-label="${tr('View')}"><button type="button" data-cal-mode="week" aria-pressed="${mode === 'week'}" class="${mode === 'week' ? 'is-on' : ''}">${tr('Week')}</button><button type="button" data-cal-mode="month" aria-pressed="${mode === 'month'}" class="${mode === 'month' ? 'is-on' : ''}">${tr('Month')}</button></div>
       <label class="visually-hidden" for="cal-who">${tr('Whose')}</label><select id="cal-who" data-cal-who><option value="">${tr('Everyone')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === calWho ? 'selected' : ''}>${esc(s.id === user.id ? tr('Me ({name})', { name: s.full_name }) : s.full_name)}</option>`).join('')}</select>
-      <label class="visually-hidden" for="cal-kind">${tr('What')}</label><select id="cal-kind" data-cal-kind><option value="">${tr('Everything')}</option>${Object.entries(BOOKING_KINDS).map(([k, v]) => `<option value="${k}" ${k === calKind ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select>
+      <label class="visually-hidden" for="cal-kind">${tr('What')}</label><select id="cal-kind" data-cal-kind><option value="">${tr('Everything')}</option><option value="deadline" ${calKind === 'deadline' ? 'selected' : ''}>${tr('Deadlines')}</option>${Object.entries(BOOKING_KINDS).map(([k, v]) => `<option value="${k}" ${k === calKind ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select>
       <a class="btn btn-sm btn-ghost g-tool" href="#/timeline" title="${esc(tr('Timeline'))}">${ico('<path d="M4 6h9M8 12h12M4 18h7"/>')}<span class="g-bt">${tr('Timeline')}</span></a><button type="button" class="btn btn-sm btn-ghost g-tool" data-cal-ics ${shown.length ? '' : 'disabled'} title="${esc(tr('Download .ics'))}">${ico('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span class="g-bt">${tr('Download .ics')}</span></button>
     </div>
     <ul class="cal-legend" aria-label="${tr('Colours')}">${Object.entries(BOOKING_KINDS).map(([k, v]) => `<li class="cal-${k}">${esc(tr(v))}</li>`).join('')}<li class="is-clash">${tr('clash')}</li></ul>

@@ -1797,3 +1797,8 @@ body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}
   body.crm.mx-printing .mx-read{width:100%}
   body.crm.mx-printing details.mx-msg{display:block}
 }
+/* Phone: every control in the app bar and the Email head is a 44 px target (BP-K-21). */
+@media (max-width:767px){
+  body.crm .crm-new,body.crm .notif-btn,body.crm .um-av{width:44px;height:44px;min-height:44px}
+  body.crm .mx-head-acts .btn{min-height:44px}
+}

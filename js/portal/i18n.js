@@ -1900,3 +1900,18 @@ const PL_MAILTOOLS = {
   "Signature and templates saved.": "Podpis i szablony zapisane.",
 };
 Object.assign(PL, PL_MAILTOOLS);
+
+const PL_Q1 = {
+  "Up to 50 MB a file. For email, 10 MB in all is the safe size.": "Do 50 MB na plik. Do maila bezpiecznie 10 MB łącznie.",
+  "Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.",
+};
+Object.assign(PL, PL_Q1);
+
+const PL_CAL = {
+  "Update due": "Termin aktualizacji",
+  "Delivery promised": "Obiecana dostawa",
+  "Instalment due": "Termin raty",
+  "Task due": "Termin zadania",
+  "Deadlines": "Terminy",
+};
+Object.assign(PL, PL_CAL);

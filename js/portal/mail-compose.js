@@ -325,7 +325,7 @@ function bind(panel) {
   // Discard asks once more when something is typed (BP-MAIL-07): the first click turns the button into a confirmation.
   $('[data-mx-discard]', panel).addEventListener('click', (e) => {
     const b = e.currentTarget;
-    if (hasContent(st) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Discard for good?'); b.classList.add('is-danger'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tr('Discard'); b.classList.remove('is-danger'); } }, 4000); return; }
+    if (hasContent(st) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Discard for good?'); b.classList.add('is-danger'); return; } // stays until the person decides (BP-K-28)
     close({ keep: false }); toast(tr('Draft discarded.'));
   });
   $('[data-mx-cc]', panel)?.addEventListener('click', () => { st.showCc = true; commitTyped(f); draw(); $('#mx-c-cc')?.focus(); });

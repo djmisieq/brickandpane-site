@@ -236,6 +236,7 @@ export const store = {
   async search(q) { return ok(await sb.rpc('crm_search', { q, lim: 30 })) || []; },
   // The pipeline report (top-CRM audit 28.11.2026): every stage change and every instalment, in pages; staff only.
   async stageHistory() { return every(() => sb.from('stage_events').select('project_id, to_stage, created_at').order('created_at').order('id')); },
+  async allOrders() { return every(() => sb.from('supplier_quotes').select('id, project_id, supplier, po_number, eta').not('po_number', 'is', null).order('id')); },
   async allPayments() { return every(() => sb.from('payments').select('project_id, amount, due_date, paid_at').order('id')); },
   // Companies and people (migration 0044, CRM audit phase 5; staff only).
   async listCompanies() { return every(() => sb.from('companies').select('*').order('name').order('id')); },

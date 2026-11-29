@@ -24,6 +24,8 @@ jobs:
       # The built pages are committed for GitHub Pages; fail if someone edited src/ and forgot to rebuild.
       - run: git diff --exit-code -- '*.html'
       - run: node --test tests/db/rls.test.mjs
+      # The Edge Functions' own tests (mail sync and sending, attachments): a broken mail direction or IMAP rule fails the PR (BP-K-65).
+      - run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
       # Visual baselines are per OS and kept locally, so CI skips them.
       - run: npx playwright test --grep-invert @visual
       - uses: actions/upload-artifact@v4

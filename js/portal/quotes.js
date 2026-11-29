@@ -147,7 +147,8 @@ function newQuote(all, f) {
     audience: 'home', preparedBy: f.preparedBy, leadTime: '', guarantee: '', projectNotes: '', internalNote: '',
     discount: 0, surveyDelivery: 0, vatRate: f.vatRegistered ? 20 : 0, products: [], extras: [], installMode: 'none',
     installLines: newInstallLines(), siteNotes: '', exclusions: '', programme: '', certification: '',
-    payments: newPayments(), paymentOnGross: true, docLang: 'en', termsNote: '', installCost: 0, deliveryCost: 0, contingencyPct: 0, markupPct: 30, updatedAt: Date.now(),
+    payments: newPayments(), paymentOnGross: true, docLang: LANG === 'pl' ? 'pl' : 'en', // the team's language by default (BP-K-47)
+    termsNote: '', installCost: 0, deliveryCost: 0, contingencyPct: 0, markupPct: 30, updatedAt: Date.now(),
   };
 }
 function sampleQuote(all, f) {
@@ -1352,7 +1353,7 @@ async function sendGo(q, redraw) {
     setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm', hubspot_dealstage: res.hubspot_stage_moved ? 'presentationscheduled' : m.hubspot_dealstage });
     sendForm = null;
     if (share) await toProject(q, pid, f.file, tot);
-    toast(!dealId ? t(share ? 'Saved and on the project: the client can accept it in Documents.' : 'Saved.', share ? 'Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach.' : 'Zapisane.')
+    toast(!dealId ? t(share ? 'Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.' : 'Saved.', share ? 'Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.' : 'Zapisane.')
       : res.hubspot_note_id
       ? (res.hubspot_error ? t(`Saved and in HubSpot, but: ${res.hubspot_error}`, `Zapisane i w HubSpocie, ale: ${res.hubspot_error}`) : t('Saved. The note with the PDF is on the HubSpot deal.', 'Zapisane. Notatka z PDF jest na dealu w HubSpocie.'))
       : t('Saved. HubSpot did not answer; it will be retried within 15 minutes.', 'Zapisane. HubSpot nie odpowiedział; ponowimy w ciągu 15 minut.'));

@@ -402,7 +402,7 @@ export async function projectView(app, id, ctx) {
           </form>`)}
 
           ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc novalidate>
-            <div class="field"><label for="ctl-file">${tr('File')}</label><input id="ctl-file" name="file" type="file" required></div>
+            <div class="field"><label for="ctl-file">${tr('File')}</label><input id="ctl-file" name="file" type="file" required aria-describedby="ctl-file-h"><span class="hint" id="ctl-file-h">${tr('Up to 50 MB a file. For email, 10 MB in all is the safe size.')}</span></div>
             <div class="field-row">
               <div class="field"><label for="ctl-kind">${tr('Type')}</label><select id="ctl-kind" name="kind">${Object.entries(DOC_KINDS).filter(([k]) => k !== 'client_upload').map(([k, v]) => `<option value="${k}" ${k === 'other' ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
               <div class="field"><label for="ctl-ver">${tr('Version')}</label><input id="ctl-ver" name="version" placeholder="Q1 / Rev A"></div>
@@ -580,6 +580,10 @@ export async function projectView(app, id, ctx) {
       await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due });
       // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
       if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
+      // Waiting on follows the stage (BP-K-13): the client's move sets 'the client', ours clears it; another person set by hand stays.
+      const court = stage(f.stage.value).court, w = d.internal?.waiting_on || '';
+      if (court === 'you' && !w) await store.updateInternal(id, { waiting_on: 'client' }).catch(() => {});
+      else if (court !== 'you' && w === 'client') await store.updateInternal(id, { waiting_on: null }).catch(() => {});
       closeSheet(); toast(tr(said), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   // UX audit 27.11.2026: the date of the next update is set on its own, without moving the stage.
@@ -608,7 +612,7 @@ export async function projectView(app, id, ctx) {
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-doc]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.'));
+    e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.')); if (file.size > 50e6) return invalid(f.file, tr('{name} is over 50 MB.', { name: file.name }));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal and gets an email.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
