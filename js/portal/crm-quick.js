@@ -75,7 +75,8 @@ export function newDialog(user, kind = 'project') {
       </div>
       <div class="field"><label for="qn-mail">${tr('Email address')}</label><input id="qn-mail" name="email" type="email" maxlength="200"></div>
       <div class="field"><label for="qn-brief">${tr('What they want')}</label><textarea id="qn-brief" name="brief" rows="2" maxlength="4000"></textarea></div>
-      <p class="hint">${tr('The project starts at Received with you as account manager. The client gets nothing until you invite them.')}</p>
+      <div class="field"><label for="qn-am">${tr('Account manager')}</label><select id="qn-am" name="am"><option value="${esc(user.id)}">${esc(user.full_name || tr('me'))}</option></select></div>
+      <p class="hint">${tr('The project starts at Received. The client gets nothing until you invite them.')}</p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Create the project')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>
     <form class="qd-body" data-new="task" ${kind === 'task' ? '' : 'hidden'} novalidate>
@@ -83,7 +84,10 @@ export function newDialog(user, kind = 'project') {
       <div class="field"><label for="qt-due">${tr('Due')}</label><input id="qt-due" name="due" type="date" value="${isoDay()}"></div>
       <p class="hint">${tr('A task of your own, not on a project. Tasks on a project are added on its card.')}</p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Add the task')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
-    </form>`);
+    </form>
+    <p class="qd-more note">${tr('Also new:')} <a href="#/companies?new=company" data-close>${tr('Company')}</a> · <a href="#/companies?new=person" data-close>${tr('Person')}</a> · <a href="#/quotes?new=1" data-close>${tr('Quote')}</a></p>`);
+  // Who looks after the new project: the team to choose from (BP-K-51).
+  if (store.listStaff) store.listStaff().then((staff) => { const sel = $('#qn-am', d); if (!sel) return; staff.filter((x) => x.id !== user.id).forEach((x) => sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.id)}">${esc(x.full_name || '')}</option>`)); }).catch(() => {});
   bindClose(d);
   const show = (k) => { $$('[data-new]', d).forEach((f) => { f.hidden = f.dataset.new !== k; }); $$('[data-new-kind]', d).forEach((b) => { const on = b.dataset.newKind === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); }); $(`[data-new="${k}"] input`, d).focus(); };
   $$('[data-new-kind]', d).forEach((b) => b.addEventListener('click', () => show(b.dataset.newKind)));
@@ -94,7 +98,7 @@ export function newDialog(user, kind = 'project') {
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try {
       const id = await store.createProject({ name: f.name.value.trim(), location: f.location.value.trim(), brief: f.brief.value.trim(), systems: [] }, [], []);
-      await store.updateProject(id, { assignee_id: user.id }).catch(() => {});
+      await store.updateProject(id, { assignee_id: f.am?.value || user.id }).catch(() => {});
       if (f.who.value.trim() && store.savePerson) {
         const pe = await store.savePerson({ full_name: f.who.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() }).catch(() => null);
         if (pe && store.linkPerson) await store.linkPerson(id, pe.id, 'decision', true).catch(() => {});

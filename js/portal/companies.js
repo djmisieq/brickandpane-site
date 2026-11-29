@@ -47,6 +47,10 @@ export async function companiesView(app, nav) {
   $('[data-co-new]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, name = f.name.value.trim();
     if (!name) { f.name.focus(); toast(tr('Enter the company name.')); return; }
+    // The same company twice (BP-K-57): a name already there asks once more, and offers the one that exists.
+    const key = (x) => String(x || '').toLowerCase().replace(/(ltd|limited|llp|plc|sp.? z o.?o.?)|[^a-z0-9]+/g, '');
+    const twin = list.find((c) => key(c.name) === key(name));
+    if (twin && f.dataset.sure !== key(name)) { f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
     try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}`; } catch (err) { toast(friendly(err)); }
   });
 }

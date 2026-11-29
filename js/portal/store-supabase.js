@@ -236,6 +236,7 @@ export const store = {
   async search(q) { return ok(await sb.rpc('crm_search', { q, lim: 30 })) || []; },
   // The pipeline report (top-CRM audit 28.11.2026): every stage change and every instalment, in pages; staff only.
   async stageHistory() { return every(() => sb.from('stage_events').select('project_id, to_stage, created_at').order('created_at').order('id')); },
+  async allOrders() { return every(() => sb.from('supplier_quotes').select('id, project_id, supplier, po_number, eta').not('po_number', 'is', null).order('id')); },
   async allPayments() { return every(() => sb.from('payments').select('project_id, amount, due_date, paid_at').order('id')); },
   // Companies and people (migration 0044, CRM audit phase 5; staff only).
   async listCompanies() { return every(() => sb.from('companies').select('*').order('name').order('id')); },
@@ -321,7 +322,7 @@ export const store = {
     for (let i = 0; i < ids.length; i += 100) {
       const part = ids.slice(i, i + 100);
       const [x, r, b] = await Promise.all([
-        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox').in('id', part).then(({ data }) => data || []),
+        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at').in('id', part).then(({ data }) => data || []),
         sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
         sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
       ]);
@@ -342,7 +343,7 @@ export const store = {
       return {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
-        seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
         readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
@@ -412,7 +413,14 @@ export const store = {
     emit(); return data;
   },
   async mailAccounts() { return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
-  async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id }).eq('id', id)); emit(); },
+  async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
+  // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
+  async unpinMail(ids) { ok(await sb.from('mail_messages').update({ project_id: null, auto_off: true }).in('id', [].concat(ids))); emit(); },
+  async archiveMail(ids, on = true) { ok(await sb.from('mail_messages').update({ archived_at: on ? new Date().toISOString() : null }).in('id', [].concat(ids))); emit(); },
+  async mailSettings() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle(); return data || { signature: '', templates: [] }; },
+  async saveMailSettings({ signature = '', templates = [] }) { const { data: { user } } = await authUser(); ok(await sb.from('mail_settings').upsert({ user_id: user.id, signature, templates, updated_at: new Date().toISOString() })); },
+  async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
+  async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
   async listMailContacts() { return ok(await sb.from('mail_contacts').select('*').order('match')); },
   async addMailContact({ match, kind, label, project_id }) { ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id })); emit(); },
@@ -554,6 +562,13 @@ export const store = {
   async decideChange(changeId, decision, comment = '') { ok(await sb.rpc('decide_change', { c: changeId, decision, note: comment })); },
   async addPayment(pid, { label, amount, due_date }) { ok(await sb.from('payments').insert({ project_id: pid, label, amount: Number(amount), due_date })); },
   // An unpaid instalment can change or go (BP-K-24/43/56); a paid one only through "Undo payment" (0055 guard).
+  // The life of a record (0068, BP-K-50/55/16/45).
+  async updateDocument(id, patch) { const row = {}; ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) row[k] = patch[k]; }); ok(await sb.from('documents').update(row).eq('id', id)); emit(); },
+  async deleteDocument(id) { const d = ok(await sb.from('documents').select('storage_path').eq('id', id).maybeSingle()); ok(await sb.from('documents').delete().eq('id', id)); if (d?.storage_path) await sb.storage.from(BUCKET).remove([d.storage_path]).catch(() => {}); emit(); },
+  async withdrawQuoteDoc(id, reason) { ok(await sb.rpc('withdraw_quote_doc', { doc: id, reason })); emit(); },
+  async archiveProject(id, on = true) { ok(await sb.rpc('archive_project', { pid: id, on_off: on })); emit(); },
+  async mergeProjects(fromId, intoId) { ok(await sb.rpc('merge_projects', { from_id: fromId, into_id: intoId })); emit(); },
+  async deleteProject(id, ref) { ok(await sb.rpc('delete_project', { pid: id, confirm_ref: ref })); emit(); },
   async updatePayment(id, patch) { const row = {}; ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) row[k] = k === 'amount' ? Number(patch[k]) : patch[k]; }); ok(await sb.from('payments').update(row).eq('id', id)); emit(); },
   async deletePayment(id) { ok(await sb.from('payments').delete().eq('id', id)); emit(); },
   // Money in (0055): the date a person enters, by whom; undoing it needs a reason. Both are in the project's history.

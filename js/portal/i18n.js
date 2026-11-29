@@ -1832,3 +1832,110 @@ const PL_FINAL = {
   "none: the project is closed": "brak: projekt zamknięty",
 };
 Object.assign(PL, PL_FINAL);
+
+// Record lifecycle (0068).
+const PL_LIFE = {
+  "Client sees it": "Widzi klient",
+  "Withdrawn: {why}": "Wycofana: {why}",
+  "Duplicate project": "Duplikuj projekt",
+  "Merge into another project": "Scal z innym projektem",
+  "Archive project": "Archiwizuj projekt",
+  "Restore from the archive": "Przywróć z archiwum",
+  "Delete project": "Usuń projekt",
+  "copy": "kopia",
+  "Back on the board.": "Z powrotem na tablicy.",
+  "Archived: off the board, still found by the search.": "Zarchiwizowano: zniknął z tablicy, wyszukiwarka dalej go znajdzie.",
+  "Copy made, with the openings. No emails, documents or payments.": "Kopia gotowa, z otworami. Bez maili, dokumentów i rat.",
+  "Merge {ref} into which project? Type its reference (e.g. BP-2026-0027).": "Z którym projektem scalić {ref}? Wpisz jego numer (np. BP-2026-0027).",
+  "No project with that reference.": "Nie ma projektu o tym numerze.",
+  "Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.": "Scalono z {ref}: maile, dokumenty, zadania, raty i osoby przeniesione; ten projekt jest w archiwum.",
+  "Delete {ref} for good? Type the reference to confirm. A project with a quotation sent, a payment or emails is archived instead.": "Usunąć {ref} na zawsze? Wpisz numer, żeby potwierdzić. Projekt z wysłaną wyceną, wpłatą albo mailami zarchiwizuj zamiast tego.",
+  "Project deleted.": "Projekt usunięty.",
+  "The client sees this document now.": "Klient widzi teraz ten dokument.",
+  "Hidden from the client.": "Ukryte przed klientem.",
+  "Document deleted.": "Dokument usunięty.",
+  "Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.": "Dlaczego wycofujesz tę wycenę? Klient przestanie ją widzieć jako czekającą na akceptację.",
+  "Quotation withdrawn.": "Wycena wycofana.",
+  "Shared: the client sees it in the portal and gets an email.": "Udostępnione: klient widzi to w portalu i dostaje maila.",
+  "Shared: the client will see it once they have an account.": "Udostępnione: klient zobaczy to, gdy będzie miał konto.",
+  "Added to Documents (team only).": "Dodano do Dokumentów (tylko zespół).",
+  "Archive": "Archiwum",
+  "Archive ({n})": "Archiwum ({n})",
+  "Back to the board": "Wróć do tablicy",
+  "OK": "OK",
+  "Say why the quotation is withdrawn.": "Napisz, dlaczego wycena jest wycofana.",
+  "Only a quotation still waiting for the client can be withdrawn.": "Wycofać można tylko wycenę, która czeka na klienta.",
+  "A quotation was sent on this project: archive it instead.": "Na tym projekcie wysłano wycenę: zarchiwizuj go zamiast usuwać.",
+  "A payment was received on this project: archive it instead.": "Na tym projekcie jest wpłata: zarchiwizuj go zamiast usuwać.",
+  "Emails are filed on this project: move them or archive it instead.": "Na tym projekcie są maile: przenieś je albo zarchiwizuj projekt.",
+  "Choose another project to merge into.": "Wybierz inny projekt do scalenia.",
+};
+Object.assign(PL, PL_LIFE);
+
+// Mail tools (0069).
+const PL_MAILTOOLS = {
+  "Attach from the computer": "Dołącz z komputera",
+  "The file goes into the project’s Documents (team only) and is attached from there: one copy.": "Plik trafia do Dokumentów projektu (tylko zespół) i jest dołączany stamtąd: jedna kopia.",
+  "Choose the project first: the file is kept in its Documents and attached from there.": "Najpierw wybierz projekt: plik zostanie w jego Dokumentach i dołączy się stamtąd.",
+  "{name} is over 50 MB.": "{name} ma ponad 50 MB.",
+  "Added to the project’s Documents and attached.": "Dodano do Dokumentów projektu i dołączono.",
+  "Choose a template…": "Wybierz szablon…",
+  "Template {n}": "Szablon {n}",
+  "Save {name} in the project’s Documents": "Zapisz {name} w Dokumentach projektu",
+  "Save in the project’s Documents": "Zapisz w Dokumentach projektu",
+  "Unpin from the project": "Odepnij od projektu",
+  "Back from the archive": "Przywróć z archiwum",
+  "Print": "Drukuj",
+  "known people and the team": "znane osoby i zespół",
+  "the first email from someone new is not read here: it comes in through contact@": "pierwszego maila od nowej osoby nie czytamy tutaj: wchodzi przez contact@",
+  "Unpinned: on no project, and it will not be matched again.": "Odpięto: mail nie jest w żadnym projekcie i nie przypnie się sam.",
+  "Archived in the CRM (nothing moves in Zimbra).": "Zarchiwizowano w CRM (w Zimbrze nic się nie przesuwa).",
+  "Back in the list.": "Z powrotem na liście.",
+  "Saved in the project’s Documents (team only).": "Zapisano w Dokumentach projektu (tylko zespół).",
+  "Your signature and templates": "Twój podpis i szablony",
+  "Signature": "Podpis",
+  "Added under what you write, in every new email and reply.": "Dodawany pod tym, co piszesz, w każdym nowym mailu i odpowiedzi.",
+  "Templates": "Szablony",
+  "First line: the name. Then the text. Separate templates with a line of three dashes (---).": "Pierwsza linia: nazwa. Dalej treść. Szablony oddziel linią z trzech myślników (---).",
+  "Signature and templates saved.": "Podpis i szablony zapisane.",
+};
+Object.assign(PL, PL_MAILTOOLS);
+
+const PL_Q1 = {
+  "Up to 50 MB a file. For email, 10 MB in all is the safe size.": "Do 50 MB na plik. Do maila bezpiecznie 10 MB łącznie.",
+  "Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.",
+};
+Object.assign(PL, PL_Q1);
+
+const PL_CAL = {
+  "Update due": "Termin aktualizacji",
+  "Delivery promised": "Obiecana dostawa",
+  "Instalment due": "Termin raty",
+  "Task due": "Termin zadania",
+  "Deadlines": "Terminy",
+};
+Object.assign(PL, PL_CAL);
+
+const PL_MSG = {
+  "Goes to {who}: they see it in the portal and get an email.": "Trafi do: {who}. Zobaczy to w portalu i dostanie maila.",
+  "Nobody gets it yet: the project has no client in the portal. It waits here for them.": "Na razie nikt tego nie dostanie: projekt nie ma klienta w portalu. Wiadomość poczeka tu na niego.",
+};
+Object.assign(PL, PL_MSG);
+
+const PL_UP = {
+  "Uploaded. The project team has been told.": "Wysłano. Zespół projektu dostał powiadomienie.",
+  "Done. The project team has been told.": "Gotowe. Zespół projektu dostał powiadomienie.",
+};
+Object.assign(PL, PL_UP);
+
+const PL_NEW = {
+  "Also new:": "Nowe także:",
+  "The project starts at Received. The client gets nothing until you invite them.": "Projekt zaczyna się od „Otrzymane”. Klient nic nie dostaje, dopóki go nie zaprosisz.",
+};
+Object.assign(PL, PL_NEW);
+
+const PL_MISC = {
+  "If the account is not confirmed yet, the email is titled “Confirm your email”: its link confirms the account and signs you in.": "Jeśli konto nie jest jeszcze potwierdzone, mail ma tytuł „Confirm your email”: jego link potwierdza konto i loguje.",
+  "{name} is already in the CRM. Press Add again to make another one, or open the one there.": "{name} jest już w CRM. Naciśnij Dodaj jeszcze raz, żeby dodać drugą, albo otwórz istniejącą.",
+};
+Object.assign(PL, PL_MISC);

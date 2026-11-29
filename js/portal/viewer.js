@@ -431,7 +431,7 @@ async function renderPdf(blob, host, v) {
   const pages = Array.from({ length: pdf.numPages }, (_, k) => {
     const n = el('div', 'fv-pdf-page');
     n.dataset.n = k + 1;
-    n.setAttribute('role', 'img'); n.setAttribute('aria-label', tr('Page {n} / {total}', { n: k + 1, total: pdf.numPages }));
+    n.setAttribute('role', 'group'); n.setAttribute('aria-label', tr('Page {n} / {total}', { n: k + 1, total: pdf.numPages }));
     wrap.append(n);
     return { n, k, ratio: base.height / base.width, drawn: 0, task: null, page: k === 0 ? first : null };
   });
@@ -442,7 +442,25 @@ async function renderPdf(blob, host, v) {
     wrap.style.width = `${cssW}px`;
     pages.forEach((p) => { p.n.style.width = `${cssW}px`; p.n.style.height = `${Math.round(cssW * p.ratio)}px`; });
   };
-  const drop = (p) => { p.task?.cancel(); p.task = null; p.n.querySelector('canvas')?.remove(); p.drawn = 0; };
+  const drop = (p) => { p.task?.cancel(); p.task = null; p.n.querySelector('canvas')?.remove(); p.n.querySelector('.fv-text')?.remove(); p.n.querySelector('.fv-links')?.remove(); p.drawn = 0; };
+  // Over the picture of the page: its text, to select, copy and find with Ctrl+F, and its web links (BP-K-25).
+  // Text only (never the PDF's scripts or forms); a link opens in a new tab, and only http(s) and mailto.
+  const extras = async (p, scale) => {
+    const vp = p.page.getViewport({ scale });
+    try {
+      const box = el('div', 'fv-text');
+      box.style.setProperty('--scale-factor', String(scale)); box.style.setProperty('--total-scale-factor', String(scale));
+      await new pdfjs.TextLayer({ textContentSource: p.page.streamTextContent(), container: box, viewport: vp }).render();
+      p.n.querySelector('.fv-text')?.remove(); p.n.append(box);
+    } catch (e) { console.warn('PDF text', p.k + 1, e); }
+    try {
+      const links = (await p.page.getAnnotations({ intent: 'display' })).filter((a) => a.subtype === 'Link' && /^(https?:|mailto:)/i.test(a.url || ''));
+      if (!links.length) return;
+      const box = el('div', 'fv-links');
+      links.forEach((a) => { const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect); const l = document.createElement('a'); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.title = a.url; l.setAttribute('aria-label', a.url); Object.assign(l.style, { left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px`, width: `${Math.abs(x2 - x1)}px`, height: `${Math.abs(y2 - y1)}px` }); box.append(l); });
+      p.n.querySelector('.fv-links')?.remove(); p.n.append(box);
+    } catch (e) { console.warn('PDF links', p.k + 1, e); }
+  };
   const draw = async (p) => {
     if (!alive || p.drawn === cssW || p.task) return;
     try {
@@ -464,6 +482,7 @@ async function renderPdf(blob, host, v) {
       if (!alive || want !== cssW) return;
       p.n.querySelector('canvas')?.remove();
       p.n.append(c); p.drawn = want;
+      extras(p, cssW / vp1.width);
     } catch (e) { p.task = null; if (e?.name !== 'RenderingCancelledException') console.warn('PDF page', p.k + 1, e); }
   };
   const seen = new Set();

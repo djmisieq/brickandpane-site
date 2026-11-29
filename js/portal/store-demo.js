@@ -361,6 +361,7 @@ export const store = {
     ].slice(0, 30);
   },
   async stageHistory() { const s = load(); needStaff(s); return s.events.map((e) => ({ project_id: e.project_id, to_stage: e.to_stage, created_at: e.created_at })).sort((a, b) => a.created_at.localeCompare(b.created_at)); },
+  async allOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ id: c.id, project_id: c.project_id, supplier: c.supplier, po_number: c.po_number, eta: c.eta || null })); },
   async allPayments() { const s = load(); needStaff(s); return (s.payments || []).map((x) => ({ project_id: x.project_id, amount: x.amount, due_date: x.due_date, paid_at: x.paid_at })); },
   async ownerDashboard(days = 90) {
     const s = load(); needStaff(s);
@@ -555,7 +556,7 @@ export const store = {
     // The team inbox (0061): who has read each email; the seeded mails count as read (they came before 0061).
     const me = sessionId(); s.mailReads ||= {};
     const team = (m) => ({ readers: s.mailReads[m.id] || [], unread: m.direction === 'in' && !!m.fresh && !(s.mailReads[m.id] || []).includes(me) });
-    return s.mail.map((m) => ({ ...m, ...team(m), projects: m.project_id ? [m.project_id] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
+    return s.mail.map((m) => ({ ...m, ...team(m), projects: m.project_id ? [m.project_id] : m.auto_off ? [] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
       .filter((m) => (!pid || m.projects.includes(pid)) && (!unassigned || (!m.projects.length && !m.dismissed)))
       .sort((a, b) => b.sent_at.localeCompare(a.sent_at));
   },
@@ -622,12 +623,18 @@ export const store = {
     return s.mail.filter((m) => threadKey(m) === k).map((m) => ({ ...m, manual_project: m.project_id || null, handled_at: m.handled_at || null, thread_key: k })).sort((a, b) => a.sent_at.localeCompare(b.sent_at));
   },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
-  async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; save(s); } },
+  async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; m.auto_off = false; save(s); } },
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
   async setMailAssignee(ids, assigneeId) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
   async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
   async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id); },
   async syncMailNow() { const s = load(); needStaff(s); s.mailSyncedAt = now(); save(s); return { saved: 0 }; },
+  async unpinMail(ids) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) { m.project_id = null; m.auto_off = true; } }); save(s); },
+  async archiveMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.archived_at = on ? now() : null; }); save(s); },
+  async mailSettings() { const s = load(); const u = needStaff(s); return (s.mailSettings || {})[u.id] || { signature: '', templates: [] }; },
+  async saveMailSettings(v) { const s = load(); const u = needStaff(s); s.mailSettings ||= {}; s.mailSettings[u.id] = { signature: v.signature || '', templates: v.templates || [] }; save(s); },
+  async loadMailDraft() { const s = load(); const u = needStaff(s); return (s.mailDrafts || {})[u.id] || null; },
+  async saveMailDraft(d) { const s = load(); const u = needStaff(s); s.mailDrafts ||= {}; if (d) s.mailDrafts[u.id] = d; else delete s.mailDrafts[u.id]; mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
   async listMailContacts() { const s = load(); needStaff(s); demoMail(s); return [...s.mailContacts]; },
   async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); s.mailContacts.push({ id: uid(), ...c, created_at: now() }); save(s); },
@@ -747,6 +754,12 @@ export const store = {
     const s = load(); needStaff(s);
     s.payments.push({ id: uid(), project_id: pid, label, amount: +amount, due_date, paid_at: null }); save(s);
   },
+  async updateDocument(id, patch) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d) { ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) d[k] = patch[k]; }); log(s, d.project_id, 'document', id, 'visible_to_client', null, String(d.visible_to_client)); save(s); } },
+  async deleteDocument(id) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d?.kind === 'quote') throw new Error('A quotation is withdrawn, not deleted.'); s.documents = s.documents.filter((x) => x.id !== id); if (d) log(s, d.project_id, 'document', id, 'removed', d.title, null); save(s); },
+  async withdrawQuoteDoc(id, reason) { const s = load(); needStaff(s); if (String(reason || '').trim().length < 3) throw new Error('Say why the quotation is withdrawn.'); const d = s.documents.find((x) => x.id === id && x.kind === 'quote' && x.approval === 'pending'); if (!d) throw new Error('Only a quotation still waiting for the client can be withdrawn.'); d.superseded_at = now(); d.withdrawn_reason = String(reason).trim(); save(s); },
+  async archiveProject(id, on = true) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === id); if (p) { p.archived_at = on ? now() : null; save(s); } },
+  async mergeProjects(fromId, intoId) { const s = load(); needStaff(s); if (fromId === intoId) throw new Error('Choose another project to merge into.'); ['documents', 'messages', 'tasks', 'payments', 'openings', 'mail', 'events'].forEach((k) => (s[k] || []).forEach((x) => { if (x.project_id === fromId) x.project_id = intoId; })); const p = s.projects.find((x) => x.id === fromId); if (p) p.archived_at = now(); save(s); },
+  async deleteProject(id, ref) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === id); if (!p) throw new Error('Project not found.'); if (String(ref || '').trim().toUpperCase() !== p.ref.toUpperCase()) throw new Error(`Type the reference ${p.ref} to delete the project.`); if ((s.payments || []).some((x) => x.project_id === id && x.paid_at)) throw new Error('A payment was received on this project: archive it instead.'); s.projects = s.projects.filter((x) => x.id !== id); save(s); },
   async updatePayment(id, patch) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (!x) return; if (x.paid_at && ('amount' in patch)) throw new Error('A paid instalment changes only through "Undo payment", with a reason.'); ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) x[k] = k === 'amount' ? +patch[k] : patch[k]; }); save(s); },
   async deletePayment(id) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (x?.paid_at) throw new Error('A paid instalment cannot be deleted. Undo the payment first, with a reason.'); s.payments = s.payments.filter((p) => p.id !== id); save(s); },
   async markPaid(paymentId, { paid_on, note = '' } = {}) {

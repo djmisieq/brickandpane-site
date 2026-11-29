@@ -126,13 +126,13 @@ export const toast = (msg, { tone = '', undo = null } = {}) => {
   if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn toast-x'; x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
   requestAnimationFrame(() => t.classList.add('is-on'));
   t.classList.add('is-on');
-  clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, undo ? 6500 : 3200);
+  clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, undo ? 10500 : 3200);
 };
 // Deleting with a way back (UX audit B7): the row disappears at once, the delete runs after the undo window.
 export const softDelete = (el, msg, run) => {
   if (el) el.hidden = true;
   let undone = false;
-  const timer = setTimeout(() => { if (!undone) Promise.resolve(run()).catch((err) => { if (el) el.hidden = false; toast(tr(err.message), { tone: 'error' }); }); }, 6000);
+  const timer = setTimeout(() => { if (!undone) Promise.resolve(run()).catch((err) => { if (el) el.hidden = false; toast(tr(err.message), { tone: 'error' }); }); }, 10000); // 10 s to change one's mind (BP-K-52)
   toast(msg, { undo: () => { undone = true; clearTimeout(timer); if (el) el.hidden = false; } });
 };
 export const stageBadge = (id, audience = 'trade') => {

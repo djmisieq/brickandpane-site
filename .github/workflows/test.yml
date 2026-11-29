@@ -8,7 +8,7 @@ jobs:
   test:
     # ubuntu-latest became 26.04 in November 2026 and Playwright has no Chromium build for it yet (24.11.2026).
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35 # the suite grew past 20 min (29.11.2026)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +23,12 @@ jobs:
       - run: node build.mjs
       # The built pages are committed for GitHub Pages; fail if someone edited src/ and forgot to rebuild.
       - run: git diff --exit-code -- '*.html'
+      # Every script parses (a broken module made every CRM test time out, 29.11.2026).
+      - run: |
+          for f in js/*.js js/portal/*.js; do node --input-type=module --check < "$f" || { echo "Syntax error in $f"; exit 1; }; done
       - run: node --test tests/db/rls.test.mjs
+      # The Edge Functions' own tests (mail sync and sending, attachments): a broken mail direction or IMAP rule fails the PR (BP-K-65).
+      - run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
       # Visual baselines are per OS and kept locally, so CI skips them.
       - run: npx playwright test --grep-invert @visual
       - uses: actions/upload-artifact@v4

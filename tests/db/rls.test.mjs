@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1315,4 +1315,39 @@ test('notify team: assignee, staff members of the project and staff with open ta
   await db.exec('reset role');
   const who = (await db.query(`select user_id from public.notifications where type = 'message' order by user_id`)).rows.map((x) => x.user_id);
   assert.deepEqual(who, [S, S2].sort());
+});
+
+// 0068 (29.11.2026, BP-K-50/55/45): archive, merge and delete a project; delete a document; withdraw a quotation.
+test('lifecycle: archive and restore; merge moves everything; delete only an empty project with its reference; documents and quotations', async () => {
+  const { db, as, fails } = await setup();
+  await as(S);
+  const A1 = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) A', $1) returning id, ref`, [S])).rows[0];
+  const B1 = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) B', $1) returning id, ref`, [S])).rows[0];
+  await db.query(`insert into public.tasks (title, project_id) values ('Measure', $1)`, [A1.id]);
+  const doc = (await db.query(`insert into public.documents (project_id, kind, title, uploaded_by) values ($1, 'other', 'note.txt', $2) returning id`, [A1.id, S])).rows[0].id;
+  const q = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount) values ($1, 'quote', 'Quotation BP-2026-120', 'pending', $2, 100) returning id`, [A1.id, S])).rows[0].id;
+  await db.query('select public.archive_project($1)', [B1.id]);
+  await db.exec('reset role');
+  assert.ok((await db.query('select archived_at from public.projects where id = $1', [B1.id])).rows[0].archived_at);
+  await as(S);
+  await db.query('select public.archive_project($1, false)', [B1.id]);
+  await fails(`select public.withdraw_quote_doc($1, '')`, [q]);
+  await db.query(`select public.withdraw_quote_doc($1, 'Wrong price')`, [q]);
+  await fails('delete from public.documents where id = $1 returning id', [q]).catch(() => {}); // a quotation is withdrawn, never deleted
+  await db.query('select public.merge_projects($1, $2)', [A1.id, B1.id]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.tasks where project_id = $1', [B1.id])).rows[0].n, 1);
+  assert.equal((await db.query('select count(*)::int n from public.documents where project_id = $1', [B1.id])).rows[0].n, 2);
+  assert.ok((await db.query('select archived_at from public.projects where id = $1', [A1.id])).rows[0].archived_at);
+  await as(S);
+  await db.query('delete from public.documents where id = $1', [doc]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.documents where id = $1', [doc])).rows[0].n, 0);
+  assert.equal((await db.query('select count(*)::int n from public.documents where id = $1', [q])).rows[0].n, 1);
+  await as(S);
+  await fails('select public.delete_project($1, $2)', [A1.id, 'nope']);
+  await db.query('select public.delete_project($1, $2)', [A1.id, A1.ref]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.projects where id = $1', [A1.id])).rows[0].n, 0);
+  for (const who of [A, C]) { await as(who); await fails('select public.archive_project($1)', [B1.id]); await fails('select public.merge_projects($1, $2)', [B1.id, B1.id]); }
 });

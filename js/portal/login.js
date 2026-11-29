@@ -75,7 +75,7 @@ $('[data-signin]', root).addEventListener('submit', (e) => {
 $('[data-magic]', root).addEventListener('click', (e) => {
   const email = $('[data-signin]', root).email.value.trim();
   if (!email) { say(tr('Enter your email first.'), true); return; }
-  busy(e.currentTarget, async () => { try { await store.sendMagicLink(email, safeNext, await capIn.token()); say(tr('We’ve emailed a sign-in link to {email}.', { email: `<strong>${esc(email)}</strong>` })); } catch (err) { fail(err); } finally { capIn.reset(); } });
+  busy(e.currentTarget, async () => { try { await store.sendMagicLink(email, safeNext, await capIn.token()); say(`${tr('We’ve emailed a sign-in link to {email}.', { email: `<strong>${esc(email)}</strong>` })} ${tr('If the account is not confirmed yet, the email is titled “Confirm your email”: its link confirms the account and signs you in.')}`); } catch (err) { fail(err); } finally { capIn.reset(); } });
 });
 
 $('[data-signup]', root).addEventListener('submit', (e) => {

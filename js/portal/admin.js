@@ -78,6 +78,12 @@ async function render(fromStore = false) {
   watch.observe(app, { childList: true, subtree: true, characterData: true });
   const skel = setTimeout(() => { if (!drawn) { watch.disconnect(); app.innerHTML = skeleton(r.name); } }, 160);
   try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); document.body.classList.remove('is-loading'); app.removeAttribute('aria-busy'); }
+  // From "New" (BP-K-51): ?new=company|person opens the form to add one, ?new=1 on Quotes starts a quote.
+  const nw = r.q?.new;
+  if (fresh && nw) {
+    if (r.name === 'quotes') $('[data-act="new"]', app)?.click();
+    else if (r.name === 'companies') { const el = nw === 'person' ? $('[data-person-add] input, #co-name', app) : $('#co-name', app); el?.scrollIntoView({ block: 'center' }); el?.focus(); }
+  }
 }
 async function draw(fromStore) {
   user = await store.getUser();
@@ -144,7 +150,10 @@ const GROUPS = {
 };
 async function board(asList) {
   document.title = `${tr('Projects CRM')} | Brick & Pane`;
-  const [all, requests, openT, staff] = await Promise.all([store.listProjects(), listRequests(), loadTasks({ open: true }), asList ? store.listStaff().catch(() => []) : []]);
+  const [every, requests, openT, staff] = await Promise.all([store.listProjects(), listRequests(), loadTasks({ open: true }), asList ? store.listStaff().catch(() => []) : []]);
+  // Archived projects are off the board and the list (0068), behind ?archive=1; the search still finds them.
+  const showArchive = route().q.archive === '1', archived = every.filter((p) => p.archived_at);
+  const all = every.filter((p) => (showArchive ? p.archived_at : !p.archived_at));
   const q = queries.board.toLowerCase();
   // Projects audit 26.11.2026: mine or everyone's, and the list sorts by any column.
   const projects = (q ? all.filter((p) => [p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name].join(' ').toLowerCase().includes(q)) : all)
@@ -175,7 +184,7 @@ async function board(asList) {
   app.innerHTML = `
     <div class="container-wide section-tight">
       <div class="dash-head">
-        <div><h1 class="app-h1">${tr('Pipeline')}</h1></div>
+        <div><h1 class="app-h1">${tr(showArchive ? 'Archive' : 'Pipeline')}</h1>${showArchive ? `<a class="note" href="#/board">${tr('Back to the board')}</a>` : archived.length ? `<a class="note" href="#/board?archive=1">${esc(tr('Archive ({n})', { n: archived.length }))}</a>` : ''}</div>
         <dl class="stats">
           <div class="stat ${open.filter(isOverdue).length ? 'tone-danger' : 'is-zero'}"><dt>${tr('Overdue (with us)')}</dt><dd>${open.filter(isOverdue).length}</dd></div>
           <div class="stat"><dt>${tr('With us')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'us').length}</dd></div>
@@ -260,7 +269,7 @@ async function today() {
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
-  const open = all.filter((p) => !['completed', 'closed', 'on_hold'].includes(p.stage));
+  const open = all.filter((p) => !p.archived_at && !['completed', 'closed', 'on_hold'].includes(p.stage));
   const mine = todayMine ? open.filter((p) => p.assignee_id === user.id) : open;
   const oldest = (f) => (a, b) => new Date(f(a)) - new Date(f(b));
   const fresh = requests.filter((r) => r.status === 'new').sort(oldest((r) => r.created_at));
@@ -275,7 +284,8 @@ async function today() {
   const chaseToday = mine.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= new Date().toISOString().slice(0, 10)).sort(oldest((p) => p.internal.chase_on));
   // Sent quotes: chase after 3 days without an answer, and before they lapse (validity in the next 5 days).
   const chase = sent.filter((x) => daysSince(x.sentAt) >= 3 || (x.validUntil && new Date(`${x.validUntil}T23:59:59`) - Date.now() < 5 * DAY)).sort(oldest((x) => x.sentAt));
-  const loose = mailCounts(mail).loose; // conversations, as the Email view counts them
+  const loose = mailCounts(mail).loose;
+  const liveOnly = (arr) => arr.filter((p) => !p.archived_at); // conversations, as the Email view counts them
 
   const pname = (p) => `${esc(p.ref)} · ${esc(p.name)}`;
   const days = (iso) => (daysSince(iso) < 1 ? esc(ago(iso)) : tr('{n} d', { n: daysSince(iso) }));

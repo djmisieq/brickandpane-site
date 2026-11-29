@@ -101,7 +101,7 @@ test('mail client: forwarding takes the email’s files by reference and goes on
   for (const cb of await c.locator('[data-pick^="mail:mail-3:"]').all()) await expect(cb).toBeChecked();
   await expect(c.locator('.mx-atts legend')).toContainText('2 files · 2.5 MB'); // sizes as everywhere in the CRM: 1 MB = 1 000 000 bytes
   // No file from the computer here.
-  await expect(c.locator('input[type="file"]')).toHaveCount(0);
+  await expect(c.locator('input[type="file"][data-mx-upload]')).toHaveCount(1); // from the computer: into the project's Documents first, then by reference (BP-K-08)
   // A recipient is needed; a wrong address is said at the field.
   await c.locator('[data-mx-review]').click();
   await expect(c.locator('#mx-c-to')).toHaveAttribute('aria-invalid', 'true');

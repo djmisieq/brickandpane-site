@@ -1809,3 +1809,14 @@ dialog.fv::backdrop{background:rgba(0,0,0,.7)}
 .now-next.is-stale{color:var(--ink-2)}
 .hint.is-warn{color:var(--c-warn-fg);font-weight:600}
 .btn-row .linkish{min-height:44px;display:inline-flex;align-items:center} /* a tap target on its own (login, layout.spec) */
+.doc-vis{display:inline-flex;align-items:center;gap:4px;font-size:.8125rem}
+/* The account button outside the CRM too: initials in a circle, the name apart (BP-K-49). */
+.um-av{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:.75rem;font-weight:700;margin-right:8px;flex:none}
+/* PDF text and links over the page picture (BP-K-25), as pdf.js lays them out. */
+.fv-text{position:absolute;inset:0;overflow:hidden;line-height:1;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;z-index:1}
+.fv-text :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.fv-text ::selection{background:rgba(0,90,255,.28)}
+.fv-text .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:-1;cursor:default;user-select:none}
+.fv-links{position:absolute;inset:0;z-index:2;pointer-events:none}
+.fv-links a{position:absolute;pointer-events:auto}
+.fv-links a:hover,.fv-links a:focus-visible{background:rgba(0,90,255,.12);outline:2px solid rgba(0,90,255,.5)}

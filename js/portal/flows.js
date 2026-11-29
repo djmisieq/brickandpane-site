@@ -104,3 +104,23 @@ export function openSheet(form, { title, key, focus: focusSel } = {}) {
 }
 // Leaving the page closes the sheet (its backdrop lives on <body>).
 addEventListener('hashchange', () => closeSheet());
+
+// A short question with a typed answer, in a small dialog of the page (never window.prompt): resolves to the text or
+// null when closed. Optional suggestions fill a list under the field (a project's reference, for instance).
+export function askText(question, suggestions = []) {
+  return new Promise((done) => {
+    const dlg = document.createElement('dialog'); dlg.className = 'mx-ask ask-text';
+    const lid = `ask-${Date.now()}`;
+    dlg.innerHTML = `<form method="dialog" novalidate><h2 id="${lid}-h">${esc(question)}</h2>
+      <input id="${lid}" name="v" autocomplete="off" ${suggestions.length ? `list="${lid}-l"` : ''} aria-labelledby="${lid}-h">
+      ${suggestions.length ? `<datalist id="${lid}-l">${suggestions.slice(0, 200).map((s) => `<option value="${esc(s)}">`).join('')}</datalist>` : ''}
+      <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-no>${esc(tr('Cancel'))}</button><button type="submit" class="btn btn-sm" value="ok">${esc(tr('OK'))}</button></div></form>`;
+    dlg.setAttribute('aria-labelledby', `${lid}-h`);
+    document.body.append(dlg);
+    let out = null;
+    dlg.querySelector('[data-no]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); out = dlg.querySelector('input').value.trim() || null; dlg.close(); });
+    dlg.addEventListener('close', () => { dlg.remove(); done(out); });
+    dlg.showModal(); dlg.querySelector('input').focus();
+  });
+}
