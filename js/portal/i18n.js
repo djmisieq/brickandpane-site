@@ -1666,3 +1666,38 @@ const PL_NEXT = {
   '(the next step written earlier was for another stage and is not shown to the client)': '(wcześniejszy następny krok był dla innego etapu i klient go nie widzi)',
 };
 Object.assign(PL, PL_NEXT);
+
+// Team inbox (0061, comprehensive test 29.11.2026).
+const PL_TEAM_MAIL = {
+  "Unread": "Nieprzeczytane",
+  "Mark as unread": "Oznacz jako nieprzeczytane",
+  "Marked as unread.": "Oznaczono jako nieprzeczytane.",
+  "Answered by": "Odpowiada",
+  "Answered by {name}": "Odpowiada: {name}",
+  "Who answers this email": "Kto odpowiada na ten mail",
+  "This email is yours to answer.": "Odpowiadasz na ten mail.",
+  "{name} answers this email and has been told.": "{name} odpowiada na ten mail i dostał(a) powiadomienie.",
+  "Nobody answers this email yet.": "Na razie nikt nie odpowiada na ten mail.",
+  "{names} is writing a reply to this email right now.": "{names} pisze teraz odpowiedź na ten mail.",
+  "Someone else is writing a reply to this email right now. Check with them before you send.": "Ktoś inny pisze teraz odpowiedź na ten mail. Uzgodnij to, zanim wyślesz.",
+  "sent from the CRM by {name}": "wysłane z CRM przez: {name}",
+  "read by {names}": "przeczytali: {names}",
+  "nobody has read it in the CRM yet": "nikt jeszcze nie przeczytał w CRM",
+  "read in Zimbra": "przeczytane w Zimbrze",
+  "answered in Zimbra": "odpowiedziano w Zimbrze",
+  "This email is no longer in that folder in Zimbra (moved or deleted there). Its attachments may not open.": "Tego maila nie ma już w tym folderze w Zimbrze (przeniesiony albo usunięty). Załączniki mogą się nie otworzyć.",
+  "Read from Zimbra every 5 minutes": "Odczyt z Zimbry co 5 minut",
+  "Checked {ago}": "Sprawdzono {ago}",
+  "Check the mailboxes now": "Sprawdź skrzynki teraz",
+  "Refresh": "Odśwież",
+  "{n} new emails.": "Nowe maile: {n}.",
+  "The mailboxes are up to date.": "Skrzynki są aktualne.",
+  "The mailboxes could not be read right now. Try again in a minute.": "Nie udało się teraz odczytać skrzynek. Spróbuj za minutę.",
+  "Nothing unread.": "Nic nieprzeczytanego.",
+  "No email is yours to answer.": "Nie masz maili do odpowiedzi.",
+  "Email handed to {name}": "Mail przekazany: {name}",
+  "Nobody answers an email any more": "Nikt już nie odpowiada na mail",
+  "1 conversation is not on any project yet": "1 rozmowa nie jest jeszcze w żadnym projekcie",
+  "{n} conversations are not on any project yet": "Rozmowy bez projektu: {n}",
+};
+Object.assign(PL, PL_TEAM_MAIL);

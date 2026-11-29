@@ -123,7 +123,7 @@ async function loadDocs(pid) {
 }
 
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '' } = {}) {
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -151,7 +151,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
-    project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0,
+    thread: thread || (m ? m.id : null), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0,
   };
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
   saveDraft(); open();
@@ -162,8 +162,25 @@ export function resume() { const d = savedDraft(); if (!d) return; st = { ...d, 
 // ---------- the panel ----------
 let wrap = null;
 const mode = () => ({ new: 'New email', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' }[st?.mode] || 'New email');
+// "Kate is writing a reply" (0061): while a reply is open, the conversation says so to the rest of the team.
+let beat = null, beatKey = null;
+function replying(on) {
+  clearInterval(beat); beat = null;
+  if (beatKey && store.mailReplying) store.mailReplying(beatKey, false).catch(() => {});
+  beatKey = on && st?.thread && st.mode !== 'new' ? st.thread : null;
+  if (!beatKey || !store.mailReplying) return;
+  const k = beatKey;
+  store.mailReplying(k, true).catch(() => {});
+  beat = setInterval(() => store.mailReplying(k, true).catch(() => {}), 30000);
+  // Someone else already on it: say so before two answers go out.
+  store.listMailReplying?.().then((rows) => {
+    const others = rows.filter((r) => r.thread_key === k);
+    if (others.length) toast(tr('Someone else is writing a reply to this email right now. Check with them before you send.'), { tone: 'error' });
+  }).catch(() => {});
+}
 function close({ keep = true } = {}) {
   if (!wrap) return;
+  replying(false);
   if (!keep) discard(); else { saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); }
   const back = wrap._back;
   $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); });
@@ -178,6 +195,7 @@ function open() {
     document.body.append(wrap);
     [...document.body.children].forEach((el) => { if (el !== wrap && !el.inert && el.tagName !== 'SCRIPT' && !el.classList.contains('toast')) { el.inert = true; el.setAttribute('data-mx-inert', ''); } });
     document.body.classList.add('mx-compose-open');
+    replying(true);
     $('[data-mx-close]', wrap).addEventListener('click', () => close());
     wrap.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !e.target.closest('[data-linker]:has(.linker-list:not([hidden]))') && !e.target.closest('.mx-rcpt.is-suggesting')) { e.preventDefault(); close(); }

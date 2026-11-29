@@ -176,6 +176,7 @@ function demoMail(s) {
     m('mail-2', 'out', 'kate@brickandpane.co.uk', 'Kate', [anna], 'Re: Hartley Road: threshold detail', 'Hi Anna,\n\nYes: a flush threshold with a drainage channel. We will add it to the quotation.\n\nKate', 26),
     m('mail-3', 'in', 'jan@okna-demo.pl', 'Jan (Okna demo)', ['contact@brickandpane.co.uk'], 'Offer for frames', 'Dear Sir,\n\nplease find our offer attached.', 5, DEMO_ATTS['mail-3']),
   ];
+  s.mail.find((x) => x.id === 'mail-3').fresh = true; // came after the team's last look: unread (0061)
   s.mailContacts = [];
 }
 const needStaff = (s) => { const u = need(s); if (u.role !== 'staff') throw new Error('Staff only.'); return u; };
@@ -546,7 +547,10 @@ export const store = {
       ...s.mailContacts.filter((c) => c.project_id).map((c) => ({ addr: c.match, pid: c.project_id })),
     ].filter((k) => k.addr).map((k) => ({ ...k, addr: k.addr.toLowerCase() }));
     const words = s.mailKeywords || [];
-    return s.mail.map((m) => ({ ...m, projects: m.project_id ? [m.project_id] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
+    // The team inbox (0061): who has read each email; the seeded mails count as read (they came before 0061).
+    const me = sessionId(); s.mailReads ||= {};
+    const team = (m) => ({ readers: s.mailReads[m.id] || [], unread: m.direction === 'in' && !!m.fresh && !(s.mailReads[m.id] || []).includes(me) });
+    return s.mail.map((m) => ({ ...m, ...team(m), projects: m.project_id ? [m.project_id] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
       .filter((m) => (!pid || m.projects.includes(pid)) && (!unassigned || (!m.projects.length && !m.dismissed)))
       .sort((a, b) => b.sent_at.localeCompare(a.sent_at));
   },
@@ -614,6 +618,11 @@ export const store = {
   },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; save(s); } },
+  async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
+  async setMailAssignee(ids, assigneeId) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
+  async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
+  async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id); },
+  async syncMailNow() { const s = load(); needStaff(s); s.mailSyncedAt = now(); save(s); return { saved: 0 }; },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
   async listMailContacts() { const s = load(); needStaff(s); demoMail(s); return [...s.mailContacts]; },
   async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); s.mailContacts.push({ id: uid(), ...c, created_at: now() }); save(s); },

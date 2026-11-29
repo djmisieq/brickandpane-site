@@ -168,6 +168,7 @@ function feed(d, ctx) {
     'supplier_quote.company_id': () => tr('Supplier quote linked to its company'),
     'task.project_id': (l) => (l.new_val === d.project.id ? tr('A task moved here') : tr('A task moved to another project')),
     'task.assignee_id': (l) => tr('Task handed over: {from} → {to}', { from: who(l.old_val) || tr('nobody'), to: who(l.new_val) || tr('nobody') }),
+    'mail.assignee_id': (l) => (l.new_val ? tr('Email handed to {name}', { name: who(l.new_val) || tr('Someone') }) : tr('Nobody answers an email any more')),
     'mail.project_id': (l) => (l.new_val === d.project.id ? tr('An email was filed on this project') : tr('An email moved to another project')),
     'quote.project_id': (l) => (l.new_val === d.project.id ? tr('A quote was pinned to this project') : tr('A quote was unpinned from this project')),
     'enquiry.project_id': (l) => (l.new_val === d.project.id ? tr('An enquiry joined this project') : tr('An enquiry left this project')),

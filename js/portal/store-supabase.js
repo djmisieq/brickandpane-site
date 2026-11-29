@@ -314,18 +314,71 @@ export const store = {
   // Mail: a read-only copy of the Zimbra mailboxes (migration 0035, staff only).
   // Mail marked as dealt with (0053) comes from the table itself, so mail_list keeps its shape.
   async listMail({ pid = null, unassigned = false } = {}) {
-    const [rows, done] = await Promise.all([sb.rpc('mail_list', { pid, unassigned, lim: 200 }).then(ok), sb.from('mail_messages').select('id, handled_at').not('handled_at', 'is', null).limit(2000).then(({ data }) => data || [])]);
-    const at = new Map(done.map((m) => [m.id, m.handled_at]));
+    const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: 500 }).then(ok)) || [];
+    // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
+    const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map();
+    const { data: { user } } = await authUser();
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100);
+      const [x, r] = await Promise.all([
+        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox').in('id', part).then(({ data }) => data || []),
+        sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
+      ]);
+      x.forEach((m) => extra.set(m.id, m));
+      r.forEach((m) => reads.set(m.message_id, [...(reads.get(m.message_id) || []), m]));
+    }
+    const from0061 = Date.parse('2026-11-29T14:00:00Z'); // mail_read_from(): emails the CRM had before 0061 count as read
     // Direction from the mailbox and the folder (BP-MAIL-01): older rows marked every mail from @brickandpane.co.uk as
     // outgoing, so a colleague's mail in contact@'s INBOX showed only under Sent and Reply went to contact@ itself.
-    return (rows || []).map((m) => {
+    return rows.map((m) => {
       const from = String(m.from_addr || '').toLowerCase(), box = String(m.account || '').toLowerCase();
       // A colleague writing to a client with us in copy is still the company's outgoing mail; a colleague writing only to us is incoming.
       const ours = (a) => String(a || '').toLowerCase().endsWith('@brickandpane.co.uk');
       const colleague = ours(from) && from !== box, external = [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => !ours(a));
       const out = from === box || m.folder === 'CRM' || /sent|wys[lł]ane/i.test(m.folder || '') || (colleague && external);
-      return { ...m, direction: out ? 'out' : 'in', internal: !out && colleague, handled_at: at.get(m.id) || null };
+      const e = extra.get(m.id) || {}, rd = reads.get(m.id) || [];
+      return {
+        ...m, direction: out ? 'out' : 'in', internal: !out && colleague,
+        handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
+        seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        readers: rd.map((x) => x.user_id),
+        unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
+      };
     });
+  },
+  // The team inbox (0061): read / unread per person, who answers, who is writing a reply, the sync now.
+  async markMailRead(ids, on = true, { quiet = false } = {}) {
+    const { data: { user } } = await authUser();
+    const list = [].concat(ids).filter(Boolean);
+    if (!list.length || !user) return;
+    if (on) ok(await sb.from('mail_reads').upsert(list.map((message_id) => ({ message_id, user_id: user.id })), { onConflict: 'user_id,message_id', ignoreDuplicates: true }));
+    else ok(await sb.from('mail_reads').delete().eq('user_id', user.id).in('message_id', list));
+    if (!quiet) emit();
+  },
+  async setMailAssignee(ids, assigneeId) {
+    const list = [].concat(ids).filter(Boolean);
+    if (list.length) ok(await sb.from('mail_messages').update({ assignee_id: assigneeId || null }).in('id', list));
+    emit();
+  },
+  async mailReplying(threadKey, on = true) {
+    const { data: { user } } = await authUser();
+    if (!user || !threadKey) return;
+    if (on) await sb.from('mail_replying').upsert({ thread_key: threadKey, user_id: user.id, at: new Date().toISOString() }, { onConflict: 'thread_key,user_id' });
+    else await sb.from('mail_replying').delete().eq('thread_key', threadKey).eq('user_id', user.id);
+  },
+  async listMailReplying() { // the others only: who else has a reply open (seen in the last 3 minutes)
+    const since = new Date(Date.now() - 3 * 60e3).toISOString();
+    const { data: { user } } = await authUser();
+    const { data } = await sb.from('mail_replying').select('thread_key, user_id, at').gte('at', since).neq('user_id', user?.id || '00000000-0000-0000-0000-000000000000');
+    return data || [];
+  },
+  async syncMailNow() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Please sign in.');
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/mail-sync`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY } }).catch(() => null);
+    if (!res || !res.ok) throw new Error('The mailboxes could not be read right now. Try again in a minute.');
+    emit();
+    return res.json().catch(() => ({}));
   },
   // Sheets (migration 0054): saved views and the openings schedule.
   async listViews(table) { const { data, error } = await sb.from('crm_views').select('*').eq('table_key', table).order('name'); if (error) return []; return data || []; },

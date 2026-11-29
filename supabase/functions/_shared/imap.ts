@@ -119,6 +119,23 @@ export class Imap {
     }).filter((f) => f.uid > 0);
   }
 
+  // The flags of some mails (\Seen, \Answered…): read only, nothing is changed (0061: read or answered in the webmail).
+  async flags(uids: number[]): Promise<Map<number, string[]>> {
+    const out = new Map<number, string[]>();
+    for (let i = 0; i < uids.length; i += 200) {
+      const part = uids.slice(i, i + 200);
+      if (!part.length) continue;
+      const res = await this.cmd(`UID FETCH ${part.join(',')} (UID FLAGS)`);
+      for (const r of res) {
+        if (!/^\* \d+ FETCH/i.test(r.text)) continue;
+        const uid = Number(r.text.match(/UID (\d+)/i)?.[1] ?? 0);
+        const f = r.text.match(/FLAGS \(([^)]*)\)/i)?.[1] ?? '';
+        if (uid) out.set(uid, f.split(/\s+/).filter(Boolean));
+      }
+    }
+    return out;
+  }
+
   // The MIME tree of one mail (where its attachments are), without downloading anything of the mail itself.
   async bodystructure(uid: number): Promise<BsNode | null> {
     const res = await this.cmd(`UID FETCH ${uid} (UID BODYSTRUCTURE)`);

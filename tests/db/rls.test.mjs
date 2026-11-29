@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1209,4 +1209,35 @@ test('client next step: tied to its stage; a move without a new one leaves it st
   await as(A);
   await db.query(`update public.projects set next_step_stage = 'accepted' where id = $1`, [P]).catch(() => {}); // a client cannot make an old text current
   assert.equal((await row()).next_step_stage, 'quote_issued');
+
+// 0061 (29.11.2026, C1/C5): the team inbox — reads per person, who answers (and is told), who is writing a reply.
+test('team mail: my reads are mine, the team sees them; an assignee is told; replying rows are per person; clients see none of it', async () => {
+  const { db, as, fails } = await setup();
+  const acc = (await db.query(`select id from public.mail_accounts where address = 'contact@brickandpane.co.uk'`)).rows[0].id;
+  const M = (await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, body_text, sent_at)
+    values ($1, 'INBOX', 1, 1, 'tm1@x', 'in', 'jo@example.com', array['contact@brickandpane.co.uk'], 'Sliding door', 'Hi', now()) returning id`, [acc])).rows[0].id;
+  const S2 = '66666666-6666-6666-6666-666666666666';
+  await db.query(`insert into auth.users values ($1, 'kate@brickandpane.co.uk', '{"full_name":"Kate"}')`, [S2]);
+  await db.query(`update public.profiles set role = 'staff' where id = $1`, [S2]);
+  await as(S);
+  await db.query('insert into public.mail_reads (message_id) values ($1)', [M]);
+  await fails('insert into public.mail_reads (message_id, user_id) values ($1, $2)', [M, S2]); // nobody reads for someone else
+  await db.query('update public.mail_messages set assignee_id = $2 where id = $1', [M, S2]);
+  await as(S2);
+  assert.equal((await db.query('select count(*)::int n from public.mail_reads where message_id = $1', [M])).rows[0].n, 1); // the team sees who read it
+  await db.query(`delete from public.mail_reads where message_id = $1`, [M]); // only my own row could go: there is none
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.mail_reads where message_id = $1', [M])).rows[0].n, 1);
+  const n = (await db.query(`select user_id, type from public.notifications where type = 'mail_assigned'`)).rows;
+  assert.deepEqual(n.map((x) => x.user_id), [S2]);
+  assert.equal((await db.query(`select count(*)::int n from public.crm_log where entity = 'mail' and field = 'assignee_id'`)).rows[0].n, 1);
+  await as(S2);
+  await db.query(`insert into public.mail_replying (thread_key) values ('k1')`);
+  await fails(`insert into public.mail_replying (thread_key, user_id) values ('k1', $1)`, [S]);
+  for (const who of [A, C, O]) {
+    await as(who);
+    assert.equal((await db.query('select count(*)::int n from public.mail_reads')).rows[0].n, 0);
+    assert.equal((await db.query('select count(*)::int n from public.mail_replying')).rows[0].n, 0);
+    await fails('insert into public.mail_reads (message_id) values ($1)', [M]);
+  }
 });

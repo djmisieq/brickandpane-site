@@ -3554,3 +3554,17 @@ body.crm .btn-text.is-danger{color:var(--c-danger-fg,#a1261b);font-weight:700}
 /* Next step for the client (0060): a stale one and a warning read as such. */
 .now-next.is-stale{color:var(--ink-2)}
 .hint.is-warn{color:var(--c-warn-fg);font-weight:600}
+
+/* ===== Team inbox (0061, comprehensive test 29.11.2026: C1/C5/B5) ===== */
+body.crm .mx-row.is-unread .mx-row-who,body.crm .mx-row.is-unread .mx-row-subj{font-weight:800;color:var(--ink)}
+body.crm .mx-row.is-unread{background:color-mix(in srgb,var(--tint-accent) 45%,var(--card))}
+body.crm .mx-row .mx-dot{background:var(--accent)}
+body.crm .mx-wait{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
+body.crm .mx-who{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .mx-who-av{width:18px;height:18px;font-size:.5625rem}
+body.crm .mx-owner{display:inline-flex;align-items:center;gap:8px;margin-top:6px;font-size:.8125rem;color:var(--ink-2);font-weight:600}
+body.crm .mx-owner select{min-height:36px;padding-top:0;padding-bottom:0;font-size:.875rem}
+body.crm .mx-replying{margin:0 0 10px;padding:10px 14px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);border:1px solid var(--c-warn-line);font-weight:600}
+body.crm .mx-gone{margin:6px 0 0;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem}
+body.crm .mx-sync{font-size:.8125rem;white-space:nowrap}
+@media (max-width:767px){body.crm .mx-sync{display:none}}
