@@ -1,6 +1,10 @@
-// A small READ-ONLY IMAP client (RFC 3501) for mail-sync. It can log in, EXAMINE a folder (read-only by the protocol:
-// the server refuses any change to it), search by UID and fetch with BODY.PEEK (never sets \Seen). There is no
-// command here that stores, copies, moves, expunges or appends: the owner's condition for connecting the mailboxes.
+// A small READ-ONLY IMAP client (RFC 3501) for mail-sync and mail-attachment. It can log in, EXAMINE a folder
+// (read-only by the protocol: the server refuses any change to it), search by UID and fetch with BODY.PEEK (never sets
+// the \Seen flag). There is no command here that stores, copies, moves, expunges or appends: the owner's condition for
+// connecting the mailboxes. The one write the owner allowed later (29.11.2026), APPEND of a mail sent from the CRM to
+// its "Sent" folder, lives apart in imap-append.ts and is used by mail-send only.
+
+import { type BsNode, bodystructureOf } from './mime.ts';
 
 export type Conn = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array>; close(): void };
 export type Fetched = { uid: number; size: number; data: Uint8Array | null };
@@ -14,11 +18,11 @@ const quote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"
 export type Untagged = { text: string; literals: Uint8Array[] };
 
 export class Imap {
-  private reader: ReadableStreamDefaultReader<Uint8Array>;
-  private writer: WritableStreamDefaultWriter<Uint8Array>;
+  protected reader: ReadableStreamDefaultReader<Uint8Array>;
+  protected writer: WritableStreamDefaultWriter<Uint8Array>;
   private buf = new Uint8Array(0);
-  private tag = 0;
-  constructor(private conn: Conn, private timeoutMs = 30000) {
+  protected tag = 0;
+  constructor(protected conn: Conn, private timeoutMs = 30000) {
     this.reader = conn.readable.getReader();
     this.writer = conn.writable.getWriter();
   }
@@ -113,6 +117,20 @@ export class Imap {
       const size = Number(r.text.match(/RFC822\.SIZE (\d+)/i)?.[1] ?? 0);
       return { uid, size, data: r.literals[0] ?? null };
     }).filter((f) => f.uid > 0);
+  }
+
+  // The MIME tree of one mail (where its attachments are), without downloading anything of the mail itself.
+  async bodystructure(uid: number): Promise<BsNode | null> {
+    const res = await this.cmd(`UID FETCH ${uid} (UID BODYSTRUCTURE)`);
+    const r = res.find((x) => /^\* \d+ FETCH/i.test(x.text) && new RegExp(`UID ${uid}\\b`, 'i').test(x.text));
+    return r ? bodystructureOf(r.text, r.literals) : null;
+  }
+
+  // One MIME part, still encoded (base64…), with PEEK: opening an attachment never marks the mail read.
+  async part(uid: number, section: string): Promise<Uint8Array | null> {
+    if (!/^\d+(\.\d+)*$/.test(section)) throw new Error('bad section');
+    const [f] = await this.fetch([uid], `BODY.PEEK[${section}]`);
+    return f?.uid === uid ? f.data : null;
   }
 
   async logout() {

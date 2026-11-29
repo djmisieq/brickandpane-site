@@ -1,16 +1,18 @@
-// Mail in the CRM, stage 1a: read the OVH Zimbra mailboxes and keep a copy (migration 0035). READ ONLY on the mail
+// Mail in the CRM, stage 1a: read the OVH Zimbra mailboxes and keep a copy of the text (migration 0035). Attachments
+// are NOT copied (since 29.11.2026): a mail records [{name, type, size, part, enc, cid?, inline?, path: null}] and
+// mail-attachment fetches the part from the mailbox when it is opened. Files copied before that keep their path. READ ONLY on the mail
 // side: imap.ts can only EXAMINE and PEEK. contact@ is read whole (INBOX, Sent); chris@ and kate@ only for mail to or
 // from an address the CRM knows (a client on a project, an invitation, an enquiry, a contact the team added): their
 // headers are read first and the body of anything else is never downloaded.
 import PostalMime from 'npm:postal-mime@4.1.4';
 import { Imap, imapDate } from './imap.ts';
+import { attachmentsOf, displayName } from './mime.ts';
 
 export const HOST = 'imap.mail.ovh.net';
 export const OUR_DOMAIN = '@brickandpane.co.uk';
 const CHUNK = 50;                       // UIDs looked at per round trip
 const BODIES_PER_RUN = 25;              // mails downloaded per run, all folders together (CPU limit of a function)
 const MAX_FETCH = 20 * 1024 * 1024;     // bigger: headers only, "open it in Zimbra"
-const MAX_ATTACHMENT = 10 * 1024 * 1024; // the bucket's limit
 const TIME_BUDGET = 100_000;            // ms; the cron calls again in 5 minutes
 
 export type Account = { id: string; address: string; mode: 'all' | 'known'; folders: string[]; since: string; enabled: boolean };
@@ -43,6 +45,14 @@ export const htmlToText = (html: string) => html
   .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 export const safeName = (name: string) => (name || 'attachment').normalize('NFKC').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[^\w.\- ]+/g, '-').replace(/\.{2,}/g, '-').replace(/-{2,}/g, '-').replace(/^[-. ]+/, '').slice(0, 120) || 'attachment';
+
+// Without a BODYSTRUCTURE (a server that does not answer it): the names the parser saw, with no section;
+// mail-attachment then finds the part by its name when someone opens it.
+// deno-lint-ignore no-explicit-any
+export const fallbackAttachments = (parsed: any) => ((parsed?.attachments ?? []) as { filename?: string; mimeType?: string; content?: ArrayBuffer; disposition?: string; contentId?: string }[])
+  .filter((att) => !(att.disposition === 'inline' && att.contentId))
+  .map((att) => ({ name: displayName(att.filename ?? ''), type: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType! : 'application/octet-stream', size: (att.content as ArrayBuffer)?.byteLength ?? 0, part: null, path: null }))
+  .slice(0, 50);
 
 // What the CRM keeps of one mail.
 export async function toRow(raw: Uint8Array, account: Account, folder: string, uidvalidity: number, uid: number, tooLarge: boolean) {
@@ -119,20 +129,9 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
               const { parsed, row } = await toRow(body.data, a, folder, uidvalidity, uid, big);
               const dup = row.message_id ? (await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle()).data : null;
               if (!dup) {
-                const attachments = [];
-                for (const att of parsed.attachments ?? []) {
-                  if (att.disposition === 'inline' && att.contentId) continue; // logos and signatures in the body
-                  const content = att.content as ArrayBuffer;
-                  const size = content?.byteLength ?? 0;
-                  const name = safeName(att.filename ?? '');
-                  let path: string | null = null;
-                  if (size && size <= MAX_ATTACHMENT) {
-                    path = `${a.id}/${crypto.randomUUID()}/${name}`;
-                    const up = await supabase.storage.from('mail-files').upload(path, new Blob([content]), { contentType: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType : 'application/octet-stream' });
-                    if (up.error) path = null;
-                  }
-                  attachments.push({ name, type: att.mimeType ?? '', size, path });
-                }
+                // Where the attachments are, not their bytes: they stay in Zimbra (mail-attachment fetches one on demand).
+                const bs = await imap.bodystructure(uid).catch(() => null);
+                const attachments = bs ? attachmentsOf(bs) : fallbackAttachments(parsed);
                 const ins = await supabase.from('mail_messages').insert({ ...row, attachments });
                 if (ins.error && ins.error.code !== '23505') throw new Error(`save: ${ins.error.message}`);
                 if (!ins.error) counts.saved++;

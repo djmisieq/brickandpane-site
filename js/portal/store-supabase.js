@@ -337,7 +337,10 @@ export const store = {
   async listFields() { const { data, error } = await sb.from('project_fields').select('*').order('sort').order('created_at'); if (error) return []; return data || []; },
   async saveField(f) { ok(await sb.from('project_fields').upsert({ key: f.key, label: f.label, kind: f.kind || 'text', options: f.options || [], sort: f.sort || 0 })); emit(); },
   async deleteField(key) { ok(await sb.from('project_fields').delete().eq('key', key)); emit(); },
-  // A reply from the CRM (migration 0045): the mail-send function checks the person is staff and that they ticked it.
+  // Sending from the CRM (0045, 0059): { from, to, cc, subject, text, reply_to?, forward_of?, project_id?, copy_me?,
+  // attachments?: [{ kind: 'mail', message_id, index } | { kind: 'doc', document_id }], confirm: true }. The function
+  // checks the person is staff and that they ticked it. Answers { result: 'sent', message_id, appended_to, warning? }:
+  // warning when the copy in the mailbox's Sent folder could not be saved (the mail is sent anyway).
   async sendMail(payload) {
     const { data, error } = await sb.functions.invoke('mail-send', { body: payload });
     if (error) { let msg = error.message; try { msg = (await error.context?.json())?.error || msg; } catch { /* plain */ } throw new Error(msg); }
@@ -354,6 +357,34 @@ export const store = {
   async addMailKeyword(pid, keyword) { ok(await sb.from('mail_keywords').insert({ project_id: pid, keyword })); emit(); },
   async deleteMailKeyword(id) { ok(await sb.from('mail_keywords').delete().eq('id', id)); emit(); },
   async mailFileUrl(path) { return ok(await sb.storage.from('mail-files').createSignedUrl(path, 300))?.signedUrl; },
+  // Attachments stay in Zimbra (migration 0059): the mail-attachment function fetches one when it is opened, from the
+  // mailbox (read only), from mail-files for older copies, or through the references of a mail sent from the CRM.
+  // The Blob carries the file's type; its name is in the mail's attachments[index].name.
+  async mailAttachment(messageId, index) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Please sign in.');
+    let res;
+    try {
+      res = await fetch(`${SUPABASE_URL}/functions/v1/mail-attachment?m=${encodeURIComponent(messageId)}&a=${encodeURIComponent(index)}`, { headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY } });
+    } catch { throw new Error('We can’t reach the portal right now. Check your connection and try again.'); }
+    if (!res.ok) { let msg = `Could not open the file (${res.status}).`; try { msg = (await res.json())?.error || msg; } catch { /* not JSON */ } throw new Error(msg); }
+    const blob = await res.blob();
+    const type = res.headers.get('X-Attachment-Type');
+    return type && type !== blob.type ? new Blob([blob], { type }) : blob;
+  },
+  // A project document's file (bucket project-files; RLS decides who may read it).
+  async documentBlob(documentId) {
+    const d = ok(await sb.from('documents').select('storage_path').eq('id', documentId).maybeSingle());
+    if (!d?.storage_path) throw new Error('That document has no file.');
+    return ok(await sb.storage.from(BUCKET).download(d.storage_path));
+  },
+  // The mail view by mailbox and folder, in threads (0059). Paging: pass the last thread's last_at as before.
+  async mailFolders() { return ok(await sb.rpc('mail_folders')) || []; },
+  async mailThreads({ account = null, folder = null, q = null, before = null, limit = 50 } = {}) {
+    return ok(await sb.rpc('mail_threads', { account_addr: account, folder_name: folder, q: q || null, lim: limit, before_at: before })) || [];
+  },
+  // Every mail of a thread, oldest first: by its thread_key or by the id of one of its mails.
+  async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },
   async quotePdfUrl(path) { return ok(await sb.storage.from('quote-pdfs').createSignedUrl(path, 300))?.signedUrl; },
   // Staff inbox: requests from the public form, sent with or without an account (migration 0005, staff-only RLS).
   async listRequests() {

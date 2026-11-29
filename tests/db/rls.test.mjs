@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1147,4 +1147,41 @@ test('field: a stage task brings its checklist; a tick changes one item; handove
   await as(A);
   assert.equal((await db.query('select * from public.handover_records')).rows.length, 0);
   await fails('select public.tick_checklist($1, 1, true)', [t.id]);
+});
+
+// 0059 (29.11.2026): attachments stay in Zimbra; the CRM's mail by mailbox, folder and thread; staff only.
+test('mail on demand: folders and threads for staff only, the fetch log for the function alone', async () => {
+  const { db, as, fails } = await setup();
+  const acc = (await db.query(`select id from public.mail_accounts where address = 'contact@brickandpane.co.uk'`)).rows[0].id;
+  const put = (uid, dir, from, to, subject, mins, att = '[]', folder = 'INBOX') => db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, body_text, sent_at, attachments)
+    values ($1, $8, 1, $2, $3, $4, $5, $6, $7, 'Hello about the sliding door', now() - make_interval(mins => $9), $10::jsonb)`, [acc, uid, `t${uid}@x`, dir, from, [to], subject, folder, mins, att]);
+  await put(1, 'in', 'jo@example.com', 'contact@brickandpane.co.uk', 'Sliding door', 30, '[{"name":"plan.pdf","type":"application/pdf","size":1000,"part":"2","enc":"base64","path":null}]');
+  await put(2, 'out', 'contact@brickandpane.co.uk', 'jo@example.com', 'RE: Sliding door', 20, '[]', 'Sent');
+  await put(3, 'in', 'jo@example.com', 'contact@brickandpane.co.uk', 'Re: Re: sliding  door', 10);
+  await put(4, 'in', 'sam@example.com', 'contact@brickandpane.co.uk', 'Sash windows', 5);
+  await as(S);
+  const th = (await db.query(`select * from public.mail_threads()`)).rows;
+  assert.deepEqual(th.map((t) => [t.subject, t.n, t.attachments_n, t.waiting]), [['Sash windows', 1, 0, true], ['Re: Re: sliding  door', 3, 1, true]]);
+  assert.equal(th[1].thread_key, 'sliding door|jo@example.com');
+  assert.deepEqual((await db.query(`select subject from public.mail_threads(folder_name => 'Sent')`)).rows.map((r) => r.subject), ['Re: Re: sliding  door']);
+  assert.deepEqual((await db.query(`select subject from public.mail_threads(q => 'SASH')`)).rows.map((r) => r.subject), ['Sash windows']);
+  assert.deepEqual((await db.query(`select subject from public.mail_threads(lim => 1, before_at => $1)`, [th[0].last_at])).rows.map((r) => r.subject), ['Re: Re: sliding  door']);
+  const one = (await db.query(`select id, attachments from public.mail_thread($1)`, [th[1].last_id])).rows;
+  assert.equal(one.length, 3);
+  assert.equal(one[0].attachments[0].part, '2');
+  assert.equal((await db.query(`select * from public.mail_thread('sliding door|jo@example.com')`)).rows.length, 3);
+  const f = (await db.query(`select folder, n from public.mail_folders() where account = 'contact@brickandpane.co.uk'`)).rows;
+  assert.deepEqual(f.map((r) => `${r.folder}:${r.n}`), ['INBOX:3', 'CRM:0', 'Sent:1']);
+  await fails('select * from public.mail_fetch_log');
+  await fails(`insert into public.mail_fetch_log (user_id) values ($1)`, [S]);
+  for (const who of [A, C, O]) {
+    await as(who);
+    await fails('select * from public.mail_threads()');
+    await fails(`select * from public.mail_thread('x')`);
+    await fails('select * from public.mail_folders()');
+    await fails('select * from public.mail_fetch_log');
+  }
+  await db.exec('reset role'); await db.exec('set role anon');
+  await fails('select * from public.mail_threads()');
+  await fails('select * from public.mail_folders()');
 });

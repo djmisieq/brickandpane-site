@@ -8,7 +8,28 @@ const b64 = (s: string) => { let bin = ''; for (const b of enc.encode(s)) bin +=
 // RFC 2047 for a header with non-ASCII (Polish names and subjects).
 export const word = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`);
 const addr = (a: string) => { const x = a.trim(); if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(x)) throw new Error(`Not an email address: ${x.slice(0, 80)}`); return x; };
-export type Mail = { from: string; fromName?: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; text: string; inReplyTo?: string | null; references?: string; messageId: string; date?: Date };
+export type MailFile = { name: string; type: string; bytes: Uint8Array };
+export type Mail = { from: string; fromName?: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; text: string; inReplyTo?: string | null; references?: string; messageId: string; date?: Date; attachments?: MailFile[] };
+
+// base64 of bytes in 76-character lines, a slice at a time (a 10 MB file never becomes one huge binary string).
+export function b64Lines(bytes: Uint8Array): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < bytes.length; i += 57 * 64) {
+    const end = Math.min(bytes.length, i + 57 * 64);
+    let bin = ''; for (let j = i; j < end; j++) bin += String.fromCharCode(bytes[j]);
+    const s = btoa(bin);
+    for (let k = 0; k < s.length; k += 76) out.push(s.slice(k, k + 76));
+  }
+  return out;
+}
+const safeType = (t: string) => (/^[\w.+-]+\/[\w.+-]+$/.test(t) ? t.toLowerCase() : 'application/octet-stream');
+// A file name in a header: RFC 2231 (filename*) for programs that read it, and the RFC 2047 encoded word in the
+// quoted name, which is what Gmail and Outlook send and what most programs read first.
+export const fileParams = (name: string) => {
+  const clean = name.replace(/[\r\n"\\]/g, '_').slice(0, 150) || 'attachment';
+  const ascii = word(clean);
+  return { ascii, star: /^[\x20-\x7e]*$/.test(clean) ? '' : `; filename*=UTF-8''${encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` };
+};
 
 export function buildMessage(m: Mail): string {
   const lines = [
@@ -19,10 +40,19 @@ export function buildMessage(m: Mail): string {
     `Date: ${(m.date ?? new Date()).toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: ${m.messageId}`,
     ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${[m.references, m.inReplyTo].filter(Boolean).join(' ').trim()}`] : []),
-    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
-    ...(b64(m.text.replace(/\r?\n/g, '\r\n')).match(/.{1,76}/g) ?? []),
+    'MIME-Version: 1.0',
   ];
-  return lines.join('\r\n');
+  const text = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', ...(b64(m.text.replace(/\r?\n/g, '\r\n')).match(/.{1,76}/g) ?? [])];
+  if (!m.attachments?.length) return [...lines, ...text].join('\r\n');
+  // Text and files (29.11.2026): multipart/mixed, the text first, then each file base64 with its name. No HTML part.
+  const boundary = `=_bp_${crypto.randomUUID().replace(/-/g, '')}`;
+  const out = [...lines, `Content-Type: multipart/mixed; boundary="${boundary}"`, '', 'This is a multi-part message in MIME format.', `--${boundary}`, ...text];
+  for (const f of m.attachments) {
+    const { ascii, star } = fileParams(f.name);
+    out.push(`--${boundary}`, `Content-Type: ${safeType(f.type)}; name="${ascii}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${ascii}"${star}`, '', ...b64Lines(f.bytes));
+  }
+  out.push(`--${boundary}--`, '');
+  return out.join('\r\n');
 }
 export const newMessageId = (from: string) => `<${crypto.randomUUID()}@${from.split('@')[1] || 'brickandpane.co.uk'}>`;
 
@@ -48,14 +78,15 @@ export class Smtp {
   }
   async expect(code: number) { const r = await this.reply(); if (r.code !== code) throw new Error(`SMTP ${r.code}: ${r.text.slice(0, 200)}`); return r; }
   async cmd(line: string, code: number) { await this.writer.write(enc.encode(`${line}\r\n`)); return this.expect(code); }
-  async send(user: string, pass: string, m: Mail) {
+  // raw: the message built once by the caller, so the copy appended to "Sent" is byte for byte what went out.
+  async send(user: string, pass: string, m: Mail, raw = buildMessage(m)) {
     await this.cmd('EHLO brickandpane.co.uk', 250);
     await this.cmd(`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235);
     await this.cmd(`MAIL FROM:<${addr(m.from)}>`, 250);
     for (const r of [...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])]) await this.cmd(`RCPT TO:<${addr(r)}>`, 250);
     await this.cmd('DATA', 354);
     // Dot-stuffing: a line that starts with "." gets one more (base64 lines never do, headers might).
-    const body = buildMessage(m).split('\r\n').map((l) => (l.startsWith('.') ? `.${l}` : l)).join('\r\n');
+    const body = raw.split('\r\n').map((l) => (l.startsWith('.') ? `.${l}` : l)).join('\r\n');
     await this.writer.write(enc.encode(`${body}\r\n.\r\n`)); await this.expect(250);
     try { await this.cmd('QUIT', 221); } catch { /* the mail is accepted */ }
     try { this.conn.close(); } catch { /* closed */ }
