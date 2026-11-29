@@ -817,8 +817,10 @@ export const store = {
       s.tasks.push(tk); taskFor(s, tk);
     });
     if (due_at !== undefined && (due_at || null) !== (p.due_at || null)) log(s, pid, 'project', pid, 'due_at', p.due_at, due_at);
+    // 0060: a text belongs to the stage it was written for; without a new one, the older text stops showing to the client.
+    if (next_step === undefined && p.next_step_stage === undefined) p.next_step_stage = p.stage;
     Object.assign(p, { stage: to, stage_changed_at: t, updated_at: t });
-    if (next_step !== undefined) p.next_step = next_step;
+    if (next_step !== undefined) { p.next_step = next_step; p.next_step_stage = next_step ? to : null; }
     p.due_at = due_at !== undefined ? due_at : null;
     if (visible) notifyMembers(s, pid, 'stage', `${p.name}: ${stage(to).label}`, text);
     save(s);
@@ -831,6 +833,7 @@ export const store = {
     // on_assignee_change (0050): the new account manager hears that the project is theirs.
     if ('assignee_id' in patch && patch.assignee_id && patch.assignee_id !== p.assignee_id && patch.assignee_id !== sessionId()) note(s, patch.assignee_id, pid, 'assigned', `You now look after: ${p.name}`, p.ref);
     ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at'].forEach((k) => { if (k in patch) p[k] = patch[k]; });
+    if ('next_step' in patch) p.next_step_stage = patch.next_step ? p.stage : null;
     if ('delivery_at' in patch || 'install_at' in patch) notifyMembers(s, pid, 'dates', `${p.name}: dates updated`, [p.delivery_at && `Delivery ${new Date(p.delivery_at).toDateString()}`, p.install_at && `Fitting ${new Date(p.install_at).toDateString()}`].filter(Boolean).join(' · '));
     p.updated_at = now(); save(s);
   },

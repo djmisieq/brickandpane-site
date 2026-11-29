@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1184,4 +1184,29 @@ test('mail on demand: folders and threads for staff only, the fetch log for the 
   await db.exec('reset role'); await db.exec('set role anon');
   await fails('select * from public.mail_threads()');
   await fails('select * from public.mail_folders()');
+});
+
+// 0060 (29.11.2026, BP-K-01/02): the client's next step counts only at the stage it was written for.
+test('client next step: tied to its stage; a move without a new one leaves it stale; the client cannot re-tie it', async () => {
+  const { db, as } = await setup();
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Hartley', $1) returning id`, [A])).rows[0].id;
+  const row = async () => { await db.exec('reset role'); const r = (await db.query('select stage, next_step, next_step_stage from public.projects where id = $1', [P])).rows[0]; return r; };
+  assert.equal((await row()).next_step_stage, 'submitted'); // the default text is for the first stage
+  await as(S);
+  await db.query(`select public.set_stage($1, 'in_review', '', false, null, null)`, [P]);
+  let r = await row(); assert.equal(r.stage, 'in_review'); assert.equal(r.next_step_stage, 'submitted'); // stale: the portal shows the stage text
+  await as(S);
+  await db.query(`select public.set_stage($1, 'clarification', '', false, 'Please send the drawings.', null)`, [P]);
+  r = await row(); assert.equal(r.next_step, 'Please send the drawings.'); assert.equal(r.next_step_stage, 'clarification');
+  await as(S);
+  await db.query(`select public.set_stage($1, 'quote_issued', '', false, '', null)`, [P]);
+  r = await row(); assert.equal(r.next_step, ''); assert.equal(r.next_step_stage, null);
+  await as(S);
+  await db.query(`update public.projects set next_step = 'Accept it in Documents.' where id = $1`, [P]);
+  assert.equal((await row()).next_step_stage, 'quote_issued');
+  await as(S);
+  await db.query(`select public.set_stage($1, 'accepted', '', false, null, null)`, [P]);
+  await as(A);
+  await db.query(`update public.projects set next_step_stage = 'accepted' where id = $1`, [P]).catch(() => {}); // a client cannot make an old text current
+  assert.equal((await row()).next_step_stage, 'quote_issued');
 });

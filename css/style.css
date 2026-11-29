@@ -3550,3 +3550,7 @@ body.crm dialog.mx-ask h2{font-size:1.0625rem;margin:0 0 6px}
 body.crm dialog.mx-ask p{margin:0 0 16px;color:var(--ink-2);overflow-wrap:anywhere}
 body.crm .mx-ask-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 body.crm .btn-text.is-danger{color:var(--c-danger-fg,#a1261b);font-weight:700}
+
+/* Next step for the client (0060): a stale one and a warning read as such. */
+.now-next.is-stale{color:var(--ink-2)}
+.hint.is-warn{color:var(--c-warn-fg);font-weight:600}
