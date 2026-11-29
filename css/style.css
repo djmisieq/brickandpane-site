@@ -1820,3 +1820,6 @@ dialog.fv::backdrop{background:rgba(0,0,0,.7)}
 .fv-links{position:absolute;inset:0;z-index:2;pointer-events:none}
 .fv-links a{position:absolute;pointer-events:auto}
 .fv-links a:hover,.fv-links a:focus-visible{background:rgba(0,90,255,.12);outline:2px solid rgba(0,90,255,.5)}
+/* The quotation sheet keeps the light palette in the dark theme too: it is printed and made into a PDF on white
+   (BP-K-48: a PDF made in dark mode came out pale grey). */
+.offer{--ink:#1c1b1a;--ink-2:#55514a;--muted:#6f6a62;--line:#d6d2c9;--accent:#8b3a26;--brick:#a4442c;--surface:#ffffff;--bg:#ffffff;color-scheme:light}
