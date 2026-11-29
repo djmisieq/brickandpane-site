@@ -537,8 +537,14 @@ async function enquiries() {
 
 // Files sent with an enquiry: opened through a short-lived signed link.
 function bindReqFiles() {
+  // File viewer (agent C): the file opens in place, with the enquiry's other files to switch to.
   $$('[data-req-file]', app).forEach((b) => b.addEventListener('click', async () => {
-    try { const url = await store.requestFileUrl(b.dataset.reqFile); if (url) open(url, '_blank', 'noopener'); else toast(tr('Files are not stored in demo mode.')); } catch (err) { toast(tr(err.message)); }
+    if (store.mode === 'demo') { toast(tr('Files are not stored in demo mode.')); return; }
+    try {
+      const { openViewer, blobFromUrl } = await import('./viewer.js');
+      const group = $$('[data-req-file]', b.closest('.enq-files') || app);
+      openViewer(group.map((x) => ({ name: x.dataset.reqFile.split('/').pop(), load: blobFromUrl(() => store.requestFileUrl(x.dataset.reqFile)) })), Math.max(0, group.indexOf(b)));
+    } catch (err) { toast(tr(err.message)); }
   }));
 }
 

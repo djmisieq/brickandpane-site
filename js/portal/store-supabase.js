@@ -558,3 +558,4 @@ store.flushQueue = async () => {
 };
 addEventListener('online', () => store.flushQueue());
 if (navigator.onLine !== false && readQ().length) setTimeout(() => store.flushQueue(), 1500);
+

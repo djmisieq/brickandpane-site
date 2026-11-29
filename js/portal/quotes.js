@@ -1282,8 +1282,11 @@ async function hubAct(a, v, q) {
     }
     if (a === 'send-pdf') {
       const s = hub.sends.find((x) => x.id === v);
-      const url = s?.pdf_path ? await store.quotePdfUrl(s.pdf_path) : null;
-      if (url) open(url, '_blank', 'noopener'); else toast(t('No file in demo mode.', 'W trybie demo nie ma pliku.'));
+      if (!s?.pdf_path) { toast(t('No file in demo mode.', 'W trybie demo nie ma pliku.')); return; }
+      // File viewer (agent C): the PDF opens in place, with the other sent revisions of this quote to switch to.
+      const { openViewer, blobFromUrl } = await import('./viewer.js');
+      const revs = hub.sends.filter((x) => x.quote_id === s.quote_id && x.pdf_path);
+      openViewer(revs.map((x) => ({ name: x.pdf_name || `${x.reference || 'Quote'} rev ${x.revision}.pdf`, type: 'application/pdf', load: blobFromUrl(() => store.quotePdfUrl(x.pdf_path)) })), Math.max(0, revs.indexOf(s)));
       return;
     }
     if (a === 'st-accepted' || a === 'st-declined' || a === 'st-sent') {

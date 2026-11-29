@@ -66,6 +66,7 @@ function seed() {
   );
   s.documents.push(
     { id: uid(), project_id: p1, kind: 'client_upload', title: 'Hartley Rd — GA plans & elevations.pdf', version: '', size_bytes: 4200000, visible_to_client: true, approval: 'none', uploaded_by: anna.id, created_at: daysAgo(9) },
+    { id: uid(), project_id: p1, kind: 'client_upload', title: 'Hartley Rd — specification notes.docx', version: '', size_bytes: 2475, visible_to_client: true, approval: 'none', uploaded_by: anna.id, created_at: daysAgo(8) },
     { id: uid(), project_id: p1, kind: 'quote', amount: 23900, title: 'Quotation Q1 — Hartley Road', version: 'Q1', size_bytes: 380000, visible_to_client: true, approval: 'pending', uploaded_by: tom.id, created_at: daysAgo(4) },
   );
   s.messages.push(
@@ -782,6 +783,7 @@ export const store = {
     files.forEach((f) => {
       const d = { id: uid(), project_id: pid, amount: staff && meta.amount ? +meta.amount : null, kind: staff ? (meta.kind || 'other') : 'client_upload', title: (staff && meta.title) || f.name, version: staff ? (meta.version || '') : '', size_bytes: f.size, visible_to_client: staff ? meta.visible !== false : true, approval: staff && meta.approval ? 'pending' : 'none', uploaded_by: u.id, created_at: now() };
       s.documents.push(d);
+      demoFiles.set(d.id, f); // viewer (agent C): the file itself, for this tab's preview
       if (staff && d.visible_to_client) notifyMembers(s, pid, d.approval === 'pending' ? 'approval_request' : 'document', `${d.approval === 'pending' ? 'Approval needed' : 'New document'}: ${d.title}`, p.name);
       if (!staff) notifyStaff(s, pid, 'document', `Client uploaded: ${d.title}`, p.name);
     });
@@ -880,4 +882,22 @@ export const store = {
     const i = s.fields.findIndex((x) => x.key === f.key); if (i >= 0) s.fields[i] = row; else s.fields.push(row); save(s);
   },
   async deleteField(key) { const s = load(); needStaff(s); s.fields = (s.fields || []).filter((x) => x.key !== key); save(s); },
+};
+
+// viewer (agent C): the bytes of a project document for js/portal/viewer.js. Demo mode keeps no files, so a file
+// uploaded in this tab is shown from memory and every other document shows one of two sample files (assets/demo,
+// no client data): the Word sample for a .docx title, the PDF sample for the rest.
+const demoFiles = new Map();
+const SAMPLE = (f) => new URL(`../../assets/demo/${f}`, import.meta.url).href;
+store.documentBlob = async function documentBlob(documentId) {
+  if (demoFiles.has(documentId)) return demoFiles.get(documentId);
+  const s = load(); const u = need(s);
+  const d = s.documents.find((x) => x.id === documentId);
+  if (!d || !canSee(s, u, d.project_id) || (u.role !== 'staff' && !d.visible_to_client)) throw new Error('Document not found.');
+  const ext = (/\.([a-z0-9]{1,5})$/i.exec(d.title || '')?.[1] || 'pdf').toLowerCase();
+  const file = ext === 'docx' ? 'sample-specification.docx' : ext === 'pdf' ? 'sample-drawing.pdf' : null;
+  if (!file) throw new Error('Files are not stored in demo mode.');
+  const r = await fetch(SAMPLE(file));
+  if (!r.ok) throw new Error('Files are not stored in demo mode.');
+  return r.blob();
 };
