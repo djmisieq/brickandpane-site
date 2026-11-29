@@ -4,13 +4,13 @@
 // messages, email, files, tasks, supplier quotes, bookings and every relink in time order. The side keeps the forms:
 // stage, waiting on, who is on the project, tasks, dates and bookings, commercial, sharing a file, payments.
 import { store } from './store.js';
-import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
+import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
 import { loadCosts, costsPanel, bindCosts } from './costs.js';
 import { loadMail, mailPanel, bindMail } from './mail.js';
-import { loadTasks, tasksBox, bindTasks, taskLate } from './tasks.js';
+import { loadTasks, tasksBox, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { SOURCES } from './dashboard.js';
 import { loadProjectCompanies, projectCompaniesBox, bindProjectCompanies, ROLES as CO_ROLES, PERSON_ROLES } from './companies.js';
 import { linker, bindLinkers, picked, names } from './linker.js';
@@ -133,13 +133,13 @@ function feed(d, ctx) {
   const push = (at, kind, icon, title, body = '', actor = '', internal = true, extra = '') => { if (at) out.push({ at, kind, icon, title, body, actor, internal, extra }); };
   d.events.forEach((e) => push(e.created_at, 'stage', '▸', `${tr('Stage')}: ${stageBadge(e.to_stage, 'staff')}${e.visible_to_client ? '' : ` <span class="tag">${tr('hidden from client')}</span>`}`, e.note ? esc(tr(e.note)) : '', e.actor?.full_name || '', !e.visible_to_client));
   d.messages.forEach((m) => push(m.created_at, m.internal ? 'note' : 'message', m.internal ? '✎' : '💬', esc(tr(m.internal ? 'Internal note' : m.author?.role === 'staff' ? 'Message to the client' : 'Message from the client')), esc(m.body).replace(/\n/g, '<br>'), m.author?.full_name || '', m.internal));
-  d.documents.forEach((x) => push(x.created_at, 'file', '📄', `${esc(tr(DOC_KINDS[x.kind] || 'Document'))}: ${esc(x.title)}${x.version ? ` · ${esc(x.version)}` : ''}${x.visible_to_client ? '' : ` <span class="tag">${tr('internal')}</span>`}`, '', x.uploader?.full_name || '', !x.visible_to_client));
+  d.documents.forEach((x) => push(x.created_at, 'file', '📄', `${esc(tr(DOC_KINDS[x.kind] || 'Document'))}: ${esc(docTitle(x.title))}${x.version ? ` · ${esc(x.version)}` : ''}${x.visible_to_client ? '' : ` <span class="tag">${tr('internal')}</span>`}`, '', x.uploader?.full_name || '', !x.visible_to_client));
   (d.approvals || []).forEach((a) => { const doc = d.documents.find((x) => x.id === a.document_id); push(a.created_at, 'file', a.decision === 'approved' ? '✓' : '↺', `${esc(tr(a.decision === 'approved' ? 'Approved' : 'Changes requested'))}: ${esc(doc?.title || '')}`, a.comment ? esc(a.comment) : '', a.actor?.full_name || '', false); });
   (d.changes || []).forEach((c) => { push(c.created_at, 'change', '⇄', `${esc(tr('Change raised'))}: ${esc(c.title)}`, c.impact ? esc(c.impact) : '', c.raiser?.full_name || '', false); if (c.decided_at) push(c.decided_at, 'change', '⇄', `${esc(tr('Change {status}', { status: tr(c.status) }))}: ${esc(c.title)}`, c.comment ? esc(c.comment) : '', c.decider?.full_name || '', false); });
   (d.payments || []).forEach((x) => { if (x.paid_at) push(x.paid_at, 'money', '£', `${esc(tr('Payment received'))}: ${esc(tr(x.label))} · ${esc(fmtMoney(x.amount))}`, '', '', false); });
   (tasks || []).forEach((t) => {
-    push(t.created_at, 'task', '☐', `${esc(tr('Task'))}: ${esc(t.title)}`, esc([who(t.assignee_id), t.due_on ? tr('by {date}', { date: fmtDay(t.due_on) }) : '', t.template_id ? tr('from the stage playbook') : ''].filter(Boolean).join(' · ')), who(t.created_by));
-    if (t.done_at) push(t.done_at, 'task', '☑', `${esc(tr('Done'))}: ${esc(t.title)}`, t.note ? esc(t.note) : '', who(t.done_by));
+    push(t.created_at, 'task', '☐', `${esc(tr('Task'))}: ${esc(taskTitle(t))}`, esc([who(t.assignee_id), t.due_on ? tr('by {date}', { date: fmtDay(t.due_on) }) : '', t.template_id ? tr('from the stage playbook') : ''].filter(Boolean).join(' · ')), who(t.created_by));
+    if (t.done_at) push(t.done_at, 'task', '☑', `${esc(tr('Done'))}: ${esc(taskTitle(t))}`, t.note ? esc(t.note) : '', who(t.done_by));
   });
   (mail || []).forEach((m) => push(m.sent_at, 'mail', m.direction === 'out' ? '↗' : '↙', `<a href="#/mail/${esc(m.id)}" class="feed-mail-a">${esc(m.subject || tr('(no subject)'))}</a>`, esc(m.direction === 'out' ? `${tr('To')} ${(m.to_addrs || []).join(', ')}` : `${m.from_name || ''} <${m.from_addr}>`), '', true, `data-feed-mail="${esc(m.id)}"`));
   (costs?.costs || []).forEach((c) => push(c.created_at, 'money', '£', `${esc(tr(c.status === 'requested' ? 'Supplier asked' : 'Supplier quote'))}: ${esc(c.supplier)}`, c.status === 'requested' ? '' : esc(fmtMoney(c.net_gbp ?? c.amount)), '', true));
@@ -226,7 +226,7 @@ function nextMove(openTasks, wait, staff) {
   const t = [...(openTasks || [])].sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'))[0];
   if (t) {
     const who = staff.find((s) => s.id === t.assignee_id)?.full_name;
-    return `<p class="next-move${taskLate(t) ? ' is-late' : ''}"><span class="next-l">${tr('Next move:')}</span> <strong>${esc(t.title)}</strong>${who ? ` · ${esc(who)}` : ''}${t.due_on ? ` · ${esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : fmtDay(t.due_on))}` : ''}</p>`;
+    return `<p class="next-move${taskLate(t) ? ' is-late' : ''}"><span class="next-l">${tr('Next move:')}</span> <strong>${esc(taskTitle(t))}</strong>${who ? ` · ${esc(who)}` : ''}${t.due_on ? ` · ${esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : fmtDay(t.due_on))}` : ''}</p>`;
   }
   if (wait?.waiting_on) return `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('waiting on {who}', { who: tr(WAITING[wait.waiting_on]) }))}${wait.chase_on ? ` · ${esc(tr('chase {date}', { date: fmtDay(wait.chase_on) }))}` : ''}</p>`;
   return `<p class="next-move is-none"><span class="next-l">${tr('No next step.')}</span> <button type="button" class="linkish" data-next-add>${tr('Add a task')}</button></p>`;
@@ -255,6 +255,8 @@ export async function projectView(app, id, ctx) {
   const { user, listRequests, REQ_TOPICS, bindReqFiles } = ctx;
   const again = closeSheet({ keep: true }); // a live redraw: the sheet that was open opens again on the new page
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
+  const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1]; // a link to a tab, e.g. a document found by the search
+  if (wantTab && wantTab !== activeTab) { activeTab = wantTab; history.replaceState(history.state, '', location.hash.replace(/[?&]tab=\w+/, '')); }
   const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
     loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
   const nameOf = await names();

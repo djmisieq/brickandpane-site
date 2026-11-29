@@ -16,7 +16,8 @@ const RULE_TITLES = [
   [/^Confirm the (survey|delivery|fitting) on (.*) with the client and the crew$/, (m) => tr('Confirm the {what} on {date} with the client and the crew', { what: tr(m[1]), date: m[2] })],
   [/^Payment reminder: (.*)$/, (m) => tr('Payment reminder: {label}', { label: m[1] })],
 ];
-export const taskTitle = (t) => { if (!t.rule_id) return t.title; for (const [re, f] of RULE_TITLES) { const m = t.title.match(re); if (m) return f(m); } return t.title; };
+// A stage's own task (template_id, 0050) reads in the CRM's language (BP-K-14); one a person typed stays as typed.
+export const taskTitle = (t) => { if (t.template_id) return tr(t.title); if (!t.rule_id) return t.title; for (const [re, f] of RULE_TITLES) { const m = t.title.match(re); if (m) return f(m); } return t.title; };
 const DAY = 86400000;
 export const isoDay = (offset = 0) => { const d = new Date(Date.now() + offset * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Next working day: the default due date (audit: a due date as its own field, with a default).

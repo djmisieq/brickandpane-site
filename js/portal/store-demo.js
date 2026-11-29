@@ -349,7 +349,12 @@ export const store = {
     const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
     const words = fold(q).split(/\s+/).filter((w) => w.length >= 2); if (!words.length) return [];
     const hit = (hay) => words.every((w) => fold(hay).includes(w));
+    demoMail(s);
     return [
+      // as crm_search (0057, 0062): emails, documents and the files of emails too
+      ...(s.mail || []).filter((m) => !m.dismissed && hit(`${m.subject} ${m.from_name} ${m.from_addr} ${(m.to_addrs || []).join(' ')} ${m.body_text}`)).map((m) => ({ kind: 'mail', id: m.id, project_id: m.project_id, title: m.subject || '(no subject)', snippet: `${m.from_name} · ${m.from_addr} — ${String(m.body_text || '').slice(0, 400)}`, at: m.sent_at })),
+      ...s.documents.filter((x) => hit(`${x.title} ${x.version || ''}`)).map((x) => ({ kind: 'document', id: x.id, project_id: x.project_id, title: x.title, snippet: x.kind, at: x.created_at })),
+      ...(s.mail || []).flatMap((m) => (m.attachments || []).filter((a) => hit(a.name)).map((a) => ({ kind: 'attachment', id: m.id, project_id: m.project_id, title: a.name, snippet: `${m.subject} · ${m.from_name}`, at: m.sent_at }))),
       ...s.messages.filter((m) => hit(m.body)).map((m) => ({ kind: 'message', id: m.id, project_id: m.project_id, title: m.internal ? 'Note' : 'Message', snippet: m.body.slice(0, 400), at: m.created_at })),
       ...(s.tasks || []).filter((t) => hit(`${t.title} ${t.note || ''}`)).map((t) => ({ kind: 'task', id: t.id, project_id: t.project_id, title: t.title, snippet: t.note || '', at: t.created_at })),
       ...s.openings.filter((o) => hit(`${o.ref} ${o.system} ${o.notes || ''}`)).map((o) => ({ kind: 'opening', id: o.id, project_id: o.project_id, title: o.ref, snippet: `${o.system} · ${o.width_mm}×${o.height_mm} · ${o.notes || ''}`, at: o.created_at })),

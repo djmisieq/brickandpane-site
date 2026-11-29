@@ -39,6 +39,8 @@ export const stageText = (id, audience = 'trade') => { const s = stage(id); retu
 // The team's next step for the client counts only at the stage it was written for (migration 0060, BP-K-01/02):
 // an older text, or one from before 0060 (next_step_stage null), gives way to the stage's own text. Demo rows
 // without the field keep their text.
+// A title the system wrote ("Quotation BP-2026-118") in the reader's language; a title a person typed stays (BP-K-03).
+export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Quotation'));
 export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
 export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));
 export const ACCOUNT_TYPES = { architect: 'Architect / designer', developer: 'Developer / contractor', homeowner: 'Homeowner' };
