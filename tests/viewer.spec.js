@@ -184,3 +184,14 @@ test('phone: a swipe switches the file and the strip shows where you are', async
   await v.locator('[data-fv="close"]').click();
   await expect(v).toHaveCount(0);
 });
+
+// BP-K-25 (final comprehensive test 29.11.2026): a PDF's text can be selected and found, over the picture of the page.
+test('PDF: the page carries its text, to select and find', async ({ page }) => {
+  await clientDocuments(page);
+  await page.locator('.doc', { hasText: '.pdf' }).first().locator('[data-preview].btn').click();
+  const dlg = page.locator('dialog.fv[open], dialog[open].fv, dialog[open]').first();
+  await expect(dlg.locator('.fv-pdf-page canvas').first()).toBeVisible();
+  await expect(dlg.locator('.fv-text span').first()).toBeAttached();
+  const text = await dlg.locator('.fv-text').first().textContent();
+  expect(text.trim().length).toBeGreaterThan(5);
+});
