@@ -2,7 +2,8 @@
 import { test, expect } from './fixtures.js';
 
 // The CRM menu is a side bar; on a phone the less used places sit behind "More" in the bottom bar.
-const crmNav = async (page, href) => { const a = page.locator(`.side-nav a[href="${href}"]`); if (!(await a.isVisible())) await page.locator('.side-nav [data-more]').click(); return a; };
+// The menu is drawn after sign-in: wait for it, then open "More" only where the link is folded away (a phone).
+const crmNav = async (page, href) => { await page.locator('.side-nav .side-list a').first().waitFor(); const a = page.locator(`.side-nav a[href="${href}"]`); if (!(await a.isVisible())) await page.locator('.side-nav [data-more]').click(); return a; };
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/login.html');
