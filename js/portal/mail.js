@@ -359,6 +359,7 @@ export async function mailView(app, switcher) {
       </div>
       <div class="mx-body">
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
+          ${list.length >= 500 ? `<p class="hint mx-more-old">${tr('The newest 500 emails are listed. Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
           ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
             : `<p class="mx-none">${esc(tr(vs.q ? 'Nothing found for “{q}”.' : vs.loose ? 'Every email is on a project.' : vs.needs ? 'Nothing waiting for an answer.' : vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.', { q: vs.q }))}</p>`}
         </nav>

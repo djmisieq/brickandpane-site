@@ -1939,3 +1939,9 @@ const PL_MISC = {
   "{name} is already in the CRM. Press Add again to make another one, or open the one there.": "{name} jest już w CRM. Naciśnij Dodaj jeszcze raz, żeby dodać drugą, albo otwórz istniejącą.",
 };
 Object.assign(PL, PL_MISC);
+
+const PL_RR = {
+  "Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.": "Coś na tej stronie właśnie się zmieniło (może ktoś z zespołu). To, co piszesz, zostaje: sprawdź przed zapisem.",
+  "The newest 500 emails are listed. Older ones: the search at the top of the CRM looks through all of them.": "Lista pokazuje 500 najnowszych maili. Starsze: wyszukiwarka u góry CRM przeszukuje wszystkie.",
+};
+Object.assign(PL, PL_RR);

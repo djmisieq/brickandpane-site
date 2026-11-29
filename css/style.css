@@ -1365,7 +1365,7 @@ html[lang="pl"] .pair-q::before{content:"„"}
 .badge[class*=" st-"]::before{background:var(--st)}
 .badge.st-side::before{background:none;box-shadow:inset 0 0 0 2px var(--st)}
 /* The client portal: a stage waiting on the client is the client's move, in brick (never red). */
-.badge.badge-you{background:var(--surface);border-color:var(--accent);color:var(--accent)}
+.badge.badge-you{background:var(--surface);border-color:var(--accent);color:var(--accent-ink,#8b3a26);font-weight:700} /* AA on white (BP-K-27) */
 .badge.badge-you::before{background:var(--accent)}
 /* The CRM: waiting on the client is not our action, so the phase colour stays and an hourglass says who has it. */
 .crm .badge.badge-you{background:var(--st-bg,var(--c-info-bg));border-color:transparent;color:var(--st-fg,var(--c-info-fg))}
