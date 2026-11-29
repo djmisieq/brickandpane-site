@@ -1808,3 +1808,4 @@ dialog.fv::backdrop{background:rgba(0,0,0,.7)}
 /* Next step for the client (0060): a stale one and a warning read as such. */
 .now-next.is-stale{color:var(--ink-2)}
 .hint.is-warn{color:var(--c-warn-fg);font-weight:600}
+.btn-row .linkish{min-height:44px;display:inline-flex;align-items:center} /* a tap target on its own (login, layout.spec) */
