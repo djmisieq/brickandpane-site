@@ -206,7 +206,8 @@ export function documentsPanel(d, viewer, user = null) {
     const closed = ['closed', 'completed'].includes(d.project?.stage), replaced = !!doc.superseded_at;
     const rights = viewer === 'client' && doc.approval === 'pending' && !replaced && !closed ? decisionRights(doc, user, members) : { can: false };
     const waiting = rights.reason === 'client' ? tr('Waiting for {name}', { name: esc(rights.waitingFor?.user?.full_name || tr('your client')) }) : (viewer === 'client' ? tr(doc.kind === 'quote' ? 'Your acceptance needed' : 'Your review needed') : tr('Awaiting client'));
-    const status = replaced && doc.approval === 'pending' ? `<span class="badge">${tr('Replaced by a newer revision')}</span>`
+    const status = doc.withdrawn_reason && doc.approval === 'pending' ? `<span class="badge">${tr('Withdrawn')}</span>`
+      : replaced && doc.approval === 'pending' ? `<span class="badge">${tr('Replaced by a newer revision')}</span>`
       : closed && doc.approval === 'pending' ? `<span class="badge">${tr('Not needed: the project is closed')}</span>`
       : doc.approval === 'pending' ? `<span class="badge badge-you">${waiting}</span>`
       : doc.approval === 'approved' ? `<span class="badge badge-ok">${tr(L.doneYes)}</span>`
@@ -224,7 +225,9 @@ export function documentsPanel(d, viewer, user = null) {
           ${status}
           <button type="button" class="btn btn-sm btn-ghost" data-preview="${esc(doc.id)}">${tr('Preview')}</button>
           <button type="button" class="btn btn-sm btn-ghost" data-download="${esc(doc.id)}">${tr('Download')}</button>
+          ${viewer === 'staff' ? `<label class="doc-vis"><input type="checkbox" data-doc-vis="${esc(doc.id)}" ${doc.visible_to_client ? 'checked' : ''}> <span>${tr('Client sees it')}</span></label>${doc.kind === 'quote' ? (doc.approval === 'pending' && !replaced ? `<button type="button" class="btn btn-sm btn-ghost" data-doc-withdraw="${esc(doc.id)}">${tr('Withdraw')}</button>` : '') : `<button type="button" class="btn btn-sm btn-ghost" data-doc-del="${esc(doc.id)}">${tr('Delete')}</button>`}` : ''}
         </div>
+        ${doc.withdrawn_reason ? `<p class="doc-meta">${esc(tr('Withdrawn: {why}', { why: doc.withdrawn_reason }))}</p>` : ''}
         ${rights.can ? `
           <form class="approve-form" data-approve="${esc(doc.id)}">
             <p class="approve-title"><strong>${tr(doc.kind === 'quote' ? 'Accept' : 'Review')}:</strong> ${esc(docTitle(doc.title))}${doc.version ? `, ${esc(doc.version)}` : ''}${amount}</p>

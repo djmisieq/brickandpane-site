@@ -20,7 +20,7 @@ import { projectFieldsBox, bindProjectFields } from './u3.js';
 import { openingsSheet } from './sheets.js';
 import { parseTSV } from './grid.js';
 import { dialog, head, bindClose } from './crm-quick.js';
-import { isPhone, invalid, clearForm, openSheet, closeSheet } from './flows.js';
+import { isPhone, invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 
 // The openings schedule as a sheet (Excel audit 28.11.2026), plus a paste box for a whole schedule with headers.
 const COLS_OF = { ref: /^(ref|mark|no|nr|item|pozycja|oznaczenie)/i, system: /^(type|system|product|produkt|rodzaj)/i, material: /^(material|materiał|frame)/i, width_mm: /^(w|width|szer)/i, height_mm: /^(h|height|wys)/i, config: /^(layout|config|układ|konfig)/i, glazing: /^(glaz|glass|szyb|szkl)/i, qty: /^(qty|quantity|ilo|szt|no\.? off)/i, notes: /^(note|notes|uwag|comment|remarks)/i };
@@ -322,7 +322,7 @@ export async function projectView(app, id, ctx) {
             <label class="ph-act head-photo"><span class="ph-ico">${PI.camera}</span><span class="ph-lab">${tr('Photo')}</span><input type="file" accept="image/*" capture="environment" multiple data-site-photo class="visually-hidden"></label>
             ${['delivery', 'installation', 'handover', 'completed'].includes(p.stage) ? `<a class="ph-act" href="#/handover/${esc(p.id)}" data-handover title="${esc(tr('Handover record'))}"><span class="ph-ico">${PI.handover}</span><span class="ph-lab">${tr('Handover')}</span></a>` : ''}
             <details class="ph-more" data-ph-more><summary class="ph-act" aria-label="${esc(tr('More actions'))}"><span class="ph-ico">${PI.more}</span><span class="ph-lab">${tr('More')}</span></summary>
-              <div class="ph-menu">${[['stage', 'Move stage', PI.stage], ['waiting', 'Waiting on', ICON.clock], ['dates', 'Dates & bookings', PI.calendar], ['internal', 'Commercial', PI.cost], ['doc', 'Share a document', PI.file], ['payment', 'Payment schedule', PI.money]].map(([k, v, i]) => `<button type="button" data-more-act="${k}">${i}<span>${esc(tr(v))}</span></button>`).join('')}<a href="#/calendar">${PI.calendar}<span>${esc(tr('Open the calendar'))}</span></a></div></details>
+              <div class="ph-menu">${[['stage', 'Move stage', PI.stage], ['waiting', 'Waiting on', ICON.clock], ['dates', 'Dates & bookings', PI.calendar], ['internal', 'Commercial', PI.cost], ['doc', 'Share a document', PI.file], ['payment', 'Payment schedule', PI.money]].map(([k, v, i]) => `<button type="button" data-more-act="${k}">${i}<span>${esc(tr(v))}</span></button>`).join('')}<a href="#/calendar">${PI.calendar}<span>${esc(tr('Open the calendar'))}</span></a><hr class="ph-sep"><button type="button" data-life="duplicate">${PI.file}<span>${esc(tr('Duplicate project'))}</span></button><button type="button" data-life="merge">${PI.next}<span>${esc(tr('Merge into another project'))}</span></button><button type="button" data-life="archive">${ICON.clock}<span>${esc(tr(p.archived_at ? 'Restore from the archive' : 'Archive project'))}</span></button><button type="button" data-life="delete" class="is-danger">${ICON.close}<span>${esc(tr('Delete project'))}</span></button></div></details>
           </div>
           ${suggested ? `<button type="button" class="btn ph-next" data-next-stage="${esc(suggested)}"><span>${esc(tr('Next stage: {stage}', { stage: tr(stage(suggested).staffLabel || stage(suggested).label) }))}</span>${PI.next}</button>` : ''}
         </div>
@@ -404,7 +404,7 @@ export async function projectView(app, id, ctx) {
           ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc novalidate>
             <div class="field"><label for="ctl-file">${tr('File')}</label><input id="ctl-file" name="file" type="file" required></div>
             <div class="field-row">
-              <div class="field"><label for="ctl-kind">${tr('Type')}</label><select id="ctl-kind" name="kind">${Object.entries(DOC_KINDS).filter(([k]) => k !== 'client_upload').map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
+              <div class="field"><label for="ctl-kind">${tr('Type')}</label><select id="ctl-kind" name="kind">${Object.entries(DOC_KINDS).filter(([k]) => k !== 'client_upload').map(([k, v]) => `<option value="${k}" ${k === 'other' ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
               <div class="field"><label for="ctl-ver">${tr('Version')}</label><input id="ctl-ver" name="version" placeholder="Q1 / Rev A"></div>
             </div>
             <div class="field"><label for="ctl-title">${tr('Title')}</label><input id="ctl-title" name="title" placeholder="${tr('Defaults to file name')}"></div>
@@ -480,6 +480,39 @@ export async function projectView(app, id, ctx) {
   // The "More" menu in the header: each item opens its panel on the side and closes the menu; Escape or a tap
   // elsewhere closes it too.
   const more = $('[data-ph-more]', app);
+  // The life of the project (0068, BP-K-50): duplicate, merge, archive / restore, delete (empty projects only).
+  $$('[data-life]', app).forEach((b) => b.addEventListener('click', async () => {
+    more && (more.open = false);
+    const k = b.dataset.life, p = d.project;
+    try {
+      if (k === 'archive') { await store.archiveProject(p.id, !p.archived_at); toast(tr(p.archived_at ? 'Back on the board.' : 'Archived: off the board, still found by the search.'), { tone: 'ok', undo: () => store.archiveProject(p.id, !!p.archived_at) }); return; }
+      if (k === 'duplicate') {
+        const nid = await store.createProject({ name: `${p.name} (${tr('copy')})`, location: p.location || '', brief: p.brief || '', systems: p.systems || [] }, (d.openings || []).map((o) => ({ ref: o.ref, system: o.system, material: o.material, width_mm: o.width_mm, height_mm: o.height_mm, config: o.config, glazing: o.glazing, qty: o.qty, notes: o.notes })), []);
+        await store.updateProject(nid, { assignee_id: p.assignee_id || user.id }).catch(() => {});
+        toast(tr('Copy made, with the openings. No emails, documents or payments.'), { tone: 'ok' }); location.hash = `#/p/${nid}`; return;
+      }
+      if (k === 'merge') {
+        const all = (await store.listProjects()).filter((x) => x.id !== p.id && !x.archived_at);
+        const ref = (await askText(tr('Merge {ref} into which project? Type its reference (e.g. BP-2026-0027).', { ref: p.ref }), all.map((x) => `${x.ref} · ${x.name}`))) || '';
+        const into = all.find((x) => x.ref.toUpperCase() === ref.trim().split(/\s/)[0].toUpperCase());
+        if (!into) { if (ref) toast(tr('No project with that reference.'), { tone: 'error' }); return; }
+        await store.mergeProjects(p.id, into.id); toast(tr('Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.', { ref: into.ref }), { tone: 'ok' }); location.hash = `#/p/${into.id}`; return;
+      }
+      if (k === 'delete') {
+        const typed = await askText(tr('Delete {ref} for good? Type the reference to confirm. A project with a quotation sent, a payment or emails is archived instead.', { ref: p.ref }));
+        if (!typed) return;
+        await store.deleteProject(p.id, typed); toast(tr('Project deleted.'), { tone: 'ok' }); location.hash = '#/board';
+      }
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
+  // Documents (BP-K-16/55/45): who sees it, delete with a way back, withdraw a quotation with a reason.
+  $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.updateDocument(c.dataset.docVis, { visible_to_client: c.checked }); toast(tr(c.checked ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' }); } catch (err) { c.checked = !c.checked; toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel))));
+  $$('[data-doc-withdraw]', app).forEach((b) => b.addEventListener('click', async () => {
+    const why = await askText(tr('Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.'));
+    if (!why) return;
+    try { await store.withdrawQuoteDoc(b.dataset.docWithdraw, why); toast(tr('Quotation withdrawn.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
   $$('[data-more-act]', app).forEach((b) => b.addEventListener('click', () => {
     more.open = false; const k = b.dataset.moreAct;
     openPlace(k);
@@ -577,7 +610,7 @@ export async function projectView(app, id, ctx) {
   $('[data-doc]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.'));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? 'Shared. Client notified.' : 'Uploaded (internal).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal and gets an email.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {

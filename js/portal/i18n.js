@@ -1832,3 +1832,42 @@ const PL_FINAL = {
   "none: the project is closed": "brak: projekt zamknięty",
 };
 Object.assign(PL, PL_FINAL);
+
+// Record lifecycle (0068).
+const PL_LIFE = {
+  "Client sees it": "Widzi klient",
+  "Withdrawn: {why}": "Wycofana: {why}",
+  "Duplicate project": "Duplikuj projekt",
+  "Merge into another project": "Scal z innym projektem",
+  "Archive project": "Archiwizuj projekt",
+  "Restore from the archive": "Przywróć z archiwum",
+  "Delete project": "Usuń projekt",
+  "copy": "kopia",
+  "Back on the board.": "Z powrotem na tablicy.",
+  "Archived: off the board, still found by the search.": "Zarchiwizowano: zniknął z tablicy, wyszukiwarka dalej go znajdzie.",
+  "Copy made, with the openings. No emails, documents or payments.": "Kopia gotowa, z otworami. Bez maili, dokumentów i rat.",
+  "Merge {ref} into which project? Type its reference (e.g. BP-2026-0027).": "Z którym projektem scalić {ref}? Wpisz jego numer (np. BP-2026-0027).",
+  "No project with that reference.": "Nie ma projektu o tym numerze.",
+  "Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.": "Scalono z {ref}: maile, dokumenty, zadania, raty i osoby przeniesione; ten projekt jest w archiwum.",
+  "Delete {ref} for good? Type the reference to confirm. A project with a quotation sent, a payment or emails is archived instead.": "Usunąć {ref} na zawsze? Wpisz numer, żeby potwierdzić. Projekt z wysłaną wyceną, wpłatą albo mailami zarchiwizuj zamiast tego.",
+  "Project deleted.": "Projekt usunięty.",
+  "The client sees this document now.": "Klient widzi teraz ten dokument.",
+  "Hidden from the client.": "Ukryte przed klientem.",
+  "Document deleted.": "Dokument usunięty.",
+  "Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.": "Dlaczego wycofujesz tę wycenę? Klient przestanie ją widzieć jako czekającą na akceptację.",
+  "Quotation withdrawn.": "Wycena wycofana.",
+  "Shared: the client sees it in the portal and gets an email.": "Udostępnione: klient widzi to w portalu i dostaje maila.",
+  "Shared: the client will see it once they have an account.": "Udostępnione: klient zobaczy to, gdy będzie miał konto.",
+  "Added to Documents (team only).": "Dodano do Dokumentów (tylko zespół).",
+  "Archive": "Archiwum",
+  "Archive ({n})": "Archiwum ({n})",
+  "Back to the board": "Wróć do tablicy",
+  "OK": "OK",
+  "Say why the quotation is withdrawn.": "Napisz, dlaczego wycena jest wycofana.",
+  "Only a quotation still waiting for the client can be withdrawn.": "Wycofać można tylko wycenę, która czeka na klienta.",
+  "A quotation was sent on this project: archive it instead.": "Na tym projekcie wysłano wycenę: zarchiwizuj go zamiast usuwać.",
+  "A payment was received on this project: archive it instead.": "Na tym projekcie jest wpłata: zarchiwizuj go zamiast usuwać.",
+  "Emails are filed on this project: move them or archive it instead.": "Na tym projekcie są maile: przenieś je albo zarchiwizuj projekt.",
+  "Choose another project to merge into.": "Wybierz inny projekt do scalenia.",
+};
+Object.assign(PL, PL_LIFE);

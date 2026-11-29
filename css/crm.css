@@ -1779,3 +1779,9 @@ body.crm .fold>.hint{margin:0 16px 8px}
 body.crm .stat-note{display:block;margin-top:2px;font-size:.75rem;color:var(--ink-2)}
 body.crm .pay-warn{margin:0 16px 10px;padding:10px 12px;border-radius:var(--r-s);background:var(--c-danger-bg,#fde8e4);color:var(--c-danger-fg,#8a1f14);border:1px solid var(--c-danger-line,#e5a59a);font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 body.crm .pay-mini input[type=date]{min-height:32px;padding:0 6px;font-size:.8125rem}
+
+/* Record lifecycle (0068): document actions, the danger item, the short question. */
+body.crm .doc-vis{display:inline-flex;align-items:center;gap:4px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .ph-menu .ph-sep{border:0;border-top:1px solid var(--card-line);margin:6px 0}
+body.crm .ph-menu .is-danger{color:var(--c-danger-fg,#a1261b)}
+body.crm dialog.ask-text input{width:100%;margin:0 0 14px}

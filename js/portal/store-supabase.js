@@ -554,6 +554,13 @@ export const store = {
   async decideChange(changeId, decision, comment = '') { ok(await sb.rpc('decide_change', { c: changeId, decision, note: comment })); },
   async addPayment(pid, { label, amount, due_date }) { ok(await sb.from('payments').insert({ project_id: pid, label, amount: Number(amount), due_date })); },
   // An unpaid instalment can change or go (BP-K-24/43/56); a paid one only through "Undo payment" (0055 guard).
+  // The life of a record (0068, BP-K-50/55/16/45).
+  async updateDocument(id, patch) { const row = {}; ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) row[k] = patch[k]; }); ok(await sb.from('documents').update(row).eq('id', id)); emit(); },
+  async deleteDocument(id) { const d = ok(await sb.from('documents').select('storage_path').eq('id', id).maybeSingle()); ok(await sb.from('documents').delete().eq('id', id)); if (d?.storage_path) await sb.storage.from(BUCKET).remove([d.storage_path]).catch(() => {}); emit(); },
+  async withdrawQuoteDoc(id, reason) { ok(await sb.rpc('withdraw_quote_doc', { doc: id, reason })); emit(); },
+  async archiveProject(id, on = true) { ok(await sb.rpc('archive_project', { pid: id, on_off: on })); emit(); },
+  async mergeProjects(fromId, intoId) { ok(await sb.rpc('merge_projects', { from_id: fromId, into_id: intoId })); emit(); },
+  async deleteProject(id, ref) { ok(await sb.rpc('delete_project', { pid: id, confirm_ref: ref })); emit(); },
   async updatePayment(id, patch) { const row = {}; ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) row[k] = k === 'amount' ? Number(patch[k]) : patch[k]; }); ok(await sb.from('payments').update(row).eq('id', id)); emit(); },
   async deletePayment(id) { ok(await sb.from('payments').delete().eq('id', id)); emit(); },
   // Money in (0055): the date a person enters, by whom; undoing it needs a reason. Both are in the project's history.
