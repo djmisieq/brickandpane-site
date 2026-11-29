@@ -1510,8 +1510,28 @@ const PL_D = {
 };
 Object.assign(PL, PL_D);
 
+// Plurals (comprehensive test 29.11.2026, BP-K-15/16: "1 dni temu", "1 tasks"): a text may carry its forms split by
+// "||" — English: one || other; Polish: one || few (2–4, not 12–14) || many — chosen by the number in {n}.
+const EN_FORMS = {
+  '{n} tasks': '{n} task||{n} tasks', '{n} quotes': '{n} quote||{n} quotes', '{n} emails': '{n} email||{n} emails',
+  '{n} openings': '{n} opening||{n} openings', '{n} attachments': '{n} attachment||{n} attachments', '{n} days': '{n} day||{n} days',
+  '{n} lines added': '{n} line added||{n} lines added', '{n} tasks added.': '{n} task added.||{n} tasks added.',
+  '{n} new emails.': '{n} new email.||{n} new emails.', '{n} days booked': '{n} day booked||{n} days booked',
+  '{n} projects with costs': '{n} project with costs||{n} projects with costs', '{n} clashes': '{n} clash||{n} clashes',
+};
+const PL_FORMS = {
+  '{n} d ago': '{n} dzień temu||{n} dni temu||{n} dni temu', '{n} d': '{n} dzień||{n} dni||{n} dni', '{n} days': '{n} dzień||{n} dni||{n} dni',
+  '{n} min ago': '{n} min temu', '{n} h ago': '{n} godz. temu',
+};
+const form = (out, n) => {
+  const f = out.split('||'); if (f.length < 2) return out;
+  if (LANG !== 'pl') return n === 1 ? f[0] : f[1];
+  const a = Math.abs(n), i = a === 1 ? 0 : (a % 10 >= 2 && a % 10 <= 4 && (a % 100 < 12 || a % 100 > 14)) ? 1 : 2;
+  return f[Math.min(i, f.length - 1)];
+};
 export const tr = (s, vars) => {
-  let out = LANG === 'pl' && s in PL ? PL[s] : s;
+  let out = LANG === 'pl' ? (s in PL_FORMS ? PL_FORMS[s] : s in PL ? PL[s] : s) : EN_FORMS[s] || s;
+  if (out.includes('||')) out = form(out, Number(vars?.n));
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   return out;
 };
@@ -1701,3 +1721,32 @@ const PL_TEAM_MAIL = {
   "{n} conversations are not on any project yet": "Rozmowy bez projektu: {n}",
 };
 Object.assign(PL, PL_TEAM_MAIL);
+
+// Text the system writes (stage tasks, checklists, instalments, statuses, roles): in Polish too (BP-K-03/14).
+const PL_GENERATED = {
+  "Enter the supplier": "Wpisz dostawcę",
+  "Before delivery": "Przed dostawą",
+  "Balance": "Reszta",
+  "On acceptance of this quote": "Po akceptacji tej oferty",
+  "When the order is manufactured, before delivery": "Gdy zamówienie jest wyprodukowane, przed dostawą",
+  "After installation, or with delivery if supply only": "Po montażu, a przy samej dostawie razem z dostawą",
+  "Quotation {ref}": "Wycena {ref}",
+  "Quotation is in Documents.": "Wycena jest w Dokumentach.",
+  "received": "otrzymana",
+  "accepted": "przyjęta",
+  "rejected": "odrzucona",
+  "ordered": "zamówiona",
+  "draft": "szkic",
+  "sent": "wysłana",
+  "superseded": "zastąpiona",
+  "declined": "odrzucona",
+  "pending": "oczekuje",
+  "owner": "właściciel",
+  "client": "klient",
+  "architect": "architekt",
+  "engineer": "inżynier",
+  "contractor": "wykonawca",
+  "viewer": "podgląd",
+  "1 line added. Check its type and material.": "Dodano 1 pozycję. Sprawdź jej typ i materiał.",
+};
+Object.assign(PL, PL_GENERATED);

@@ -5,6 +5,7 @@ import { esc, fmtDay, fmtMoney, ago, stageBadge, isOverdue, clientNextFresh, $, 
 import { tr } from './i18n.js';
 import { names } from './linker.js';
 import { dialog, head, bindClose } from './crm-quick.js';
+import { taskTitle } from './tasks.js';
 
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return isoDay(d); };
@@ -57,7 +58,7 @@ export async function peekProject(id) {
       </dl>
       ${clientNextFresh(p) ? `<p><span class="note">${tr('Next step shown to client:')}</span> ${esc(p.next_step)}</p>` : ''}
       <h3 class="panel-h">${tr('Open tasks')} <span class="today-n">${open.length}</span></h3>
-      ${open.length ? `<ul class="peek-tasks">${open.map((t) => `<li>${esc(t.title)}${t.due_on ? ` <span class="note">· ${esc(fmtDay(t.due_on))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="note">${tr('No open tasks.')}</p>`}
+      ${open.length ? `<ul class="peek-tasks">${open.map((t) => `<li>${esc(taskTitle(t))}${t.due_on ? ` <span class="note">· ${esc(fmtDay(t.due_on))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="note">${tr('No open tasks.')}</p>`}
       <div class="qd-acts"><a class="btn" href="#/p/${esc(p.id)}" data-close>${tr('Open the full card')}</a><button type="button" class="btn btn-ghost" data-close>${tr('Close')}</button></div>
     </div>`);
   bindClose(dlg);

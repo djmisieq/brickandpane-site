@@ -1207,7 +1207,7 @@ async function act(btn) {
     case 'import': {
       const lines = parseSchedule(root.querySelector('#q-import')?.value);
       if (!lines.length) { toast(t('Nothing to add: paste the cells with at least a description or a size.', 'Nic do dodania: wklej komórki z opisem albo wymiarem.')); return; }
-      q.products.push(...lines); toast(t(`${lines.length} lines added. Check the type and material of each.`, `Dodano pozycje: ${lines.length}. Sprawdź typ i materiał każdej.`)); break;
+      q.products.push(...lines); toast(t(lines.length === 1 ? "1 line added. Check its type and material." : `${lines.length} lines added. Check the type and material of each.`, `Dodano pozycje: ${lines.length}. Sprawdź typ i materiał każdej.`)); break;
     }
     case 'add-x': (q.extras ||= []).push({ id: uid(), kind: v === 'option' ? 'option' : 'extra', label: '', amount: 0, cost: 0 }); break;
     case 'x-kind': { const x = (q.extras || []).find((e) => e.id === btn.closest('[data-xid]')?.dataset.xid); if (x) x.kind = v === 'option' ? 'option' : 'extra'; break; }

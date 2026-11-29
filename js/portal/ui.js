@@ -1,7 +1,7 @@
 // Shared UI for the client portal and the staff CRM.
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
   stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
@@ -206,7 +206,7 @@ export function documentsPanel(d, viewer, user = null) {
       <li class="doc">
         <div class="doc-main">
           <span class="doc-kind">${esc(tr(DOC_KINDS[doc.kind] || 'Document'))}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
-          <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(doc.title)}</button>${amount}</span>
+          <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(docTitle(doc.title))}</button>${amount}</span>
           <span class="doc-meta">${fmtDate(doc.created_at)} · ${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
           ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.on_behalf ? ` ${tr('on the client’s behalf')}` : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
         </div>
@@ -217,7 +217,7 @@ export function documentsPanel(d, viewer, user = null) {
         </div>
         ${rights.can ? `
           <form class="approve-form" data-approve="${esc(doc.id)}">
-            <p class="approve-title"><strong>${tr(doc.kind === 'quote' ? 'Accept' : 'Review')}:</strong> ${esc(doc.title)}${doc.version ? `, ${esc(doc.version)}` : ''}${amount}</p>
+            <p class="approve-title"><strong>${tr(doc.kind === 'quote' ? 'Accept' : 'Review')}:</strong> ${esc(docTitle(doc.title))}${doc.version ? `, ${esc(doc.version)}` : ''}${amount}</p>
             <label class="visually-hidden" for="c-${esc(doc.id)}">${tr('Comment')}</label>
             <textarea id="c-${esc(doc.id)}" name="comment" rows="2" placeholder="${tr(doc.kind === 'quote' ? 'Comment (required if you ask for changes)' : 'Your comments (required for “with comments”)')}"></textarea>
             ${doc.kind === 'quote' ? `<label class="consent"><input type="checkbox" name="confirm"> <span>${tr('I have read {doc}', { doc: esc(doc.version || tr('this quotation')) })}${amount ? ` (${amount.slice(3)})` : ''} ${tr('including its exclusions')}${rights.onBehalf ? tr(', and I have my client’s authority to accept it on their behalf') : ''}.</span></label>` : ''}
