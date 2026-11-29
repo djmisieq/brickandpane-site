@@ -1209,6 +1209,7 @@ test('client next step: tied to its stage; a move without a new one leaves it st
   await as(A);
   await db.query(`update public.projects set next_step_stage = 'accepted' where id = $1`, [P]).catch(() => {}); // a client cannot make an old text current
   assert.equal((await row()).next_step_stage, 'quote_issued');
+});
 
 // 0061 (29.11.2026, C1/C5): the team inbox — reads per person, who answers (and is told), who is writing a reply.
 test('team mail: my reads are mine, the team sees them; an assignee is told; replying rows are per person; clients see none of it', async () => {
