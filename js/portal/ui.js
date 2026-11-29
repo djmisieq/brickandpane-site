@@ -337,7 +337,7 @@ export function bindDetail(root, d, refresh) {
     clearForm(f);
     if (decision === 'changes_requested' && !comment) return invalid(f.comment, tr('Please add your comments.'));
     if (decision === 'approved' && f.confirm && !f.confirm.checked) return invalid(f.confirm, tr('Please tick the confirmation first.'));
-    try { await store.decide(f.dataset.approve, decision, comment, { onBehalf: !!f.confirm?.checked }); toast(tr(decision === 'approved' ? 'Done. We’ve been notified.' : 'Comments sent.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.decide(f.dataset.approve, decision, comment, { onBehalf: !!f.confirm?.checked }); toast(tr(decision === 'approved' ? 'Done. The project team has been told.' : 'Comments sent.')); } catch (err) { toast(tr(err.message)); }
   }));
   $$('[data-change]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -391,7 +391,9 @@ export function bindDetail(root, d, refresh) {
     const radio = $(`input[name="mode"][value="${internal ? 'internal' : 'client'}"]`, composer);
     if (radio) radio.checked = true;
     $('button[type=submit]', composer).textContent = tr(internal ? 'Save internal note' : (radio ? 'Send to client' : 'Send'));
-    $('.composer-hint', composer).textContent = tr(internal ? 'Only Brick & Pane staff can see internal notes.' : (radio ? 'The client will see this and get an email.' : 'Brick & Pane gets an email.'));
+    // Who gets it, by name and address (BP-K-17): the client members of the project, or nobody yet.
+    const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => [m.user.full_name, m.user.email].filter(Boolean).join(' · '));
+    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : tr('Brick & Pane gets an email.');
     composer.body.placeholder = tr(internal ? 'Internal note — staff only…' : (radio ? 'Write to the client…' : 'Write a message…'));
   };
   if (composer) {
@@ -418,10 +420,10 @@ export function bindDetail(root, d, refresh) {
     finally { if (btn) btn.disabled = false; }
   });
   $('[data-client-upload]', root)?.addEventListener('submit', async (e) => {
-    e.preventDefault(); const files = [...e.currentTarget.files.files]; if (!files.length) return;
+    e.preventDefault(); const form = e.currentTarget, files = [...form.files.files]; if (!files.length) return;
     if (files.some((x) => x.size > 50e6)) { toast(tr('Each file must be under 50 MB.')); return; }
     const btn = $('button[type=submit]', e.currentTarget); if (btn?.disabled) return; if (btn) btn.disabled = true;
-    try { await store.uploadFiles(d.project.id, files); toast(tr('Uploaded. We’ve been notified.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.uploadFiles(d.project.id, files); form.reset(); toast(tr('Uploaded. The project team has been told.'), { tone: 'ok' }); refresh?.('documents'); } catch (err) { toast(tr(err.message)); } // the list shows it at once (BP-K-34)
     finally { if (btn) btn.disabled = false; }
   });
 }

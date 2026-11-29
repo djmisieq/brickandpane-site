@@ -82,7 +82,7 @@ export function bindLinkers(root) {
       list.innerHTML = items.length ? items.map((x, i) => `<li role="option" id="${esc(input.id)}-o${i}" aria-selected="false" data-i="${i}" class="linker-opt${x.create ? ' is-create' : ''}"><span class="linker-t">${x.create ? `+ ${esc(tr('Create “{name}”', { name: x.label }))}` : esc(x.label)}</span><span class="linker-s">${x.sub || ''}</span></li>`).join('')
         : `<li class="linker-empty">${esc(tr(text ? 'Nothing found.' : 'Type to search…'))}</li>`;
       // A free-text box (a supplier's name) picks nothing until asked, so Enter still sends its form.
-      list.hidden = false; input.setAttribute('aria-expanded', 'true'); active = items.length && !box.dataset.free ? 0 : -1; mark();
+      list.hidden = false; input.setAttribute('aria-expanded', 'true'); active = items.length && !box.dataset.free && input.value.trim() ? 0 : -1; mark(); // nothing is picked for you before you type (BP-K-39)
     };
     const pick = async (x) => {
       if (!x) return;

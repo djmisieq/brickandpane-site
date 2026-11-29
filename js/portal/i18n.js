@@ -1915,3 +1915,27 @@ const PL_CAL = {
   "Deadlines": "Terminy",
 };
 Object.assign(PL, PL_CAL);
+
+const PL_MSG = {
+  "Goes to {who}: they see it in the portal and get an email.": "Trafi do: {who}. Zobaczy to w portalu i dostanie maila.",
+  "Nobody gets it yet: the project has no client in the portal. It waits here for them.": "Na razie nikt tego nie dostanie: projekt nie ma klienta w portalu. Wiadomość poczeka tu na niego.",
+};
+Object.assign(PL, PL_MSG);
+
+const PL_UP = {
+  "Uploaded. The project team has been told.": "Wysłano. Zespół projektu dostał powiadomienie.",
+  "Done. The project team has been told.": "Gotowe. Zespół projektu dostał powiadomienie.",
+};
+Object.assign(PL, PL_UP);
+
+const PL_NEW = {
+  "Also new:": "Nowe także:",
+  "The project starts at Received. The client gets nothing until you invite them.": "Projekt zaczyna się od „Otrzymane”. Klient nic nie dostaje, dopóki go nie zaprosisz.",
+};
+Object.assign(PL, PL_NEW);
+
+const PL_MISC = {
+  "If the account is not confirmed yet, the email is titled “Confirm your email”: its link confirms the account and signs you in.": "Jeśli konto nie jest jeszcze potwierdzone, mail ma tytuł „Confirm your email”: jego link potwierdza konto i loguje.",
+  "{name} is already in the CRM. Press Add again to make another one, or open the one there.": "{name} jest już w CRM. Naciśnij Dodaj jeszcze raz, żeby dodać drugą, albo otwórz istniejącą.",
+};
+Object.assign(PL, PL_MISC);

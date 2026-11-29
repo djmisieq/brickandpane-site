@@ -78,6 +78,12 @@ async function render(fromStore = false) {
   watch.observe(app, { childList: true, subtree: true, characterData: true });
   const skel = setTimeout(() => { if (!drawn) { watch.disconnect(); app.innerHTML = skeleton(r.name); } }, 160);
   try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); document.body.classList.remove('is-loading'); app.removeAttribute('aria-busy'); }
+  // From "New" (BP-K-51): ?new=company|person opens the form to add one, ?new=1 on Quotes starts a quote.
+  const nw = r.q?.new;
+  if (fresh && nw) {
+    if (r.name === 'quotes') $('[data-act="new"]', app)?.click();
+    else if (r.name === 'companies') { const el = nw === 'person' ? $('[data-person-add] input, #co-name', app) : $('#co-name', app); el?.scrollIntoView({ block: 'center' }); el?.focus(); }
+  }
 }
 async function draw(fromStore) {
   user = await store.getUser();
