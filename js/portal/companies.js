@@ -39,7 +39,7 @@ export async function companiesView(app, nav) {
       <button class="btn btn-sm" type="submit">${tr('Add company')}</button></div></form>
     ${shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Company')}</th><th scope="col">${tr('Kind')}</th><th scope="col">${tr('People')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>
       ${shown.map((c) => `<tr><th scope="row"><a class="co-name" href="#/company/${esc(c.id)}">${av(c.name)}<span>${esc(c.name)}</span></a></th><td class="co-kind-c"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}</td><td class="co-n" data-label="${esc(tr('People'))}">${count(c.id)}</td><td class="co-contact">${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
-      : `<p class="callout">${tr(list.length ? 'No company matches.' : 'No companies yet. Add the practices, contractors and suppliers you work with.')}</p>`}
+      : `<p class="callout co-empty">${tr(list.length ? 'No company matches.' : 'No companies yet. Add the practices, contractors and suppliers you work with.')}</p>`}
   </div>`;
   $$('[data-kind]', app).forEach((b) => b.addEventListener('click', () => { kindFilter = b.dataset.kind; companiesView(app, nav); }));
   $('[data-co-cold]', app)?.addEventListener('click', () => { showCold = !showCold; companiesView(app, nav); });
