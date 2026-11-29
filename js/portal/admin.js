@@ -360,7 +360,8 @@ async function sideNav(r) {
 async function searchView(raw) {
   const q = raw.trim().toLowerCase();
   document.title = `${tr('Search')} | CRM`;
-  const [all, reqs, qs, cos, ppl] = await Promise.all([store.listProjects(), listRequests(), findQuotes(q).catch(() => []), store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : []]);
+  const [all, reqs, qs, cos, ppl, deep] = await Promise.all([store.listProjects(), listRequests(), findQuotes(q).catch(() => []), store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : [], q && store.search ? store.search(raw.trim()).catch(() => []) : []]);
+  const projName = (pid) => { const p = all.find((x) => x.id === pid); return p ? `${p.ref} · ${p.name}` : ''; };
   const has = (...xs) => q && xs.filter(Boolean).join(' ').toLowerCase().includes(q);
   const ps = all.filter((p) => has(p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name));
   const rs = reqs.filter((r) => has(r.ref, r.name, r.email, r.company, r.location, r.phone, r.message));
@@ -371,7 +372,10 @@ async function searchView(raw) {
     ${q ? `${sec('Projects', ps, (p) => li(`#/p/${esc(p.id)}`, `${esc(p.ref)} · ${esc(p.name)}`, `${stageBadge(p.stage, 'staff')} ${esc(p.location || '')}`))}
     ${sec('Enquiries', rs, (r) => li(`#/enquiries/${esc(r.id)}`, esc(r.name || r.email || ''), `${esc(fmtDate(r.created_at))} · ${esc(r.location || r.email || '')}`))}
     ${sec('Companies and people', [...cos.filter((c) => has(c.name, c.email, c.phone, c.website)).map((c) => ({ c })), ...ppl.filter((p) => has(p.full_name, p.email, p.phone, p.job_title)).map((p) => ({ p, c: cos.find((c) => c.id === p.company_id) }))], (x) => x.p ? li(x.c ? `#/company/${esc(x.c.id)}` : '#/companies', esc(x.p.full_name), esc([x.p.job_title, x.c?.name, x.p.email].filter(Boolean).join(' · '))) : li(`#/company/${esc(x.c.id)}`, esc(x.c.name), esc(tr(CO_KINDS[x.c.kind] || x.c.kind))))}
-    ${sec('Quotes', qs, (x) => li(`#/quotes/${esc(x.id)}`, esc(x.reference), esc([x.customer, x.site].filter(Boolean).join(' · '))))}` : `<p class="hint">${tr('Type a name, a reference, an email or a postcode in the search box above.')}</p>`}
+    ${sec('Quotes', qs, (x) => li(`#/quotes/${esc(x.id)}`, esc(x.reference), esc([x.customer, x.site].filter(Boolean).join(' · '))))}
+    ${sec('Emails and their files', deep.filter((h) => h.kind === 'mail' || h.kind === 'attachment'), (h) => li(`#/mail/${esc(h.id)}`, `${h.kind === 'attachment' ? '📎 ' : ''}${esc(h.title || tr('(no subject)'))}`, esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 140))))}
+    ${sec('Documents', deep.filter((h) => h.kind === 'document'), (h) => li(`#/p/${esc(h.project_id)}?tab=documents`, esc(h.title), esc(projName(h.project_id))))}
+    ${sec('Notes, messages, tasks and openings', deep.filter((h) => ['message', 'task', 'opening'].includes(h.kind)), (h) => li(h.project_id ? `#/p/${esc(h.project_id)}` : '#/my', esc(tr(h.title || h.kind)), esc([projName(h.project_id), String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '))))}` : `<p class="hint">${tr('Type a name, a reference, an email or a postcode in the search box above.')}</p>`}
   </div>`;
 }
 function bindSearch(typed) {
@@ -380,6 +384,8 @@ function bindSearch(typed) {
   if (typed) { f.q.value = typed.v; if (typed.focus) { f.q.focus(); try { f.q.setSelectionRange(typed.at, typed.at); } catch { /* search inputs in some browsers */ } } }
   else if (r.name === 'search') f.q.value = decodeURIComponent(r.id || '');
   f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.q.value.trim(); location.hash = `#/search/${encodeURIComponent(v)}`; });
+  // Results as you type (BP-K-08): the first letters open the finder with them; Enter in it still opens the full page.
+  f.q.addEventListener('input', () => { const v = f.q.value; if (!v.trim() || r.name === 'search') return; f.q.value = ''; palette(user, { q: v }); });
 }
 
 async function enquiries() {

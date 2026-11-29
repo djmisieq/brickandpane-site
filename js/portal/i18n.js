@@ -1750,3 +1750,11 @@ const PL_GENERATED = {
   "1 line added. Check its type and material.": "Dodano 1 pozycję. Sprawdź jej typ i materiał.",
 };
 Object.assign(PL, PL_GENERATED);
+
+// Search over files (0062, BP-K-08).
+const PL_SEARCH = {
+  "Email attachment": "Załącznik maila",
+  "Emails and their files": "Maile i ich pliki",
+  "Notes, messages, tasks and openings": "Notatki, wiadomości, zadania i otwory",
+};
+Object.assign(PL, PL_SEARCH);

@@ -113,14 +113,14 @@ export function newDialog(user, kind = 'project') {
 const PLACES = [['#/today', 'Today'], ['#/my', 'My work'], ['#/board', 'Projects'], ['#/list', 'Projects: list'], ['#/enquiries', 'Enquiries'], ['#/calendar', 'Calendar'], ['#/mail', 'Email'], ['#/companies', 'Companies'], ['#/quotes', 'Quotes'], ['#/owner', 'Dashboard'], ['#/playbook', 'Stage tasks']];
 // CRM UI 2: each row of the palette shows what it is at a glance.
 const PAL_ICON = { action: ICON.plus, place: ICON.arrow, project: ICON.board, enquiry: ICON.enquiries, company: ICON.companies, person: ICON.person, deep: ICON.search };
-export async function palette(user) {
+export async function palette(user, { q: start = '' } = {}) {
   if ($('dialog.qd-pal')) return;
   const d = dialog('qd-pal', `<form class="pal" role="search" data-pal><label class="visually-hidden" for="pal-q">${tr('Find or go to')}</label>
     <span class="pal-ico">${ICON.search}</span><input id="pal-q" type="search" autocomplete="off" placeholder="${esc(tr('Find a project, enquiry, company or person… or type a command'))}" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
     <kbd class="pal-k">Esc</kbd><button type="button" class="pal-x" data-close aria-label="${esc(tr('Close'))}">${ICON.close}</button></form><ul class="pal-list" id="pal-list" role="listbox"></ul>`);
   bindClose(d);
   const q = $('#pal-q', d), list = $('#pal-list', d);
-  q.focus();
+  q.value = start; q.focus(); // typed in the search box of the app bar: carried over (BP-K-08)
   const [projects, reqs, cos, ppl] = await Promise.all([store.listProjects().catch(() => []), store.listRequests ? store.listRequests().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : []]);
   const client = (p) => (p.owner && p.owner.role !== 'staff' ? p.owner.company || p.owner.full_name || '' : '');
   const items = [
@@ -139,8 +139,8 @@ export async function palette(user) {
   // Top-CRM audit 28.11.2026: what the team wrote (emails, notes, messages, openings, tasks, quotations) is searched
   // on the server (crm_search, migration 0057) and listed under the names found here.
   let deep = [], asked = '', timer = 0;
-  const KIND = { mail: 'Email', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
-  const hrefOf = (h) => (h.kind === 'quote' ? `#/quotes/${h.id}` : h.project_id ? `#/p/${h.project_id}` : h.kind === 'mail' ? '#/mail' : h.kind === 'task' ? '#/my' : '#/board');
+  const KIND = { mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
+  const hrefOf = (h) => (h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : h.kind === 'task' ? '#/my' : '#/board');
   const ask = () => {
     clearTimeout(timer);
     const text = q.value.trim();
@@ -177,7 +177,7 @@ export async function palette(user) {
     else if (e.key === 'Enter') { e.preventDefault(); go(shown[at]); }
   });
   list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) go(shown[Number(li.dataset.i)]); });
-  draw();
+  draw(); if (start) ask();
 }
 // Remember the last projects opened, for the palette (this browser only; nothing is stored on the server).
 export const rememberRecent = (hash) => {
