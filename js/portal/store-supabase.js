@@ -459,6 +459,8 @@ export const store = {
   async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },
   async quotePdfUrl(path) { return ok(await sb.storage.from('quote-pdfs').createSignedUrl(path, 300))?.signedUrl; },
   // Staff inbox: requests from the public form, sent with or without an account (migration 0005, staff-only RLS).
+  // An enquiry the team takes down itself (0070, BP-K-30).
+  async addRequest({ name, email, phone = '', company = '', location = '', message = '' }) { return ok(await sb.from('contact_requests').insert({ name, email: String(email).trim().toLowerCase(), phone, company, location, message, consent_at: new Date().toISOString(), lang: document.documentElement.lang === 'pl' ? 'pl' : 'en' }).select('id').single()).id; },
   async listRequests() {
     return every(() => sb.from('contact_requests').select('*').order('created_at', { ascending: false }).order('id'));
   },

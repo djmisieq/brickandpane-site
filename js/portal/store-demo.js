@@ -643,6 +643,7 @@ export const store = {
   async addMailKeyword(pid, keyword) { const s = load(); needStaff(s); s.mailKeywords ||= []; if (s.mailKeywords.some((k) => k.project_id === pid && k.keyword.toLowerCase() === keyword.toLowerCase())) throw new Error('That keyword is already there.'); s.mailKeywords.push({ id: uid(), project_id: pid, keyword }); save(s); },
   async deleteMailKeyword(id) { const s = load(); needStaff(s); s.mailKeywords = (s.mailKeywords || []).filter((k) => k.id !== id); save(s); },
   async mailFileUrl() { return null; },
+  async addRequest({ name, email, phone = '', company = '', location = '', message = '' }) { const s = load(); needStaff(s); s.requests ||= []; const id = uid(); s.requests.push({ id, ref: `BP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${id.slice(0, 4).toUpperCase()}`, created_at: now(), status: 'new', lang: 'en', name, email, phone, company, location, message, systems: [], material: [], project_id: null }); save(s); return id; },
   async listRequests() {
     const s = load(); needStaff(s);
     return [...(s.requests || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
