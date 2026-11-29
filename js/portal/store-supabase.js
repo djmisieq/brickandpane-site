@@ -84,6 +84,9 @@ export const store = {
     restoreRoute();
     if (meCache && meCache.id === user.id && Date.now() - meCache.at < 300e3) return { ...meCache.p };
     const p = ok(await sb.from('profiles').select('*').eq('id', user.id).single());
+    // The language this person reads in, for the emails the system sends them (0071, BP-K-19).
+    const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
+    if (p && 'lang' in p && p.lang !== lang) sb.from('profiles').update({ lang }).eq('id', user.id).then(() => {}, () => {});
     // First sign-in through Google/Apple/Microsoft: apply the account type picked on the sign-up panel.
     let pending = null;
     try { pending = localStorage.getItem(PENDING_TYPE); localStorage.removeItem(PENDING_TYPE); } catch { /* ignore */ }
