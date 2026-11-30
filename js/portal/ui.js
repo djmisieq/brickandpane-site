@@ -1,4 +1,5 @@
 // Shared UI for the client portal and the staff CRM.
+import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
   STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
@@ -53,7 +54,9 @@ export async function renderAppBar(el, user, area) {
               ${area === 'portal' ? `<a href="#/settings">${ic('user')}<span>${tr('Settings')}</span></a>` : `<a href="portal.html">${ic('eye')}<span>${tr('Client view')}</span></a>`}
               ${user.role === 'staff' && area === 'portal' ? `<a href="${ADMIN}">${ic('board')}<span>${tr('Staff CRM')}</span></a>` : ''}
               </div>
+              ${area === 'admin' && user.role === 'staff' ? `<label class="consent um-opt"><input type="checkbox" data-notify-new ${user.notify_new_projects === false ? '' : 'checked'}> <span>${tr('Tell me about every new project')}</span></label>` : ''}
               <button type="button" class="linkish um-out" data-signout>${ic('logout')}<span>${tr('Sign out')}</span></button>
+              <p class="note um-ver">${tr('Version')} ${esc(VERSION)}</p>
             </div>
           </details>
         </div>
@@ -73,6 +76,7 @@ export async function renderAppBar(el, user, area) {
   $('[data-read-all]', el)?.addEventListener('click', () => store.markRead('all'));
   $$('[data-note]', el).forEach((a) => a.addEventListener('click', () => store.markRead([a.dataset.note])));
   $('[data-signout]', el).addEventListener('click', async () => { await store.signOut(); location.href = 'login.html'; });
+  $('[data-notify-new]', el)?.addEventListener('change', async (e) => { const on = e.currentTarget.checked; try { await store.setNotifyNewProjects(on); toast(tr(on ? 'You hear about every new project.' : 'New projects reach you only when they are yours or you follow them.'), { tone: 'ok' }); } catch (err) { e.currentTarget.checked = !on; toast(tr(err.message), { tone: 'error' }); } });
   $('[data-reset-demo]', el)?.addEventListener('click', async () => { await store.resetDemo(); toast(tr('Demo data reset.')); });
 }
 
@@ -222,7 +226,7 @@ export function documentsPanel(d, viewer, user = null) {
     return `
       <li class="doc">
         <div class="doc-main">
-          <span class="doc-kind">${esc(tr(DOC_KINDS[doc.kind] || 'Document'))}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
+          <span class="doc-kind">${esc(/^(Handover record|Protokół odbioru)/.test(doc.title || '') ? tr('Handover record') : tr(DOC_KINDS[doc.kind] || 'Document'))}${/\.pdf$/i.test(doc.storage_path || doc.title || '') || doc.mime === 'application/pdf' ? ' · PDF' : ''}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
           <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(docTitle(doc.title))}</button>${amount}</span>
           <span class="doc-meta">${fmtDate(doc.created_at)} · ${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
           ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.actor?.role === 'staff' ? '' : ` ${tr('in the portal')}`}${last.on_behalf ? tr(', for their client') : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}

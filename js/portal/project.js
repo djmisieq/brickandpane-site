@@ -288,6 +288,10 @@ export async function projectView(app, id, ctx) {
   const src = (reqs || []).find((r) => r.project_id === id) || null;
   const p = d.project, wait = d.internal || {};
   document.title = `${p.ref} · ${p.name} | CRM`;
+  // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
+  const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
+  const watching = watchIds.includes(user.id);
+  const watchersLine = watchIds.length ? tr('Following: {names}', { names: watchIds.map((w) => staff.find((s) => s.id === w)?.full_name || '').filter(Boolean).join(', ') }) : tr('Following: only the account manager and people with tasks on it');
   const nextIdx = STAGES.findIndex((s) => s.id === p.stage) + 1;
   // A closed or held project has no next stage (BP-R3-09: closed showed "Next stage: Received").
   const suggested = nextIdx > 0 ? STAGES[nextIdx]?.id || null : null;
@@ -330,7 +334,7 @@ export async function projectView(app, id, ctx) {
             <label class="ph-act head-photo"><span class="ph-ico">${PI.camera}</span><span class="ph-lab">${tr('Photo')}</span><input type="file" accept="image/*" capture="environment" multiple data-site-photo class="visually-hidden"></label>
             ${['delivery', 'installation', 'handover', 'completed'].includes(p.stage) ? `<a class="ph-act" href="#/handover/${esc(p.id)}" data-handover title="${esc(tr('Handover record'))}"><span class="ph-ico">${PI.handover}</span><span class="ph-lab">${tr('Handover')}</span></a>` : ''}
             <details class="ph-more" data-ph-more><summary class="ph-act" aria-label="${esc(tr('More actions'))}"><span class="ph-ico">${PI.more}</span><span class="ph-lab">${tr('More')}</span></summary>
-              <div class="ph-menu">${[['stage', 'Move stage', PI.stage], ['waiting', 'Waiting on', ICON.clock], ['dates', 'Dates & bookings', PI.calendar], ['internal', 'Commercial', PI.cost], ['doc', 'Share a document', PI.file], ['payment', 'Payment schedule', PI.money]].map(([k, v, i]) => `<button type="button" data-more-act="${k}">${i}<span>${esc(tr(v))}</span></button>`).join('')}<a href="#/calendar">${PI.calendar}<span>${esc(tr('Open the calendar'))}</span></a><hr class="ph-sep"><button type="button" data-life="duplicate">${PI.file}<span>${esc(tr('Duplicate project'))}</span></button><button type="button" data-life="merge">${PI.next}<span>${esc(tr('Merge into another project'))}</span></button><button type="button" data-life="archive">${ICON.clock}<span>${esc(tr(p.archived_at ? 'Restore from the archive' : 'Archive project'))}</span></button><button type="button" data-life="delete" class="is-danger">${ICON.close}<span>${esc(tr('Delete project'))}</span></button></div></details>
+              <div class="ph-menu"><button type="button" data-watch="${watching ? '' : '1'}" aria-pressed="${watching}">${PI.people}<span>${esc(tr(watching ? 'Stop following this project' : 'Follow this project'))}</span></button><p class="note ph-watch-n">${esc(watchersLine)}</p><hr class="ph-sep">${[['stage', 'Move stage', PI.stage], ['waiting', 'Waiting on', ICON.clock], ['dates', 'Dates & bookings', PI.calendar], ['internal', 'Commercial', PI.cost], ['doc', 'Share a document', PI.file], ['payment', 'Payment schedule', PI.money]].map(([k, v, i]) => `<button type="button" data-more-act="${k}">${i}<span>${esc(tr(v))}</span></button>`).join('')}<a href="#/calendar">${PI.calendar}<span>${esc(tr('Open the calendar'))}</span></a><hr class="ph-sep"><button type="button" data-life="duplicate">${PI.file}<span>${esc(tr('Duplicate project'))}</span></button><button type="button" data-life="merge">${PI.next}<span>${esc(tr('Merge into another project'))}</span></button><button type="button" data-life="archive">${ICON.clock}<span>${esc(tr(p.archived_at ? 'Restore from the archive' : 'Archive project'))}</span></button><button type="button" data-life="delete" class="is-danger">${ICON.close}<span>${esc(tr('Delete project'))}</span></button></div></details>
           </div>
           ${suggested ? `<button type="button" class="btn ph-next" data-next-stage="${esc(suggested)}"><span>${esc(tr('Next stage: {stage}', { stage: tr(stage(suggested).staffLabel || stage(suggested).label) }))}</span>${PI.next}</button>` : ''}
         </div>
@@ -490,15 +494,32 @@ export async function projectView(app, id, ctx) {
   // elsewhere closes it too.
   const more = $('[data-ph-more]', app);
   // The life of the project (0068, BP-K-50): duplicate, merge, archive / restore, delete (empty projects only).
+  $('[data-watch]', app)?.addEventListener('click', async (e) => {
+    const on = !!e.currentTarget.dataset.watch; more && (more.open = false);
+    try { await store.watchProject(id, on); toast(tr(on ? 'You follow this project: what the client does reaches you too.' : 'You no longer follow this project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  });
   $$('[data-life]', app).forEach((b) => b.addEventListener('click', async () => {
     more && (more.open = false);
     const k = b.dataset.life, p = d.project;
     try {
       if (k === 'archive') { await store.archiveProject(p.id, !p.archived_at); toast(tr(p.archived_at ? 'Back on the board.' : 'Archived: off the board, still found by the search.'), { tone: 'ok', undo: () => store.archiveProject(p.id, !!p.archived_at) }); return; }
       if (k === 'duplicate') {
+        // What goes with the copy is chosen (BP-R3-28); emails, documents and payments received stay with the original.
+        const yes = [['1', tr('Yes')], ['', tr('No')]];
+        const openT = (tasks || []).filter((t) => !t.done_at), unpaid = (d.payments || []).filter((x) => !x.paid_at);
+        const choice = await askText(tr('Duplicate {ref}?', { ref: p.ref }), [], { text: false, note: tr('The copy takes the openings. Emails, documents and payments received stay with this project.'), choices: [
+          { name: 'people', label: tr('People and companies'), value: '1', options: yes },
+          ...(openT.length ? [{ name: 'tasks', label: tr('Open tasks ({n})', { n: openT.length }), value: '', options: yes }] : []),
+          ...(unpaid.length ? [{ name: 'pays', label: tr('Unpaid instalments ({n})', { n: unpaid.length }), value: '', options: yes }] : []),
+        ] });
+        if (!choice) return;
         const nid = await store.createProject({ name: `${p.name} (${tr('copy')})`, location: p.location || '', brief: p.brief || '', systems: p.systems || [] }, (d.openings || []).map((o) => ({ ref: o.ref, system: o.system, material: o.material, width_mm: o.width_mm, height_mm: o.height_mm, config: o.config, glazing: o.glazing, qty: o.qty, notes: o.notes })), []);
         await store.updateProject(nid, { assignee_id: p.assignee_id || user.id }).catch(() => {});
-        toast(tr('Copy made, with the openings. No emails, documents or payments.'), { tone: 'ok' }); location.hash = `#/p/${nid}`; return;
+        const took = [tr('the openings')];
+        if (choice.people) { for (const x of pco?.people || []) await store.linkPerson?.(nid, x.person.id, x.role, x.is_main).catch(() => {}); for (const x of pco?.links || []) await store.linkCompany?.(nid, x.company.id, x.role).catch(() => {}); took.push(tr('people and companies')); }
+        if (choice.tasks) { for (const t of openT) await store.addTask({ title: t.title, kind: t.kind, note: t.note || '', due_on: t.due_on || null, assignee_id: t.assignee_id || null, project_id: nid }).catch(() => {}); took.push(tr('open tasks')); }
+        if (choice.pays) { for (const x of unpaid) await store.addPayment(nid, { label: x.label, amount: x.amount, due_date: x.due_date || null }).catch(() => {}); took.push(tr('unpaid instalments')); }
+        toast(tr('Copy made, with {what}.', { what: took.join(', ') }), { tone: 'ok' }); location.hash = `#/p/${nid}`; return;
       }
       if (k === 'merge') {
         const all = (await store.listProjects()).filter((x) => x.id !== p.id && !x.archived_at);
@@ -626,6 +647,9 @@ export async function projectView(app, id, ctx) {
   // Site photos from the phone camera: smaller copies, for the team only (shown to the client later, by choice).
   $('[data-site-photo]', app)?.addEventListener('change', async (e) => {
     const files = [...e.target.files]; if (!files.length) return;
+    // Photos only (BP-R3-20: a .txt went in as a site photo); other files go to Documents.
+    const notImg = files.find((f) => !/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic|heif|gif)$/i.test(f.name));
+    if (notImg) { e.target.value = ''; toast(tr('{name} is not a photo: add other files under Documents.', { name: notImg.name }), { tone: 'error' }); return; }
     toast(tr('Uploading {n} photo(s)…', { n: files.length }));
     try {
       const small = await Promise.all(files.map(shrinkPhoto));

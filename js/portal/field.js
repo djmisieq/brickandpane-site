@@ -2,7 +2,7 @@
 // STAFF ONLY: imported by admin.js alone. Nothing here sends anything to anyone; a handover PDF reaches the client's
 // Documents only when the person ticks "share", and its date is the one the person enters.
 import { store } from './store.js';
-import { esc, fmtDay, SYSTEMS, $, $$, toast } from './core.js';
+import { esc, fmtDay, SYSTEMS, stageLabel, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { item, bindChecklists, bindTaskEdits, tickTask } from './tasks.js';
@@ -70,6 +70,7 @@ export async function handoverView(app, pid, user) {
   app.innerHTML = `<div class="container-wide section-tight ho">
     <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/site">${tr('On site')}</a></li><li><a href="#/p/${esc(p.id)}">${esc(p.ref)}</a></li><li aria-current="page">${tr('Handover record')}</li></ol></nav>
     <h1 class="app-h1">${tr('Handover record')}: ${esc(p.name)}</h1>
+    ${['delivery', 'installation', 'handover', 'completed', 'closed'].includes(p.stage) ? '' : `<p class="callout" role="note">${esc(tr('{ref} is at “{stage}”: a handover record is made once the openings are fitted. Check the project before the client signs.', { ref: p.ref, stage: tr(stageLabel(p.stage, 'staff')) }))}</p>`}
     ${past.length ? `<p class="note">${esc(tr('Signed before: {list}', { list: past.map((h) => `${h.signed_name || '—'} ${h.signed_on ? fmtDay(`${h.signed_on}T12:00:00`) : ''}`).join(', ') }))}</p>` : ''}
     <form class="ctl ho-form" data-ho novalidate>
       <fieldset><legend class="panel-h">${tr('Checked with the client')}</legend>

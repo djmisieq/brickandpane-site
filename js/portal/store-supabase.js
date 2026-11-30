@@ -120,6 +120,8 @@ export const store = {
   syncList: () => syncList().catch(() => 0),
   async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
 
+  // Staff: hear about every new project or not (0073, BP-K-33).
+  async setNotifyNewProjects(on) { const { data: { user } } = await authUser(); ok(await sb.from('profiles').update({ notify_new_projects: !!on }).eq('id', user.id)); meCache = null; },
   async updateProfile(patch) {
     const { data: { user } } = await authUser();
     const { full_name, company, phone, notify_email, notify_digest } = patch;
@@ -317,8 +319,8 @@ export const store = {
   async deletePlaybook(id) { ok(await sb.from('stage_playbook').delete().eq('id', id)); emit(); },
   // Mail: a read-only copy of the Zimbra mailboxes (migration 0035, staff only).
   // Mail marked as dealt with (0053) comes from the table itself, so mail_list keeps its shape.
-  async listMail({ pid = null, unassigned = false } = {}) {
-    const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: 500 }).then(ok)) || [];
+  async listMail({ pid = null, unassigned = false, lim = 500 } = {}) {
+    const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: Math.min(Math.max(lim, 1), 3000) }).then(ok)) || [];
     // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
     const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
     const { data: { user } } = await authUser();
@@ -369,8 +371,9 @@ export const store = {
   async mailReplying(threadKey, on = true) {
     const { data: { user } } = await authUser();
     if (!user || !threadKey) return;
-    if (on) await sb.from('mail_replying').upsert({ thread_key: threadKey, user_id: user.id, at: new Date().toISOString() }, { onConflict: 'thread_key,user_id' });
-    else await sb.from('mail_replying').delete().eq('thread_key', threadKey).eq('user_id', user.id);
+    // Through the database function (0073, BP-K-09); a failure is said in the console, not swallowed.
+    const { error } = await sb.rpc('mail_replying_set', { key: threadKey, on_off: !!on });
+    if (error) console.warn('mail_replying_set', error.message);
   },
   async listMailReplying() { // the others only: who else has a reply open (seen in the last 3 minutes)
     const since = new Date(Date.now() - 3 * 60e3).toISOString();
@@ -572,6 +575,9 @@ export const store = {
   // The life of a record (0068, BP-K-50/55/16/45).
   async updateDocument(id, patch) { const row = {}; ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) row[k] = patch[k]; }); ok(await sb.from('documents').update(row).eq('id', id)); emit(); },
   async deleteDocument(id) { const d = ok(await sb.from('documents').select('storage_path').eq('id', id).maybeSingle()); ok(await sb.from('documents').delete().eq('id', id)); if (d?.storage_path) await sb.storage.from(BUCKET).remove([d.storage_path]).catch(() => {}); emit(); },
+  // Following a project (0073, BP-K-33): the people who hear what the client does on it.
+  async watchers(pid) { return (ok(await sb.from('project_watchers').select('user_id').eq('project_id', pid)) || []).map((x) => x.user_id); },
+  async watchProject(pid, on = true) { const { data: { user } } = await authUser(); if (on) ok(await sb.from('project_watchers').insert({ project_id: pid, user_id: user.id })); else ok(await sb.from('project_watchers').delete().eq('project_id', pid).eq('user_id', user.id)); emit(); },
   async projectFootprint(id) { return ok(await sb.rpc('project_footprint', { pid: id })) || {}; },
   async withdrawQuoteOffer(id, reason, backTo = null, unpaid = 'keep') { ok(await sb.rpc('withdraw_quote_offer', { doc: id, reason, back_to: backTo, unpaid })); emit(); },
   // A client adds openings to their own project (0072, BP-R3-03).

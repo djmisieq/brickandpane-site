@@ -217,6 +217,7 @@ export const store = {
   async setPassword() { need(load()); },
   async resetDemo() { try { localStorage.removeItem(KEY); localStorage.removeItem(QKEY); } catch { /* ignore */ } mem = null; qmem = null; load(); emit(); },
 
+  async setNotifyNewProjects(on) { const s = load(); const u = need(s); u.notify_new_projects = !!on; save(s); },
   async updateProfile(patch) {
     const s = load(); const u = need(s);
     const { role, id, email, ...safe } = patch; void role; void id; void email;
@@ -758,6 +759,8 @@ export const store = {
   },
   async updateDocument(id, patch) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d) { ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) d[k] = patch[k]; }); log(s, d.project_id, 'document', id, 'visible_to_client', null, String(d.visible_to_client)); save(s); } },
   async deleteDocument(id) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d?.kind === 'quote') throw new Error('A quotation is withdrawn, not deleted.'); s.documents = s.documents.filter((x) => x.id !== id); if (d) log(s, d.project_id, 'document', id, 'removed', d.title, null); save(s); },
+  async watchers(pid) { const s = load(); return (s.watchers || []).filter((w) => w.project_id === pid).map((w) => w.user_id); },
+  async watchProject(pid, on = true) { const s = load(); const u = needStaff(s); s.watchers = (s.watchers || []).filter((w) => !(w.project_id === pid && w.user_id === u.id)); if (on) s.watchers.push({ project_id: pid, user_id: u.id }); save(s); },
   async projectFootprint(id) { const s = load(); needStaff(s); const n = (k, f = (x) => x.project_id === id) => (s[k] || []).filter(f).length; const out = { documents: n('documents'), messages: n('messages'), emails: n('mail'), tasks: n('tasks'), instalments: n('payments'), openings: n('openings') }; Object.keys(out).forEach((k) => { if (!out[k]) delete out[k]; }); return out; },
   async withdrawQuoteOffer(id, reason, backTo = null, unpaid = 'keep') { await store.withdrawQuoteDoc(id, reason); const s = load(); const d = s.documents.find((x) => x.id === id); const p = s.projects.find((x) => x.id === d?.project_id); if (p && backTo && ['quote_issued', 'accepted'].includes(p.stage)) { p.stage = backTo; p.stage_changed_at = now(); } if (p && unpaid === 'delete') s.payments = (s.payments || []).filter((x) => x.project_id !== p.id || x.paid_at); save(s); },
   async clientAddOpenings(pid, rows) { const s = load(); const p = s.projects.find((x) => x.id === pid); if (!p) throw new Error('Project not found.'); if (['closed', 'completed'].includes(p.stage)) throw new Error('This project is closed: start a new one.'); rows.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: +o.width_mm || null, height_mm: +o.height_mm || null, config: o.config || '', glazing: o.glazing || '', qty: +o.qty || 1, notes: o.notes || '', added_at: now() })); save(s); return rows.length; },

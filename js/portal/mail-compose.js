@@ -276,7 +276,7 @@ function draw() {
   panel.innerHTML = `<form class="mx-cform" data-mx-form novalidate>
     <span class="mx-c-grip" aria-hidden="true"></span>
     <header class="mx-c-head"><h2 id="mx-c-h">${tr(mode())}</h2>
-      <span class="mx-c-saved note" data-mx-saved>${tr('Draft saved in this browser')}</span>
+      <span class="mx-c-saved note" data-mx-saved>${tr(store.saveMailDraft ? 'Draft saved: it opens on your other devices too' : 'Draft saved in this browser')}</span>
       <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}" title="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
     <div class="mx-c-body">
       <div class="mx-rrow"><label class="mx-rl" for="mx-c-from">${tr('From')}</label><select id="mx-c-from" name="from" class="mx-from">${opts || `<option value="">${tr('No mailbox connected.')}</option>`}</select></div>

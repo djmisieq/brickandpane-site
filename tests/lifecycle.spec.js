@@ -43,6 +43,7 @@ test('projects: archive and restore, duplicate with the openings, delete only wi
   await menu('archive');
   await expect(page.locator('.toast').last()).toContainText('Back on the board');
   await menu('duplicate');
+  await page.locator('dialog.ask-text button[type="submit"]').click(); // what goes with the copy (BP-R3-28)
   await expect(page.locator('.toast').last()).toContainText('Copy made');
   await expect(page.locator('h1')).toContainText('(copy)');
   const ref = (await page.locator('.ph-ref').textContent()).trim();

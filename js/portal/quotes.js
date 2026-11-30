@@ -926,14 +926,22 @@ function parseSchedule(textIn) {
     else {
       // No header (BP-K-46): read the cells by what they hold — numbers are width, height, quantity in that order; a short code
       // with a digit (W01, D2) is the reference; the other words are the description.
+      // Round 3 (BP-K-46): an amount with £ (or a fourth number) is the price; the first words are the description and
+      // words after the numbers are the notes, not glued to the name.
       const cellsIn = r.filter((c) => c !== '');
-      const isNum = (c) => /^[\d\s.,]+(mm)?$/i.test(c);
-      const nums = cellsIn.filter(isNum), words = cellsIn.filter((c) => !isNum(c));
-      const code = words.find((c) => c.length <= 10 && !/\s/.test(c) && /\d/.test(c));
+      const isMoney = (c) => /£|gbp|zł|pln/i.test(c) && /\d/.test(c);
+      const isNum = (c) => /^[\d\s.,]+(mm|szt|pcs)?$/i.test(c);
+      const money = cellsIn.find(isMoney);
+      const nums = cellsIn.filter((c) => isNum(c) && c !== money);
+      const code = cellsIn.find((c) => !isNum(c) && !isMoney(c) && c.length <= 10 && !/\s/.test(c) && /\d/.test(c));
       if (code) v.ref = code;
-      const desc = words.filter((c) => c !== code).join(' ');
-      if (desc) v.system = desc;
+      const firstNum = cellsIn.findIndex((c) => isNum(c) || isMoney(c));
+      const words = cellsIn.map((c, i) => [c, i]).filter(([c]) => c !== code && !isNum(c) && !isMoney(c));
+      const before = words.filter(([, i]) => firstNum < 0 || i < firstNum).map(([c]) => c), after = words.filter(([, i]) => firstNum >= 0 && i > firstNum).map(([c]) => c);
+      if (before.length) v.system = before.join(' '); else if (after.length) v.system = after.shift();
+      if (after.length) v.notes = after.join(' · ');
       if (nums[0]) v.widthMm = nums[0]; if (nums[1]) v.heightMm = nums[1]; if (nums[2]) v.qty = nums[2];
+      if (money) v.unitPrice = money; else if (nums[3]) v.unitPrice = nums[3];
     }
     if (!v.system && !v.ref && !v.widthMm) return [];
     const desc = [v.system, v.material].filter(Boolean).join(' ');

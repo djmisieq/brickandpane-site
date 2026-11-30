@@ -785,7 +785,7 @@ const PL = {
   "I checked the recipients and the text": "Sprawdziłem odbiorców i treść",
   "Tick that you checked the recipients and the text.": "Zaznacz, że sprawdziłeś odbiorców i treść.",
   "Add a recipient.": "Dodaj odbiorcę.",
-  "On {date}, {who} wrote:": "{date}, {who} napisał(a):",
+  "On {date}, {who} wrote:": "Wiadomość od {who} z {date}:",
   "A copy of the Zimbra mailboxes. A reply written here goes out only after you check it and press Send.": "Kopia skrzynek Zimbra. Odpowiedź napisana tutaj wychodzi dopiero, gdy ją sprawdzisz i klikniesz Wyślij.",
   "Companies": "Firmy",
   "Company": "Firma",
@@ -1116,7 +1116,7 @@ const PL = {
   "Site / postcode": "Adres / kod pocztowy",
   "Contact name": "Osoba kontaktowa",
   "What they want": "Czego potrzebują",
-  "The project starts at Received with you as account manager. The client gets nothing until you invite them.": "Projekt zaczyna się na etapie „Otrzymane”, a Ty jesteś opiekunem. Klient nic nie dostaje, dopóki go nie zaprosisz.",
+  "The project starts at Received with you as account manager. The client gets nothing until you invite them.": "Projekt zaczyna się na etapie „Odebrane”, a Ty jesteś opiekunem. Klient nic nie dostaje, dopóki go nie zaprosisz.",
   "Create the project": "Utwórz projekt",
   "A task of your own, not on a project. Tasks on a project are added on its card.": "Twoje zadanie, poza projektem. Zadania projektu dodaje się na jego karcie.",
   "Add the task": "Dodaj zadanie",
@@ -1696,7 +1696,7 @@ const PL_TEAM_MAIL = {
   "Answered by {name}": "Odpowiada: {name}",
   "Who answers this email": "Kto odpowiada na ten mail",
   "This email is yours to answer.": "Odpowiadasz na ten mail.",
-  "{name} answers this email and has been told.": "{name} odpowiada na ten mail i dostał(a) powiadomienie.",
+  "{name} answers this email and has been told.": "{name} odpowiada na ten mail; powiadomienie wysłane.",
   "Nobody answers this email yet.": "Na razie nikt nie odpowiada na ten mail.",
   "{names} is writing a reply to this email right now.": "{names} pisze teraz odpowiedź na ten mail.",
   "Someone else is writing a reply to this email right now. Check with them before you send.": "Ktoś inny pisze teraz odpowiedź na ten mail. Uzgodnij to, zanim wyślesz.",
@@ -1930,7 +1930,7 @@ Object.assign(PL, PL_UP);
 
 const PL_NEW = {
   "Also new:": "Nowe także:",
-  "The project starts at Received. The client gets nothing until you invite them.": "Projekt zaczyna się od „Otrzymane”. Klient nic nie dostaje, dopóki go nie zaprosisz.",
+  "The project starts at Received. The client gets nothing until you invite them.": "Projekt zaczyna się od etapu „Odebrane”. Klient nic nie dostaje, dopóki go nie zaprosisz.",
 };
 Object.assign(PL, PL_NEW);
 
@@ -2017,3 +2017,49 @@ const PL_R3 = {
   "The client sees delivery on {date}.": "Klient widzi dostawę: {date}.",
 };
 Object.assign(PL, PL_R3);
+
+// Round 3 of the live audit (30.11.2026): lifecycle dialogs, client openings, notifications, orders, shortcuts.
+const PL_R3B = {
+  "Draft saved: it opens on your other devices too": "Szkic zapisany: otworzysz go też na innych urządzeniach",
+  "The first email from someone new is not read here: it comes in through contact@.": "Pierwszy mail od nowej osoby nie jest tu czytany: przychodzi przez contact@.",
+  "{name} is not a photo: add other files under Documents.": "{name} to nie zdjęcie: inne pliki dodaj w Dokumentach.",
+  "Already in the project’s Documents.": "Już jest w Dokumentach projektu.",
+  "Place the order with {supplier}?": "Złożyć zamówienie u: {supplier}?",
+  "It takes the next PO number. You can email it to the supplier next.": "Zajmie kolejny numer PO. Potem wyślesz je dostawcy mailem.",
+  "Also add the supplier’s company to this project (as supplier)": "Dodaj też firmę dostawcy do tego projektu (jako dostawcę)",
+  "Stop following this project": "Przestań obserwować ten projekt",
+  "Follow this project": "Obserwuj ten projekt",
+  "Following: {names}": "Obserwują: {names}",
+  "Following: only the account manager and people with tasks on it": "Obserwują: tylko opiekun i osoby z zadaniami w projekcie",
+  "You follow this project: what the client does reaches you too.": "Obserwujesz ten projekt: działania klienta dotrą też do Ciebie.",
+  "You no longer follow this project.": "Nie obserwujesz już tego projektu.",
+  "Tell me about every new project": "Powiadamiaj mnie o każdym nowym projekcie",
+  "You hear about every new project.": "Dostaniesz powiadomienie o każdym nowym projekcie.",
+  "New projects reach you only when they are yours or you follow them.": "O nowych projektach usłyszysz tylko, gdy są Twoje albo je obserwujesz.",
+  "Who answers it": "Kto odpowiada",
+  "They get a task to answer it, due today.": "Ta osoba dostanie zadanie odpowiedzi, na dziś.",
+  "Answer the enquiry from {name}": "Odpowiedzieć na zapytanie: {name}",
+  "Project created. No invitation was emailed; if the client signs up with the enquiry’s email, the project becomes theirs.": "Projekt utworzony. Zaproszenie nie zostało wysłane; jeśli klient założy konto na adres z zapytania, projekt stanie się jego.",
+  "Instalments without a due date": "Raty bez terminu",
+  "{ref} is at “{stage}”: a handover record is made once the openings are fitted. Check the project before the client signs.": "{ref} jest na etapie „{stage}”: protokół odbioru robi się po montażu. Sprawdź projekt, zanim klient podpisze.",
+  "Duplicate {ref}?": "Zduplikować {ref}?",
+  "The copy takes the openings. Emails, documents and payments received stay with this project.": "Kopia bierze otwory. Maile, dokumenty i otrzymane wpłaty zostają przy tym projekcie.",
+  "People and companies": "Osoby i firmy",
+  "Open tasks ({n})": "Otwarte zadania ({n})",
+  "the openings": "otworami",
+  "people and companies": "osobami i firmami",
+  "open tasks": "otwartymi zadaniami",
+  "unpaid instalments": "niezapłaconymi ratami",
+  "Copy made, with {what}.": "Kopia gotowa, razem z {what}.",
+  "Yes": "Tak",
+  "No": "Nie",
+};
+Object.assign(PL, PL_R3B);
+
+// Round 3 of the live audit (30.11.2026): lifecycle dialogs, client openings, notifications, orders, shortcuts.
+const PL_R3C = {
+  "The newest {n} emails are listed.": "Lista pokazuje {n} najnowszych maili.",
+  "Show 500 older": "Pokaż 500 starszych",
+  "Older ones: the search at the top of the CRM looks through all of them.": "Starsze: wyszukiwarka u góry CRM przeszukuje wszystkie.",
+};
+Object.assign(PL, PL_R3C);
