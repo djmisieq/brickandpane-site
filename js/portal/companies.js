@@ -24,20 +24,20 @@ export async function companiesView(app, nav) {
   const dupes = duplicates(list, people);
   const shown = list.filter((c) => (showCold || c.source !== 'cold' || q) && (kindFilter === 'all' || c.kind === kindFilter) && (!q || [c.name, c.email, c.phone, c.website, c.address, ...people.filter((p) => p.company_id === c.id).map((p) => `${p.full_name} ${p.email}`)].join(' ').toLowerCase().includes(q)));
   app.innerHTML = `<div class="container-wide section-tight" id="companies">
-    <div class="dash-head"><div><h1 class="app-h1">${tr('Companies')}</h1></div><div class="board-tools">${nav}</div></div>
+    <div class="dash-head"><div><h1 class="app-h1">${tr('Companies')}</h1><p class="note"><a class="linkish" href="#/people">${tr('All people ({n})', { n: people.length })}</a></p></div><div class="board-tools">${nav}</div></div>
     <div class="board-tools">
       <div class="seg" role="group" aria-label="${tr('Kind')}">${[['all', 'All'], ...Object.entries(KINDS)].map(([k, v]) => `<button type="button" data-kind="${k}" aria-pressed="${kindFilter === k}" class="${kindFilter === k ? 'is-on' : ''}">${esc(tr(v))}</button>`).join('')}</div>
-      ${cold ? `<button type="button" class="btn btn-sm btn-ghost" data-co-cold aria-pressed="${showCold}">${esc(showCold ? tr('Hide the cold campaign list') : tr('Show the cold campaign list ({n})', { n: cold }))}</button>` : ''}
+      ${cold ? `<button type="button" class="btn btn-sm btn-ghost" data-co-cold aria-pressed="${showCold}">${esc(showCold ? tr('Hide the companies from the email campaign') : tr('Show the companies from the email campaign ({n})', { n: cold }))}</button>` : ''}
       <label class="visually-hidden" for="co-q">${tr('Search companies')}</label><input id="co-q" type="search" placeholder="${tr('Search name, person, email')}" value="${esc(textFilter)}">
     </div>
     ${dupes.length ? `<details class="ctl fold co-dupes" data-dupes><summary class="panel-h">${tr('Possible duplicates')} <span class="tag">${dupes.length}</span></summary><div class="fold-body">
       <p class="hint">${tr('Same name, website or email domain. Open the one to keep and merge the other into it.')}</p>
       <ul class="today-list">${dupes.slice(0, 30).map((g) => `<li class="dupe">${g.map((c) => `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.source === 'cold' ? ` · ${tr('cold')}` : ''}</span>`).join(' ↔ ')}</li>`).join('')}</ul></div></details>` : ''}
-    <form class="ctl co-new" data-co-new novalidate><h2 class="panel-h">${tr('Add a company')}</h2>
+    <form class="ctl co-new" data-co-new novalidate><h2 class="panel-h">${tr('Not on the list yet?')}</h2>
       <div class="co-new-row"><div class="field"><label for="co-name">${tr('Name')}</label><input id="co-name" name="name" maxlength="200" required></div>
       <div class="field"><label for="co-kind">${tr('Kind')}</label><select id="co-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${kindFilter === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
       <button class="btn btn-sm" type="submit">${tr('Add company')}</button></div></form>
-    ${shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Company')}</th><th scope="col">${tr('Kind')}</th><th scope="col">${tr('People')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>
+    ${shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Company')}</th><th scope="col">${tr('Kind')}</th><th scope="col"><a href="#/people">${tr('People')}</a></th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>
       ${shown.map((c) => `<tr><th scope="row"><a class="co-name" href="#/company/${esc(c.id)}">${av(c.name)}<span>${esc(c.name)}</span></a></th><td class="co-kind-c"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}</td><td class="co-n" data-label="${esc(tr('People'))}">${count(c.id)}</td><td class="co-contact">${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
       : `<p class="callout co-empty">${tr(list.length ? 'No company matches.' : 'No companies yet. Add the practices, contractors and suppliers you work with.')}</p>`}
   </div>`;
@@ -48,7 +48,7 @@ export async function companiesView(app, nav) {
     e.preventDefault(); const f = e.currentTarget, name = f.name.value.trim();
     if (!name) { f.name.focus(); toast(tr('Enter the company name.')); return; }
     // The same company twice (BP-K-57): a name already there asks once more, and offers the one that exists.
-    const key = (x) => String(x || '').toLowerCase().replace(/(ltd|limited|llp|plc|sp.? z o.?o.?)|[^a-z0-9]+/g, '');
+    const key = (x) => String(x || '').toLowerCase().replace(/\b(ltd|limited|llp|plc|sp.? z o.?o.?)\b|[^a-z0-9]+/g, '');
     const twin = list.find((c) => key(c.name) === key(name));
     if (twin && f.dataset.sure !== key(name)) { f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
     try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}`; } catch (err) { toast(friendly(err)); }
@@ -59,6 +59,27 @@ export async function companiesView(app, nav) {
 // same email domain (not a free mail provider).
 const FREE = /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|btinternet|sky|wp|onet|o2|interia)\./;
 const domain = (v) => { const m = String(v || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').match(/(?:@)?([a-z0-9.-]+\.[a-z]{2,})/); const d = m ? m[1].replace(/^.*@/, '') : ''; return FREE.test(d) ? '' : d; };
+// People in one place (BP-R4-59): every contact, searchable, with their company; a person opens on their company's card.
+let peopleQ = '';
+export async function peopleView(app, nav) {
+  document.title = `${tr('People')} | CRM`;
+  const [people, cos] = await Promise.all([store.listPeople(), store.listCompanies().catch(() => [])]);
+  const coOf = new Map(cos.map((c) => [c.id, c]));
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const draw = () => {
+    const words = fold(peopleQ).split(/\s+/).filter(Boolean);
+    const shown = people.filter((p) => { const hay = fold([p.full_name, p.email, p.phone, p.job_title, coOf.get(p.company_id)?.name].join(' ')); return words.every((w) => hay.includes(w)); });
+    $('[data-people-list]', app).innerHTML = shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Name')}</th><th scope="col">${tr('Company')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>${shown.slice(0, 500).map((p) => { const c = coOf.get(p.company_id); return `<tr><th scope="row">${c ? `<a href="#/company/${esc(c.id)}">${esc(p.full_name)}</a>` : esc(p.full_name)}${p.job_title ? ` <span class="note">${esc(p.job_title)}</span>` : ''}</th><td>${c ? `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a>` : '<span class="note">—</span>'}</td><td>${[p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ''].filter(Boolean).join(' · ') || '<span class="note">—</span>'}</td></tr>`; }).join('')}</tbody></table>${shown.length > 500 ? `<p class="hint">${tr('The first 500 are listed: type more to narrow it down.')}</p>` : ''}` : `<p class="note">${tr(people.length ? 'Nobody matches.' : 'No people yet. They are added on a company or a project.')}</p>`;
+    $('[data-people-n]', app).textContent = peopleQ ? tr('{n} of {all}', { n: shown.length, all: people.length }) : String(people.length);
+  };
+  app.innerHTML = `<div class="container-wide section-tight" id="people">
+    <div class="dash-head"><div><h1 class="app-h1">${tr('People')} <span class="tag" data-people-n></span></h1><p class="note"><a class="linkish" href="#/companies">${tr('Companies')}</a></p></div><div class="board-tools">${nav || ''}</div></div>
+    <div class="board-tools"><label class="visually-hidden" for="pp-q">${tr('Search people')}</label><input id="pp-q" type="search" placeholder="${esc(tr('Search name, company, email, phone'))}" value="${esc(peopleQ)}" autocomplete="off"></div>
+    <div data-people-list></div></div>`;
+  draw();
+  $('#pp-q', app).addEventListener('input', (e) => { peopleQ = e.target.value; draw(); });
+}
+
 export function duplicates(list, people = []) {
   const norm = (n) => fold(n).replace(/&/g, ' and ').replace(/\b(ltd|limited|llp|plc|sp z o o|spolka|the|uk)\b/g, '').replace(/[^a-z0-9]/g, '');
   const groups = new Map(), add = (key, c) => { if (!key) return; if (!groups.has(key)) groups.set(key, new Set()); groups.get(key).add(c); };

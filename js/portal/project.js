@@ -18,7 +18,7 @@ import { ICON } from './icons.js';
 import { bindMentions } from './crm-quick.js';
 import { projectFieldsBox, bindProjectFields } from './u3.js';
 import { openingsSheet } from './sheets.js';
-import { parseTSV } from './grid.js';
+import { parseTSV, gridWant } from './grid.js';
 import { dialog, head, bindClose } from './crm-quick.js';
 import { isPhone, invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 
@@ -28,11 +28,23 @@ const guessSystem = (v) => { const t = String(v || '').toLowerCase(); return /li
 const guessGlazing = (v) => { const t = String(v || '').toLowerCase(); const tri = /tri|potr|3/.test(t), lam = /lam/.test(t); return tri ? (lam ? 'tl' : 't') : /doub|dwu|2/.test(t) ? (lam ? 'dl' : 'd') : ''; };
 const guessMaterial = (v) => { const t = String(v || '').toLowerCase(); return /alu.*tim|tim.*alu|drew.*alu/.test(t) ? 'alutimber' : /alu/.test(t) ? 'alu' : /timber|wood|drew/.test(t) ? 'timber' : /pvc|upvc/.test(t) ? 'pvc' : ''; };
 const mm = (v) => { const n = Number(String(v || '').replace(/[^\d.,]/g, '').replace(',', '.')); return !n ? null : n < 30 ? Math.round(n * 1000) : Math.round(n); }; // 2.4 (metres) → 2400
-function bindOpenings(app, pid, openings) {
+function bindOpenings(app, pid, openings, project = {}) {
   const host = $('[data-grid-host="openings"]', app); if (!host) return;
   openingsSheet(host, pid, openings);
-  $('[data-op-add]', app)?.addEventListener('click', async () => {
-    try { await store.addOpenings(pid, [{ ref: `D${String(openings.length + 1).padStart(2, '0')}`, system: 'lift-slide', qty: 1 }]); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  // One click, one row (BP-R4-18): the button waits for the row, the reference is the next free one, the product is the
+  // one the project is about (or the last row's), and the cursor lands on its width so typing goes where it should.
+  $('[data-op-add]', app)?.addEventListener('click', async (e) => {
+    const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+    const used = new Set(openings.map((o) => String(o.ref || '').toUpperCase()));
+    let n = openings.length + 1; while (used.has(`W${String(n).padStart(2, '0')}`) || used.has(`D${String(n).padStart(2, '0')}`)) n++;
+    const system = openings[openings.length - 1]?.system || (project.systems || [])[0] || 'windows';
+    const ref = `${['windows', 'rooflights', 'facades'].includes(system) ? 'W' : 'D'}${String(n).padStart(2, '0')}`;
+    try {
+      const made = await store.addOpenings(pid, [{ ref, system, qty: 1 }]);
+      const nid = Array.isArray(made) ? (made[0]?.id || made[0]) : made?.id;
+      if (nid) gridWant(`openings-${pid}`, nid, 'width_mm');
+      toast(tr('Opening {ref} added: type its width.', { ref }), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { setTimeout(() => { b.disabled = false; }, 600); }
   });
   $('[data-op-paste]', app)?.addEventListener('click', () => {
     const d = dialog('qd-paste', `${head(tr('Paste a schedule from Excel'))}<div class="qd-body">
@@ -74,7 +86,7 @@ const isoDayOf = (iso) => isoDay(new Date(iso));
 // The number to call from the card: the project's main contact, else anyone on it with a phone, else the enquiry's.
 const phoneOf = (pco, src) => { const ppl = pco?.people || []; return (ppl.find((x) => x.is_main && x.person?.phone) || ppl.find((x) => x.person?.phone))?.person.phone || src?.phone || ''; };
 // Phone photos are 3–8 MB: a 2000 px JPEG is plenty for a site record and uploads quickly over 4G.
-const shrinkPhoto = (file) => new Promise((resolve) => {
+export const shrinkPhoto = (file) => new Promise((resolve) => {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { resolve(file); return; }
   const img = new Image(), url = URL.createObjectURL(file);
   img.onload = () => {
@@ -266,7 +278,7 @@ function headFacts(p, d, margin, staff, wait) {
   return `<dl class="key-numbers">
     ${item('Stage', `${stageBadge(p.stage, 'staff')} <span class="note">${esc(tr('{n} d', { n: inStage }))}</span>`)}
     ${item('Due', `<label class="visually-hidden" for="head-due">${tr('Due')}</label><input id="head-due" class="head-due${isOverdue(p) ? ' is-late' : ''}" type="date" data-head-due value="${p.due_at ? esc(isoDayOf(p.due_at)) : ''}">${isOverdue(p) ? ` <strong class="kn-late">${esc(tr('Overdue'))}</strong>` : ''}`)}
-    ${item('Value', sale == null || sale === '' ? '—' : esc(fmtMoney(sale)))}
+    ${item('Value', sale == null || sale === '' ? '—' : `${esc(fmtMoney(sale))} <span class="note">${tr('net')}</span>`)}
     ${item('Margin', m.margin_gbp == null ? '—' : !Number(m.cost_gbp) ? `<span class="note">${tr('no costs entered')}</span>` : `${esc(fmtMoney(m.margin_gbp))}${m.margin_pct == null ? '' : ` (${esc(String(m.margin_pct))}%)`}`)}
     ${item('Account manager', `<label class="visually-hidden" for="head-owner">${tr('Account manager')}</label><select id="head-owner" class="head-owner" data-head-assignee><option value="">${tr('Unassigned')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === p.assignee_id ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>`)}
     ${item('Waiting on', wait?.waiting_on ? `<span class="tag tag-wait">${esc(tr(WAITING[wait.waiting_on]))}</span> <span class="note">${esc(tr('{n} d', { n: daysSince(wait.waiting_since) }))}${wait.chase_on ? ` · ${esc(tr('chase {date}', { date: fmtDay(wait.chase_on) }))}` : ''}</span>` : '<span class="note">—</span>', wait?.waiting_on && wait.chase_on && wait.chase_on <= isoDay() ? 'kn-chase' : '')}
@@ -311,7 +323,7 @@ export async function projectView(app, id, ctx) {
     : activeTab === 'money' ? `<section class="ctl pq" data-project-quotes>
         <div class="pq-head"><h2 class="panel-h">${tr('Quotes')}</h2><button type="button" class="btn btn-sm" data-new-quote>+ ${tr('New quote')}</button></div>
         ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))} <span class="note">${esc(tr(x.vatRate > 0 ? 'inc. VAT' : '(no VAT)'))}</span></span>${x.unsent != null ? ` <span class="q-warn">${esc(tr('changes not sent: {amount}', { amount: fmtMoney(x.unsent) }))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
-        ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
+        ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client in the portal on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
       </section>${costsPanel(costs)}`
     : activityPanel(items);
   const fold = (key, title, body, open = false) => `<details class="ctl fold" data-fold="${key}" ${openFolds.has(key) || open ? 'open' : ''}><summary class="panel-h">${title}</summary>${body}</details>`;
@@ -323,7 +335,7 @@ export async function projectView(app, id, ctx) {
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
-        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
+        <div class="ph-title"><h1 class="app-h1">${esc(p.name)}<button type="button" class="icon-btn ph-rename" data-rename aria-label="${esc(tr('Rename the project'))}" title="${esc(tr('Rename the project'))}">${PI.note}</button></h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
           ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}
           ${p.merged_into ? `<p class="callout" data-merged>${tr('Merged into another project: everything on it moved there.')} <a href="#/p/${esc(p.merged_into)}">${tr('Open that project')}</a></p>` : p.archived_at ? `<p class="callout" data-archived>${tr('In the archive: off the board, still found by the search.')}</p>` : ''}
           ${payWarn(d)}</div>
@@ -451,7 +463,7 @@ export async function projectView(app, id, ctx) {
   if (tabBar && onTab && tabBar.scrollWidth > tabBar.clientWidth) { const a = tabBar.getBoundingClientRect(), b = onTab.getBoundingClientRect(); tabBar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
   bindDetail(app, d, (tab) => { activeTab = tab; redraw(); });
   if (activeTab === 'money') bindCosts(app, id);
-  if (activeTab === 'openings') bindOpenings(app, id, d.openings || []);
+  if (activeTab === 'openings') bindOpenings(app, id, d.openings || [], d.project);
   bindTasks(app, user);
   bindProjectCompanies(app, id);
   if (activeTab === 'mail') bindMail(app, id);
@@ -499,6 +511,8 @@ export async function projectView(app, id, ctx) {
     try { await store.watchProject(id, on); toast(tr(on ? 'You follow this project: what the client does reaches you too.' : 'You no longer follow this project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $$('[data-life]', app).forEach((b) => b.addEventListener('click', async () => {
+    // Only the page on screen acts (BP-R4-06: a project made a moment ago showed the previous one's contents).
+    if (!b.isConnected || (location.hash.match(/^#\/p\/([^/?]+)/) || [])[1] !== d.project.id) return;
     more && (more.open = false);
     const k = b.dataset.life, p = d.project;
     try {
@@ -547,6 +561,14 @@ export async function projectView(app, id, ctx) {
       }
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
+  // Renaming (BP-R4-42): the history keeps the old name, the portal and the search show the new one.
+  $('[data-rename]', app)?.addEventListener('click', async () => {
+    const p = d.project;
+    const name = await askText(tr('New name for {ref}', { ref: p.ref }), [p.name], { note: tr('The client sees the new name in the portal. The history keeps the old one.') });
+    if (!name || name === p.name) return;
+    if (name.length > 200) { toast(tr('Keep the name under 200 characters.'), { tone: 'error' }); return; }
+    try { await store.updateProject(p.id, { name }); toast(tr('Renamed.'), { tone: 'ok', undo: () => store.updateProject(p.id, { name: p.name }) }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  });
   // Documents (BP-K-16/55/45): who sees it, delete with a way back, withdraw a quotation with a reason.
   $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.updateDocument(c.dataset.docVis, { visible_to_client: c.checked }); toast(tr(c.checked ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' }); } catch (err) { c.checked = !c.checked; toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel))));
@@ -556,7 +578,7 @@ export async function projectView(app, id, ctx) {
     const otherPending = (d.documents || []).some((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at && x.id !== b.dataset.docWithdraw);
     const choices = [];
     if (['quote_issued', 'accepted'].includes(p.stage) && !otherPending) choices.push({ name: 'back', label: tr('The project goes to'), value: 'in_review', options: [['in_review', tr(stage('in_review').label)], ['clarification', tr(stage('clarification').label)], ['on_hold', tr(stage('on_hold').label)], ['closed', tr(stage('closed').label)], ['', tr('Stays at {stage}', { stage: tr(stage(p.stage).label) })]] });
-    if (unpaid.length) choices.push({ name: 'unpaid', label: tr('Unpaid instalments ({n})', { n: unpaid.length }), value: 'delete', options: [['delete', tr('Delete them')], ['keep', tr('Keep them')]] });
+    if (unpaid.length) choices.push({ name: 'unpaid', label: tr('Unpaid instalments ({n})', { n: unpaid.length }), value: 'keep', options: [['keep', tr('Keep them')], ['delete', tr('Delete them')]] });
     const a = await askText(tr('Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.'), [], choices.length ? { choices } : {});
     const why = typeof a === 'string' ? a : a?.text;
     if (!why) return;
@@ -576,12 +598,13 @@ export async function projectView(app, id, ctx) {
     more.addEventListener('keydown', (e) => { if (e.key === 'Escape' && more.open) { more.open = false; $('summary', more).focus(); } });
   }
   bindMentions($('#qn-body', app), staff); bindMentions($('#msg-body', app), staff);
+  $$('textarea[name="body"], textarea[name="note"]', app).forEach((ta) => { if (ta.id) bindMentions(ta, staff); });
   bindProjectFields(app, id, wait.custom || {});
   $('[data-quick-note]', app)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, body = f.body.value.trim();
     if (!body) return invalid(f.body, tr('Write the update first.'));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.addMessage(id, body, true); f.body.value = ''; delete f.body.dataset.dirty; toast(tr('Update added for the team.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+    try { await store.addMessage(id, body, true); f.body.value = ''; delete f.body.dataset.dirty; toast(tr('Note added. Only the team sees it.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
   $('[data-quick-note] textarea', app)?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form.requestSubmit(); });
 
@@ -589,7 +612,7 @@ export async function projectView(app, id, ctx) {
   // get; the stage's playbook tasks are named before they are made (0050).
   const sf = $('[data-stage]', app);
   // A team instruction typed where the client reads it (BP-K-01): "Call the client…", "Prepare the quotation.", "Zadzwoń do klienta…".
-  const looksInternal = (t) => /(the client|client's|klient(a|owi|em)?)|^(call|ring|prepare|send|chase|check|decide|book|order|follow up|email|zadzwo|przygotuj|wyślij|sprawdź|zdecyduj|zamów|umów)/i.test(String(t || '').trim());
+  const looksInternal = (t) => /\b(the client|client's|klient(a|owi|em)?)\b|^(call|ring|prepare|send|chase|check|decide|book|order|follow up|email|zadzwo|przygotuj|wyślij|sprawdź|zdecyduj|zamów|umów)/i.test(String(t || '').trim());
   let playbook = null;
   const pbLoad = async () => (playbook ??= store.listPlaybook ? await store.listPlaybook().catch(() => []) : []);
   const preview = async () => {
@@ -675,7 +698,13 @@ export async function projectView(app, id, ctx) {
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    try { await store.updateProject(id, { survey_at: iso(f.survey.value), delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) }); closeSheet(); toast(tr('Dates saved. Client notified.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    // The message says what really happened (BP-R4-03): nothing changed, saved for the team, or saved and the client told.
+    try {
+      const changed = await store.updateProject(id, { survey_at: iso(f.survey.value), delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) });
+      closeSheet();
+      const client = (d.members || []).some((m) => m.user && m.user.role !== 'staff');
+      toast(!changed || !changed.length ? tr('No date changed.') : tr(client ? 'Dates saved. Client notified.' : 'Dates saved. The client will see them once they have an account.'), { tone: changed && changed.length ? 'ok' : '' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   const bf = $('[data-booking-add]', app);
   bf.starts_on.addEventListener('change', () => { if (!bf.ends_on.value || bf.ends_on.value < bf.starts_on.value) bf.ends_on.value = bf.starts_on.value; });

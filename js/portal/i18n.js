@@ -43,7 +43,7 @@ const PL = {
   'Double (French) door': 'Drzwi dwuskrzydłowe (balkonowe)',
   'Not needed': 'Nie dotyczy',
   'Not sure': 'Nie wiem',
-  'Ref': 'Poz.',
+  'Ref': 'Nr',
   'Reference': 'Numer',
   'System': 'System',
   'Width (mm)': 'Szerokość (mm)',
@@ -265,7 +265,7 @@ const PL = {
   'Architect': 'Architekt',
   'Client': 'Klient',
   'Contractor': 'Wykonawca',
-  'Engineer': 'Konstruktor',
+  'Engineer': 'Inżynier',
   'Waiting for {name}': 'Czeka na: {name}',
   'your client': 'Twój klient',
   'Your acceptance needed': 'Potrzebna Twoja akceptacja',
@@ -368,7 +368,10 @@ const PL = {
   'or sign in with email': 'albo zaloguj się e-mailem',
   'or create an account with email': 'albo załóż konto e-mailem',
   'Magic links are not available in demo mode.': 'Linki logowania nie działają w trybie demo.',
-  'Project not found.': 'Nie znaleziono projektu.',
+  'Project not found.': 'Nie ma takiego projektu albo nie masz do niego dostępu.',
+  'Cannot coerce the result to a single JSON object': 'Tego rekordu nie ma albo nie masz do niego dostępu.',
+  'Failed to fetch': 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.',
+  'archived': 'zarchiwizowany',
   'Only the project owner can invite people.': 'Tylko właściciel projektu może zapraszać osoby.',
   'Choose a role.': 'Wybierz rolę.',
   'Enter a valid email.': 'Wpisz poprawny adres e-mail.',
@@ -604,8 +607,7 @@ const PL = {
   "Add to the calendar": "Dodaj do kalendarza",
   "Open the calendar": "Otwórz kalendarz",
   "Open the enquiry": "Otwórz zapytanie",
-  "Starts {n} tasks for {who}: {list}": "Utworzy {n} zadań dla: {who}: {list}",
-  "Choose the day.": "Wybierz dzień.",
+    "Choose the day.": "Wybierz dzień.",
   "The end date cannot be before the start.": "Koniec nie może być przed początkiem.",
   "Added to the calendar.": "Dodano do kalendarza.",
   "Booking removed.": "Usunięto termin.",
@@ -622,7 +624,7 @@ const PL = {
   "Nothing given to others.": "Nic nie zlecono innym.",
   "Nothing late.": "Nic po terminie.",
   "Nothing here.": "Nic tu nie ma.",
-  "For you": "Dla Ciebie",
+  "For you": "Wzmianki",
   "Calendar, next 7 days": "Kalendarz, najbliższe 7 dni",
   "Nothing booked.": "Nic nie zaplanowano.",
   "Projects I look after": "Projekty, którymi się zajmuję",
@@ -1522,15 +1524,32 @@ const EN_FORMS = {
 const PL_FORMS = {
   '{n} d ago': '{n} dzień temu||{n} dni temu||{n} dni temu', '{n} d': '{n} dzień||{n} dni||{n} dni', '{n} days': '{n} dzień||{n} dni||{n} dni',
   '{n} min ago': '{n} min temu', '{n} h ago': '{n} godz. temu',
+  '{n} openings': '{n} otwór||{n} otwory||{n} otworów', '{n} tasks': '{n} zadanie||{n} zadania||{n} zadań',
+  'Starts {n} tasks for {who}: {list}': 'Utworzy {n} zadanie dla: {who} ({list})||Utworzy {n} zadania dla: {who} ({list})||Utworzy {n} zadań dla: {who} ({list})',
 };
+// The database writes dates as "Mon 21 Dec" (to_char Dy DD Mon); in Polish they read "pon. 21 gru" (BP-K-19, BP-R4-24).
+const PL_DY = { Mon: 'pon.', Tue: 'wt.', Wed: 'śr.', Thu: 'czw.', Fri: 'pt.', Sat: 'sob.', Sun: 'niedz.' };
+const PL_MON = { Jan: 'sty', Feb: 'lut', Mar: 'mar', Apr: 'kwi', May: 'maj', Jun: 'cze', Jul: 'lip', Aug: 'sie', Sep: 'wrz', Oct: 'paź', Nov: 'lis', Dec: 'gru' };
+export const trDates = (s) => (LANG !== 'pl' ? String(s ?? '') : String(s ?? '').replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, d, n, m) => `${PL_DY[d]} ${Number(n)} ${PL_MON[m]}`));
 const form = (out, n) => {
   const f = out.split('||'); if (f.length < 2) return out;
   if (LANG !== 'pl') return n === 1 ? f[0] : f[1];
   const a = Math.abs(n), i = a === 1 ? 0 : (a % 10 >= 2 && a % 10 <= 4 && (a % 100 < 12 || a % 100 > 14)) ? 1 : 2;
   return f[Math.min(i, f.length - 1)];
 };
+// Technical messages from the database or PostgREST, said in plain words (BP-R4-41).
+const EN_PLAIN = {
+  'Project not found.': 'There is no such project, or you do not have access to it.',
+  'Cannot coerce the result to a single JSON object': 'That record is not there, or you do not have access to it.',
+  'JSON object requested, multiple (or no) rows returned': 'That record is not there, or you do not have access to it.',
+  'Failed to fetch': 'No connection to the server. Check the internet and try again.',
+};
+// tr() of nothing is nothing (BP-R4-02, BP-R4-32: tr(undefined) threw inside catch blocks and the calendar).
 export const tr = (s, vars) => {
-  let out = LANG === 'pl' ? (s in PL_FORMS ? PL_FORMS[s] : s in PL ? PL[s] : s) : EN_FORMS[s] || s;
+  if (s == null) return '';
+  s = String(s); if (/^invalid input syntax for type uuid/.test(s)) s = 'Project not found.';
+  if (s === 'JSON object requested, multiple (or no) rows returned') s = 'Cannot coerce the result to a single JSON object';
+  let out = LANG === 'pl' ? (s in PL_FORMS ? PL_FORMS[s] : s in PL ? PL[s] : s) : EN_FORMS[s] || EN_PLAIN[s] || s;
   if (out.includes('||')) out = form(out, Number(vars?.n));
   if (vars) out = out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   return out;
@@ -2063,3 +2082,84 @@ const PL_R3C = {
   "Older ones: the search at the top of the CRM looks through all of them.": "Starsze: wyszukiwarka u góry CRM przeszukuje wszystkie.",
 };
 Object.assign(PL, PL_R3C);
+
+// Round 4 of the live audit (30.11.2026): address book, team, people, bell, renaming, live redraws.
+const PL_R4 = {
+"(the team only)": "(widzi tylko zespół)",
+"A new version of the CRM is ready.": "Jest nowa wersja CRM.",
+"All people ({n})": "Wszystkie osoby ({n})",
+"Brick & Pane team": "zespół Brick & Pane",
+"Careful: a client quotation shows the client’s prices to the supplier.": "Uwaga: oferta dla klienta pokaże dostawcy ceny klienta.",
+"Choose files": "Wybierz pliki",
+"Contract: {v}, accepted by the client in the portal on {d}. Sending another revision does not change it.": "Umowa: {v}, zaakceptowana przez klienta w portalu {d}. Wysłanie kolejnej rewizji jej nie zmienia.",
+"Create a new {kind} “{name}”?": "Utworzyć nową pozycję ({kind}) „{name}”?",
+"Email the invitation to someone without an account": "Wyślij zaproszenie mailem, jeśli ta osoba nie ma konta",
+"Gross": "Brutto",
+"Hide the companies from the email campaign": "Ukryj firmy z kampanii mailowej",
+"Invitation cancelled.": "Zaproszenie anulowane.",
+"Invitation emailed.": "Zaproszenie wysłane mailem.",
+"Keep the name under 200 characters.": "Nazwa może mieć najwyżej 200 znaków.",
+"Letter shortcuts (press ? for the list)": "Skróty literowe (lista pod ?)",
+"Net": "Netto",
+"Not on the list yet?": "Nie ma jej jeszcze na liście?",
+"New name for {ref}": "Nowa nazwa dla {ref}",
+"No date changed.": "Żadna data się nie zmieniła.",
+"No file chosen": "Nie wybrano pliku",
+"Note added. Only the team sees it.": "Notatka dodana. Widzi ją tylko zespół.",
+"Opening {ref} added: type its width.": "Dodano otwór {ref}: wpisz szerokość.",
+"Outside Brick & Pane and this project: {list}. Check the address before you send.": "Spoza Brick & Pane i spoza tego projektu: {list}. Sprawdź adres przed wysłaniem.",
+"Reload now": "Odśwież teraz",
+"Rename the project": "Zmień nazwę projektu",
+"Renamed.": "Nazwa zmieniona.",
+"Saved: the client sees it once they have an account.": "Zapisane: klient zobaczy to, gdy założy konto.",
+"Search name, company, email, phone": "Szukaj: nazwisko, firma, e-mail, telefon",
+"Search people": "Szukaj osób",
+"Send anyway": "Wyślij mimo to",
+"Send the invitation": "Wyślij zaproszenie",
+"Sending…": "Wysyłam…",
+"Sent to: {who}.": "Wysłano do: {who}.",
+"Show all": "Pokaż wszystkie",
+"Show the companies from the email campaign ({n})": "Pokaż firmy z kampanii mailowej ({n})",
+"Similar ones exist: {list}. Pick one of them instead if it is the same.": "Są podobne: {list}. Jeśli to ta sama, wybierz ją z listy.",
+"Site": "Budowa",
+"Take {name} off this project?": "Usunąć {name} z tego projektu?",
+"Taken off the project.": "Usunięto z projektu.",
+"The client sees the new name in the portal. The history keeps the old one.": "Klient zobaczy nową nazwę w portalu. Historia zachowa starą.",
+"The first 500 are listed: type more to narrow it down.": "Pokazano pierwsze 500: wpisz więcej, aby zawęzić.",
+"They lose access to the project at once. The history keeps who was on it.": "Od razu traci dostęp do projektu. Historia zachowa, kto w nim był.",
+"This quotation was withdrawn.": "Ta oferta została wycofana.",
+"on this project": "w tym projekcie",
+"opening added": "dodano otwór",
+"outside the company and the project": "spoza firmy i projektu",
+"this person": "tę osobę",
+"{name} answers this email. Check with them before you send.": "Na ten mail odpowiada {name}. Uzgodnij to przed wysłaniem.",
+"{n} documents for the client are hidden: this email goes to a supplier.": "Ukryto dokumenty dla klienta ({n}): ten mail idzie do dostawcy.",
+"{n} of {all}": "{n} z {all}",
+"person": "osoba",
+"company": "firma",
+"Prepare the quotation.": "Przygotować ofertę.",
+"invited by email": "zaproszony mailem",
+"waiting to register": "czeka na rejestrację",
+"Added to the project. They have been told in the portal.": "Dodano do projektu. Dostał(a) powiadomienie w portalu.",
+"Invitation emailed. They join when they create an account with that email.": "Zaproszenie wysłane mailem. Dołączy po założeniu konta na ten adres.",
+"Invitation saved, no email sent. They’ll join when they create an account with that email.": "Zaproszenie zapisane, bez maila. Dołączy po założeniu konta na ten adres.",
+"Dates saved. The client will see them once they have an account.": "Daty zapisane. Klient zobaczy je, gdy założy konto.",
+"Not saved: you cannot change this project.": "Nie zapisano: nie możesz zmienić tego projektu.",
+"Letter shortcuts are on.": "Skróty literowe włączone.",
+"Letter shortcuts are off. Ctrl K and ? still work.": "Skróty literowe wyłączone. Ctrl K i ? nadal działają.",
+"Nobody matches.": "Nikt nie pasuje.",
+"No people yet. They are added on a company or a project.": "Nie ma jeszcze osób. Dodaje się je w firmie albo w projekcie.",
+};
+Object.assign(PL, PL_R4);
+
+// Round 3 of the live audit (30.11.2026): lifecycle dialogs, client openings, notifications, orders, shortcuts.
+const PL_R4B = {
+"Earlier versions ({n})": "Wcześniejsze wersje ({n})",
+};
+Object.assign(PL, PL_R4B);
+
+// Round 3 of the live audit (30.11.2026): lifecycle dialogs, client openings, notifications, orders, shortcuts.
+const PL_R4C = {
+"Project name (optional)": "Nazwa projektu (opcjonalnie)",
+};
+Object.assign(PL, PL_R4C);

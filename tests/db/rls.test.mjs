@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1461,4 +1461,53 @@ test('mail replying through the function: mine only, refreshed, removed; clients
   assert.equal((await db.query(`select count(*)::int n from public.mail_replying`)).rows[0].n, 0);
   await as(C);
   await fails(`select public.mail_replying_set('k9', true)`);
+});
+
+// 0074 (round 4): the survey date in the history, who is replying read through a function, the sticky test flag.
+test('round 4: survey date logged; replying list for staff only; the test flag sticks and stays out of the owner numbers', async () => {
+  const { db, as, fails } = await setup();
+  await as(S);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) Runda4', $1) returning id, is_test`, [S])).rows[0];
+  assert.equal(P.is_test, true);
+  await db.query(`update public.projects set survey_at = '2026-12-03T09:00:00Z' where id = $1`, [P.id]);
+  await db.exec('reset role');
+  assert.equal((await db.query(`select count(*)::int n from public.crm_log where entity_id = $1 and field = 'survey_at'`, [P.id])).rows[0].n, 1);
+  await as(S);
+  await db.query(`update public.projects set name = 'Runda4 renamed' where id = $1`, [P.id]);
+  assert.equal((await db.query('select is_test from public.projects where id = $1', [P.id])).rows[0].is_test, true);
+  const R = (await db.query(`insert into public.projects (name, owner_id) values ('Kitchen', $1) returning id, is_test`, [S])).rows[0];
+  assert.equal(R.is_test, false);
+  await db.query('select public.mark_project_test($1, true)', [R.id]);
+  assert.equal((await db.query('select is_test from public.projects where id = $1', [R.id])).rows[0].is_test, true);
+  await db.query(`select public.mail_replying_set('k1', true)`);
+  assert.equal((await db.query('select * from public.mail_replying_list()')).rows.length, 0);
+  await as(C);
+  await fails('select * from public.mail_replying_list()');
+  await fails('select public.mark_project_test($1, false)', [R.id]);
+});
+
+test('round 4: a client made owner by staff hears it; a client starting a project does not get told', async () => {
+  const { db, as } = await setup();
+  await as(C);
+  await db.query(`insert into public.projects (name, owner_id) values ('Own', $1)`, [C]);
+  await as(S);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Converted', $1) returning id`, [S])).rows[0].id;
+  await db.query(`insert into public.project_members (project_id, user_id, role) values ($1, $2, 'owner')`, [P, A]);
+  await db.exec('reset role');
+  const told = (await db.query(`select user_id, title from public.notifications where type = 'invite'`)).rows;
+  assert.deepEqual(told.map((x) => x.user_id), [A]);
+  assert.match(told[0].title, /Converted/);
+});
+
+test('round 4: "Ask for changes" on the quotation in force puts the project back with the team', async () => {
+  const { db, as } = await setup();
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) Changes', $1) returning id`, [C])).rows[0].id;
+  await as(S);
+  await db.query(`select public.set_stage($1, 'quote_issued', '', true, null, null)`, [P]);
+  const D = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount, visible_to_client) values ($1, 'quote', 'Q9', 'pending', $2, 500, true) returning id`, [P, S])).rows[0].id;
+  await as(C);
+  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id, comment) values ($1, $2, 'changes_requested', $3, 'Wider door')`, [D, P, C]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'in_review');
 });

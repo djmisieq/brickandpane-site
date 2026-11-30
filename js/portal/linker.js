@@ -86,6 +86,9 @@ export function bindLinkers(root) {
     };
     const pick = async (x) => {
       if (!x) return;
+      clearTimeout(input._t); seq += 1; // a list still on its way does not come back over the pick
+      // A new company when similar ones exist is asked first (BP-R4-17: a click made "(TEST) Run" next to the real one).
+      if (x.create) { const like = items.filter((i) => !i.create).slice(0, 3).map((i) => i.label); if (like.length) { const { askText } = await import('./flows.js'); const ok = await askText(tr('Create a new {kind} “{name}”?', { kind: tr(x.kind === 'person' ? 'person' : 'company'), name: x.label }), [], { text: false, note: tr('Similar ones exist: {list}. Pick one of them instead if it is the same.', { list: like.join(', ') }) }); if (!ok) { input.focus(); return; } } }
       try {
         if (x.create) {
           const [, csub] = creating();

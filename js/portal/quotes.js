@@ -452,7 +452,7 @@ function words(lang) {
     optionsNote: p ? 'Do wyboru. Każdą opcję, którą Państwo wybiorą, doliczamy do sumy.' : 'Yours to choose. Each one you take is added to the total.',
     optionsNet: p ? 'Kwoty netto, plus VAT.' : 'Amounts net, plus VAT.',
     installation: p ? 'Montaż' : 'Installation', included: p ? 'w cenie' : 'included', net: p ? 'Netto' : 'Net total',
-    vat: (r) => `VAT ${r}%`, gross: p ? 'Razem z VAT' : 'Total including VAT', total: p ? 'Razem' : 'Total',
+    vat: (r) => `VAT ${r}%`, gross: p ? 'Razem z VAT' : 'Total including VAT', total: p ? 'Razem (bez VAT)' : 'Total (no VAT)',
     sterling: p ? 'Kwoty w funtach brytyjskich.' : 'Amounts in pounds sterling.',
     separateTitle: p ? 'Montaż — osobna wycena' : 'Installation, quoted separately',
     separateNote: p ? 'Ta kwota nie wchodzi w sumę powyżej i jest fakturowana osobno.' : 'This amount is not part of the total above. It is invoiced on its own.',
@@ -909,17 +909,30 @@ const COLS = { ref: /^(code|ref|item|kod|nr|no\.?)$/i, system: /^(description|na
 const ORDER = ['ref', 'system', 'widthMm', 'heightMm', 'qty'];
 const guessKind = (s) => { const x = s.toLowerCase(); return /lantern|świetlik/.test(x) ? 'lantern' : /rooflight|dachow/.test(x) ? 'rooflight' : /lift|unosz/.test(x) ? 'liftslide' : /bi-?fold|harmonij/.test(x) ? 'bifold' : /slid|przesuw/.test(x) ? 'slimslide' : /sash|skrzynk/.test(x) ? 'sash' : /french|francus/.test(x) ? 'french' : /entrance|wejści/.test(x) ? 'entrance' : /door|drzwi/.test(x) ? 'garden' : /tilt|uchyl/.test(x) ? 'tilt' : /fixed|stał|fix/.test(x) ? 'fixed' : /curtain|kurtyn/.test(x) ? 'curtain' : 'casement'; };
 const guessFrame = (s) => { const x = s.toLowerCase(); return /alu.?clad|timber.?alu|drewno.?alu/.test(x) ? 'timber-alu' : /u?pvc/.test(x) ? 'pvc' : /timber|wood|oak|accoya|drewn|sosn|dąb/.test(x) ? 'timber' : 'aluminium'; };
-function parseSchedule(textIn) {
+export function parseSchedule(textIn) {
   const rows = String(textIn || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((l) => l.trim());
   if (!rows.length) return [];
   const sep = rows[0].includes('\t') ? '\t' : (rows[0].match(/;/g) || []).length > (rows[0].match(/,/g) || []).length ? ';' : ',';
   const split = (l) => { if (sep === '\t') return l.split('\t'); const out = []; let cur = '', inQ = false; for (let i = 0; i < l.length; i++) { const c = l[i]; if (inQ) { if (c === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') inQ = false; else cur += c; } else if (c === '"') inQ = true; else if (c === sep) { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out; };
-  let cells = rows.map((l) => split(l).map((c) => c.trim()));
+  // A comma inside an amount is not a column (BP-R4-08): "£1,000" split by commas comes back together.
+  const glue = (cs) => cs.reduce((out, c) => { const prev = out[out.length - 1]; if (sep === ',' && prev != null && /£\s*-?[\d,]*\d$/.test(prev) && /^\d{3}(\.\d+)?\b/.test(c)) out[out.length - 1] = `${prev},${c}`; else out.push(c); return out; }, []);
+  let cells = rows.map((l) => glue(split(l)).map((c) => c.trim()));
   const head = cells[0].map((h) => Object.keys(COLS).find((k) => COLS[k].test(h)) || null);
-  const named2 = head.filter(Boolean).length >= 2;
+  // A header names its columns without numbers: "W01, Window, 900…" is a row ("W…" read as Width made it a header).
+  const named2 = head.filter(Boolean).length >= 2 && !cells[0].some((c) => /\d/.test(c));
   const map = named2 ? head : ORDER;
   if (named2) cells = cells.slice(1);
-  const numOf = (v) => { const n = Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  // A number as people write it (BP-R4-08): "£1,000" and "1,200" are thousands, "1.234,50" is Polish, "12,5" a decimal, "2 400" spaced.
+  const numOf = (v) => {
+    let t = String(v ?? '').replace(/[^\d.,-]/g, '');
+    if (!t) return 0;
+    const lc = t.lastIndexOf(','), ld = t.lastIndexOf('.');
+    if (lc >= 0 && ld >= 0) t = lc > ld ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+    else if (/^-?\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+    else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(t)) t = t.replace(/\./g, '');
+    else t = t.replace(',', '.');
+    const n = Number(t); return Number.isFinite(n) ? n : 0;
+  };
   return cells.flatMap((r) => {
     const v = {};
     if (named2) map.forEach((k, i) => { if (k && r[i] != null && r[i] !== '') v[k] = r[i]; });

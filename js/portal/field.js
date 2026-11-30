@@ -35,6 +35,7 @@ export async function siteView(app, user) {
       <h2 class="site-h"><a href="#/p/${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</a></h2>
       <p class="site-acts">${maps ? `<a class="btn btn-sm btn-ghost" href="${esc(maps)}" target="_blank" rel="noopener">${ICON.map}${esc(p.location)}</a>` : ''}
         ${main?.phone ? `<a class="btn btn-sm btn-ghost" href="tel:${esc(main.phone.replace(/[^\d+]/g, ''))}">${ICON.phone}${esc(main.full_name || tr('Call'))}</a>` : ''}
+        <label class="btn btn-sm btn-ghost">${ICON.camera}<span>${tr('Photo')}</span><input type="file" accept="image/*" capture="environment" multiple class="visually-hidden" data-site-photo-p="${esc(p.id)}"></label>
         <a class="btn btn-sm" href="#/handover/${esc(p.id)}">${tr('Handover record')}</a></p>
       ${ops.length ? `<details class="site-ops" open><summary class="note">${esc(tr('{n} openings', { n: ops.reduce((n, o) => n + (o.qty || 1), 0) }))}</summary><table class="dash-table"><tbody>${ops.map((o) => `<tr><th scope="row">${esc(o.ref || '—')}</th><td>${esc(tr(SYSTEMS[o.system] || o.system || ''))}</td><td class="num">${o.width_mm && o.height_mm ? `${o.width_mm}×${o.height_mm}` : '—'}</td><td class="num">×${o.qty || 1}</td></tr>`).join('')}</tbody></table></details>` : ''}
       ${tasks.length ? `<ul class="task-list">${tasks.map((t) => item(t, staff)).join('')}</ul>` : `<p class="hint">${tr('No open tasks.')}</p>`}
@@ -49,6 +50,18 @@ export async function siteView(app, user) {
   </div>`;
   $$('[data-site-mine]', app).forEach((b) => b.addEventListener('click', () => { mineOnly = !!b.dataset.siteMine; siteView(app, user); }));
   bindChecklists(app); bindTaskEdits(app); // "Change" on site saves through the app, not as a page submit (BP-R3-10)
+  $$('[data-site-photo-p]', app).forEach((inp) => inp.addEventListener('change', async (e) => {
+    const files = [...e.target.files]; if (!files.length) return;
+    const notImg = files.find((f) => !/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic|heif|gif)$/i.test(f.name));
+    if (notImg) { e.target.value = ''; toast(tr('{name} is not a photo: add other files under Documents.', { name: notImg.name }), { tone: 'error' }); return; }
+    toast(tr('Uploading {n} photo(s)…', { n: files.length }));
+    try {
+      const { shrinkPhoto } = await import('./project.js');
+      const small = await Promise.all(files.map(shrinkPhoto));
+      await store.uploadFiles(inp.dataset.sitePhotoP, small, { kind: 'survey', title: `${tr('Site photo')} ${fmtDay(new Date().toISOString())}`, visible: false });
+      toast(tr('{n} photo(s) added for the team.', { n: files.length }), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
   $$('[data-task-done]', app).forEach((c) => c.addEventListener('change', () => tickTask(c)));
 }
 
@@ -81,7 +94,7 @@ export async function handoverView(app, pid, user) {
       <div class="field"><label for="ho-notes">${tr('Notes')}</label><textarea id="ho-notes" name="notes" rows="2" maxlength="4000"></textarea></div>
       <div class="field-row">
         <div class="field"><label for="ho-name">${tr('Client’s name')}</label><input id="ho-name" name="name" maxlength="120" required autocomplete="off" autocapitalize="words" enterkeyhint="next"></div>
-        <div class="field"><label for="ho-date">${tr('Date')}</label><input id="ho-date" name="date" type="date" required max="${dayOf(0)}"><span class="hint">${tr('The day the client signs, entered by you.')}</span></div>
+        <div class="field"><label for="ho-date">${tr('Date')}</label><input id="ho-date" name="date" type="date" required max="${dayOf(0)}" aria-describedby="ho-date-w"><span class="hint ho-date-w" id="ho-date-w" aria-live="polite"></span><span class="hint">${tr('The day the client signs, entered by you.')}</span></div>
       </div>
       <div class="field"><span class="label" id="ho-sig-l">${tr('Client’s signature')}</span>
         <canvas class="ho-sig" id="ho-sig" width="600" height="200" role="img" aria-labelledby="ho-sig-l" data-sig></canvas>
@@ -104,6 +117,7 @@ export async function handoverView(app, pid, user) {
   cv.addEventListener('pointermove', (e) => { if (!down) return; ctx.lineTo(...pt(e)); ctx.stroke(); if (!drawn) clearInvalid(cv); drawn = true; });
   ['pointerup', 'pointercancel'].forEach((ev) => cv.addEventListener(ev, () => { down = false; }));
   $('[data-sig-clear]', app).addEventListener('click', () => { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; });
+  { const w = $('#ho-date-w', app), dIn = f.date; const say = () => { w.textContent = dIn.value ? new Date(`${dIn.value}T12:00:00`).toLocaleDateString(document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''; }; dIn.addEventListener('input', say); dIn.addEventListener('change', say); say(); }
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = f.name.value.trim(), date = f.date.value;
@@ -133,7 +147,7 @@ async function handoverPdf(app, p, rec, checks, snags) {
     <h2>${esc(tr('Checked with the client'))}</h2><ul>${checks.map((c) => `<li>${c.ok ? '☑' : '☐'} ${esc(tr(c.t))}</li>`).join('')}</ul>
     <h2>${esc(tr('Snags left to put right'))}</h2>${snags.length ? `<ul>${snags.map((s) => `<li>${s.op ? `${esc(s.op)}: ` : ''}${esc(s.t)}</li>`).join('')}</ul>` : `<p>${esc(tr('None'))}</p>`}
     ${rec.notes ? `<h2>${esc(tr('Notes'))}</h2><p>${esc(rec.notes)}</p>` : ''}
-    <p>${esc(tr('Client’s name'))}: <strong>${esc(rec.signed_name)}</strong> · ${esc(tr('Date'))}: <strong>${esc(fmtDay(`${rec.signed_on}T12:00:00`))}</strong></p>
+    <p>${esc(tr('Client’s name'))}: <strong>${esc(rec.signed_name)}</strong> · ${esc(tr('Date'))}: <strong>${esc(new Date(`${rec.signed_on}T12:00:00`).toLocaleDateString(document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }))}</strong></p>
     <img src="${esc(rec.signature)}" alt="${esc(tr('Client’s signature'))}" width="300" height="100"><p class="ho-foot">Brick &amp; Pane</p></div>`;
   try {
     const blob = await html2pdf().set({ margin: [14, 14, 14, 14], image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(box.firstElementChild).outputPdf('blob');

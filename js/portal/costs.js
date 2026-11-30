@@ -253,7 +253,8 @@ export function bindCosts(root, pid) {
     finally { b.disabled = false; }
     if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
     const { compose } = await import('./mail-compose.js');
-    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach });
+    // A supplier gets the order and supplier files only; the client's quotation stays out (BP-R4-16).
+    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true });
   }));
   // The supplier's promised date becomes the client's delivery date in one click (BP-R3-13); the client is told.
   $$('[data-cost-client-date]', box).forEach((b) => b.addEventListener('click', async () => {

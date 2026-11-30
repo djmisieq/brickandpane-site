@@ -155,7 +155,7 @@ const notifyStaff = (s, pid, type, title, body) => {
 };
 
 const me = (s) => s.users.find((u) => u.id === sessionId()) || null;
-const canSee = (s, u, pid) => u && (u.role === 'staff' || s.members.some((m) => m.project_id === pid && m.user_id === u.id));
+const canSee = (s, u, pid) => u && s.projects.some((p) => p.id === pid) && (u.role === 'staff' || s.members.some((m) => m.project_id === pid && m.user_id === u.id));
 const need = (s) => { const u = me(s); if (!u) throw new Error('Please sign in.'); return u; };
 // Demo mail, added on first use so older saved demo data gets it too.
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -363,7 +363,7 @@ export const store = {
   },
   async stageHistory() { const s = load(); needStaff(s); return s.events.map((e) => ({ project_id: e.project_id, to_stage: e.to_stage, created_at: e.created_at })).sort((a, b) => a.created_at.localeCompare(b.created_at)); },
   async allOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ id: c.id, project_id: c.project_id, supplier: c.supplier, po_number: c.po_number, eta: c.eta || null })); },
-  async allPayments() { const s = load(); needStaff(s); return (s.payments || []).map((x) => ({ project_id: x.project_id, amount: x.amount, due_date: x.due_date, paid_at: x.paid_at })); },
+  async allPayments() { const s = load(); needStaff(s); return (s.payments || []).map((x) => ({ project_id: x.project_id, label: x.label, amount: x.amount, due_date: x.due_date, paid_at: x.paid_at })); },
   async ownerDashboard(days = 90) {
     const s = load(); needStaff(s);
     const since = Date.now() - days * 864e5, t = (x) => new Date(x).getTime(), med = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return Math.round((b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2) * 10) / 10; };
@@ -703,6 +703,12 @@ export const store = {
     };
   },
 
+  async markProjectTest(pid, on = true) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === pid); if (p) p.is_test = !!on; save(s); },
+  async setMemberRole(pid, uid, role) { const s = load(); needStaff(s); const m = s.members.find((x) => x.project_id === pid && x.user_id === uid); if (!m) throw new Error('Not saved: you cannot change this project.'); m.role = role; save(s); },
+  async removeMember(pid, uid) { const s = load(); needStaff(s); s.members = s.members.filter((x) => !(x.project_id === pid && x.user_id === uid)); save(s); },
+  async cancelInvite(id) { const s = load(); needStaff(s); s.invites = (s.invites || []).filter((x) => x.id !== id); save(s); },
+  async sendInviteEmailById(id) { const s = load(); needStaff(s); const i = (s.invites || []).find((x) => x.id === id); if (i) i.emailed_at = now(); save(s); },
+  async sendInviteEmail(pid, email) { const s = load(); const i = (s.invites || []).find((x) => x.project_id === pid && x.email.toLowerCase() === email.trim().toLowerCase()); if (i) await this.sendInviteEmailById(i.id); },
   async inviteMember(pid, email, role) {
     const s = load(); const u = need(s);
     const mine = s.members.find((m) => m.project_id === pid && m.user_id === u.id);
@@ -875,13 +881,15 @@ export const store = {
   async updateProject(pid, patch) {
     const s = load(); needStaff(s);
     const p = s.projects.find((x) => x.id === pid);
-    ['assignee_id', 'due_at', 'delivery_at', 'install_at'].forEach((k) => { if (k in patch && (patch[k] || null) !== (p[k] || null)) log(s, pid, 'project', pid, k, p[k], patch[k]); });
+    const changed = ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].filter((k) => k in patch && (patch[k] || null) !== (p[k] || null));
+    ['assignee_id', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].forEach((k) => { if (k in patch && (patch[k] || null) !== (p[k] || null)) log(s, pid, 'project', pid, k, p[k], patch[k]); });
     // on_assignee_change (0050): the new account manager hears that the project is theirs.
     if ('assignee_id' in patch && patch.assignee_id && patch.assignee_id !== p.assignee_id && patch.assignee_id !== sessionId()) note(s, patch.assignee_id, pid, 'assigned', `You now look after: ${p.name}`, p.ref);
-    ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at'].forEach((k) => { if (k in patch) p[k] = patch[k]; });
+    ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].forEach((k) => { if (k in patch) p[k] = patch[k]; });
     if ('next_step' in patch) p.next_step_stage = patch.next_step ? p.stage : null;
-    if ('delivery_at' in patch || 'install_at' in patch) notifyMembers(s, pid, 'dates', `${p.name}: dates updated`, [p.delivery_at && `Delivery ${new Date(p.delivery_at).toDateString()}`, p.install_at && `Fitting ${new Date(p.install_at).toDateString()}`].filter(Boolean).join(' · '));
-    p.updated_at = now(); save(s);
+    const dy = (x) => new Date(x).toDateString().replace(/^(\w+) (\w+) (\d+) \d+$/, (_, a, m, d) => `${a} ${Number(d)} ${m}`);
+    if (changed.some((k) => ['delivery_at', 'install_at', 'survey_at'].includes(k))) notifyMembers(s, pid, 'dates', `${p.name}: dates updated`, [p.survey_at && `Survey ${dy(p.survey_at)}`, p.delivery_at && `Delivery ${dy(p.delivery_at)}`, p.install_at && `Fitting ${dy(p.install_at)}`].filter(Boolean).join(' · '));
+    p.updated_at = now(); save(s); return changed;
   },
   async updateInternal(pid, patch) {
     const s = load(); needStaff(s); const i = s.internal[pid] ||= {};
@@ -919,7 +927,7 @@ export const store = {
   async addOpenings(pid, list) {
     const s = load(); needStaff(s); let n = Math.max(0, ...s.openings.filter((o) => o.project_id === pid).map((o) => o.sort || 0));
     list.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: o.width_mm, height_mm: o.height_mm, config: o.config || '', glazing: o.glazing || '', qty: o.qty || 1, notes: o.notes || '', sort: (n += 1) }));
-    save(s);
+    save(s); return s.openings.slice(-list.length).map((o) => ({ id: o.id }));
   },
   async deleteOpening(id) { const s = load(); needStaff(s); s.openings = s.openings.filter((o) => o.id !== id); save(s); },
   async markMailHandled(id, on = true) { const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.handled_at = on ? now() : null; m.handled_by = on ? u.id : null; save(s); } },

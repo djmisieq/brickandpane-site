@@ -466,6 +466,9 @@ fieldset{border:0;padding:0;min-width:0}
 .notif-head{display:flex;justify-content:space-between;align-items:center;padding:.8rem 1rem;border-bottom:1px solid var(--line)}
 .notif-list{list-style:none;padding:0;max-height:60vh;overflow:auto}
 .notif-list li{border-bottom:1px solid var(--line)}
+.notif-list li.notif-sec{padding:.5rem 1rem .3rem;font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:0}
+/* The bell on a narrow screen (BP-R4-58): a sheet across the screen, never off its left edge. */
+@media (max-width:600px){body:not(.crm) .notif-panel{position:fixed;left:8px;right:8px;top:64px;width:auto;max-height:calc(100dvh - 80px);overflow:auto}body:not(.crm) .notif-list{max-height:none}}
 .notif-list a{display:grid;gap:2px;padding:.8rem 1rem;text-decoration:none}
 .notif-list li.is-unread a{background:color-mix(in srgb,var(--accent) 6%,var(--surface));box-shadow:inset 3px 0 0 var(--accent)}
 .notif-title{font-weight:500;font-size:var(--step--1)}
@@ -1823,3 +1826,16 @@ dialog.fv::backdrop{background:rgba(0,0,0,.7)}
 /* The quotation sheet keeps the light palette in the dark theme too: it is printed and made into a PDF on white
    (BP-K-48: a PDF made in dark mode came out pale grey). */
 .offer{--ink:#1c1b1a;--ink-2:#55514a;--muted:#6f6a62;--line:#d6d2c9;--accent:#8b3a26;--brick:#a4442c;--surface:#ffffff;--bg:#ffffff;color-scheme:light}
+
+/* ---------- Round 4 of the live audit (30.11.2026) ---------- */
+/* BP-R4-26: a check box is a square, not a 50px field. */
+input[type=checkbox],input[type=radio]{width:auto;min-height:0;padding:0}
+/* BP-R4-60: a file field in the page's language. */
+.file-pick{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+/* BP-R4-66: the language switch and the bar fit a narrow phone. */
+@media (max-width:440px){body.app .lang-switch a{padding:.3rem .4rem}body.app .appbar-actions{gap:.4rem;flex-wrap:wrap;justify-content:flex-end}body.app .appbar-actions .btn-sm{padding-inline:.6rem}}
+/* BP-R4-51: the milestones of a homeowner stay apart at 320px. */
+@media (max-width:380px){.tracker li{font-size:.68rem;overflow-wrap:anywhere;hyphens:auto;padding-inline:2px}}
+/* BP-R4-36: the portal follows a reduced-motion setting and a forced-colours (high contrast) mode. */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+@media (forced-colors:active){.btn,.badge,.tag,input,select,textarea{border:1px solid CanvasText}.tracker-dot{border-color:CanvasText}:focus-visible{outline:2px solid Highlight!important}}

@@ -14,6 +14,11 @@ const ok = ({ data, error }) => {
   if (error) throw new Error(OFFLINE.test(error.message) ? 'We can’t reach the portal right now. Check your connection and try again.' : error.message);
   return data;
 };
+// Whole tables read once and shared (BP-R4-54: people and companies were read four times for one project page).
+// The live channel forgets them when they change; a minute at most otherwise.
+const memo = new Map();
+const cached = (key, ms, read) => { const hit = memo.get(key); if (hit && Date.now() - hit.at < ms) return hit.p.then((x) => (Array.isArray(x) ? x.slice() : x)); const p = read(); memo.set(key, { at: Date.now(), p }); p.catch(() => memo.delete(key)); return p.then((x) => (Array.isArray(x) ? x.slice() : x)); };
+const forget = (...keys) => keys.forEach((k) => memo.delete(k));
 const listeners = new Set();
 const emit = () => listeners.forEach((cb) => cb());
 let channel = null;
@@ -22,9 +27,32 @@ const subscribe = () => {
   if (channel) return;
   channel = sb.channel('portal');
   // The CRM tables too (migrations 0049/0050), so a second person sees links, tasks, bookings and notes change.
-  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings'].forEach((table) =>
+  // approvals too (0074, BP-R4-11: a client's "Ask for changes" reached the quote page only after a reload).
+  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals'].forEach((table) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
-  channel.subscribe();
+  // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => forget('companies'));
+  channel.subscribe((status) => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { const c = channel; channel = null; sb.removeChannel(c).catch(() => {}); setTimeout(subscribe, 3000); } });
+  watchNotes();
+};
+// A safety net under the live channel (BP-R4-43/44): every 15 s, and on coming back to the tab, a cheap look at the
+// bell; when it changed, the page redraws. A missed live event costs at most 15 s, not a reload.
+let noteSig = null, noteTimer = null;
+const noteCheck = async () => {
+  if (document.hidden || !listeners.size) return;
+  try {
+    const { data: { session } } = await sb.auth.getSession(); const uid = session?.user?.id; if (!uid) return;
+    const { data, count } = await sb.from('notifications').select('id, read_at', { count: 'exact' }).eq('user_id', uid).is('read_at', null).order('created_at', { ascending: false }).limit(1);
+    const sig = `${count}|${data?.[0]?.id || ''}`;
+    if (noteSig !== null && sig !== noteSig) emit();
+    noteSig = sig;
+  } catch { /* offline: the banner says so */ }
+};
+const watchNotes = () => {
+  if (noteTimer) return;
+  noteTimer = setInterval(noteCheck, 15000); noteCheck();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { noteSig = noteSig === null ? null : `${noteSig}~`; noteCheck(); } });
 };
 // UX audit 27.11.2026: the signed-in user comes from the local session (no request per redraw); the first read of
 // a page load still asks the server once, so a revoked session is noticed. Data access is checked by RLS either way.
@@ -242,10 +270,10 @@ export const store = {
   // The pipeline report (top-CRM audit 28.11.2026): every stage change and every instalment, in pages; staff only.
   async stageHistory() { return every(() => sb.from('stage_events').select('project_id, to_stage, created_at').order('created_at').order('id')); },
   async allOrders() { return every(() => sb.from('supplier_quotes').select('id, project_id, supplier, po_number, eta').not('po_number', 'is', null).order('id')); },
-  async allPayments() { return every(() => sb.from('payments').select('project_id, amount, due_date, paid_at').order('id')); },
+  async allPayments() { return every(() => sb.from('payments').select('project_id, label, amount, due_date, paid_at').order('id')); },
   // Companies and people (migration 0044, CRM audit phase 5; staff only).
-  async listCompanies() { return every(() => sb.from('companies').select('*').order('name').order('id')); },
-  async listPeople() { return every(() => sb.from('people').select('*').order('full_name').order('id')); },
+  async listCompanies() { return cached('companies', 60e3, () => every(() => sb.from('companies').select('*').order('name').order('id'))); },
+  async listPeople() { return cached('people', 60e3, () => every(() => sb.from('people').select('*').order('full_name').order('id'))); },
   async getCompany(id) {
     const [c, people, links, quotes] = await Promise.all([
       sb.from('companies').select('*').eq('id', id).maybeSingle(), sb.from('people').select('*').eq('company_id', id).order('full_name'),
@@ -256,13 +284,14 @@ export const store = {
   },
   async saveCompany({ id = null, ...c }) {
     const row = id ? ok(await sb.from('companies').update(c).eq('id', id).select().single()) : ok(await sb.from('companies').insert(c).select().single());
-    emit(); return row;
+    forget('companies', 'people'); emit(); return row;
   },
-  async deleteCompany(id) { ok(await sb.from('companies').delete().eq('id', id)); emit(); },
-  async savePerson({ id = null, ...p }) { const row = id ? ok(await sb.from('people').update(p).eq('id', id).select().single()) : ok(await sb.from('people').insert(p).select().single()); emit(); return row; },
-  async deletePerson(id) { ok(await sb.from('people').delete().eq('id', id)); emit(); },
+  async deleteCompany(id) { ok(await sb.from('companies').delete().eq('id', id)); forget('companies', 'people'); emit(); },
+  async savePerson({ id = null, ...p }) { const row = id ? ok(await sb.from('people').update(p).eq('id', id).select().single()) : ok(await sb.from('people').insert(p).select().single()); forget('companies', 'people'); emit(); return row; },
+  async deletePerson(id) { ok(await sb.from('people').delete().eq('id', id)); forget('companies', 'people'); emit(); },
   async projectCompanies(pid) { return (ok(await sb.from('project_companies').select('role, company:companies(*)').eq('project_id', pid)) || []).filter((x) => x.company); },
-  async linkCompany(pid, companyId, role) { ok(await sb.from('project_companies').insert({ project_id: pid, company_id: companyId, role })); emit(); },
+  // Linking twice is not an error (BP-R4-17: 409 duplicate key when the supplier was linked a second time).
+  async linkCompany(pid, companyId, role) { const { error } = await sb.from('project_companies').insert({ project_id: pid, company_id: companyId, role }); if (error && error.code !== '23505') throw error; emit(); },
   async unlinkCompany(pid, companyId, role) { ok(await sb.from('project_companies').delete().eq('project_id', pid).eq('company_id', companyId).eq('role', role)); emit(); },
   async deleteTask(id) { ok(await sb.from('tasks').delete().eq('id', id)); emit(); },
   // Projects audit 26.11.2026 (migrations 0049/0050): moving things between projects, people on a project, the log,
@@ -296,8 +325,8 @@ export const store = {
   },
   async attachEnquiry(rid, pid) { const r = ok(await sb.rpc('attach_enquiry', { r: rid, pid })); emit(); return r; },
   async linkEnquiryContact(rid, companyId, personId) { ok(await sb.rpc('link_enquiry_contact', { r: rid, co: companyId, pe: personId })); emit(); },
-  async mergeCompanies(keep, drop) { ok(await sb.rpc('merge_companies', { keep, drop_id: drop })); emit(); },
-  async mergePeople(keep, drop) { ok(await sb.rpc('merge_people', { keep, drop_id: drop })); emit(); },
+  async mergeCompanies(keep, drop) { ok(await sb.rpc('merge_companies', { keep, drop_id: drop })); forget('companies', 'people'); emit(); },
+  async mergePeople(keep, drop) { ok(await sb.rpc('merge_people', { keep, drop_id: drop })); forget('companies', 'people'); emit(); },
   async listBookings({ from = null, to = null, projectId = null } = {}) {
     let q = sb.from('project_bookings').select('*').order('starts_on');
     if (projectId) q = q.eq('project_id', projectId); if (from) q = q.gte('ends_on', from); if (to) q = q.lte('starts_on', to);
@@ -375,11 +404,13 @@ export const store = {
     const { error } = await sb.rpc('mail_replying_set', { key: threadKey, on_off: !!on });
     if (error) console.warn('mail_replying_set', error.message);
   },
-  async listMailReplying() { // the others only: who else has a reply open (seen in the last 3 minutes)
-    const since = new Date(Date.now() - 3 * 60e3).toISOString();
-    const { data: { user } } = await authUser();
-    const { data } = await sb.from('mail_replying').select('thread_key, user_id, at').gte('at', since).neq('user_id', user?.id || '00000000-0000-0000-0000-000000000000');
-    return data || [];
+  // The others only: who else has a reply open (last 3 minutes). Through a function (0074, BP-R4-04); a failure is
+  // said in the console instead of passing for "nobody".
+  async listMailReplying() {
+    const { data, error } = await sb.rpc('mail_replying_list');
+    if (error) { console.warn('mail_replying_list', error.message); return []; }
+    const staff = await this.listStaff().catch(() => []);
+    return (data || []).map((r) => ({ ...r, name: staff.find((s) => s.id === r.user_id)?.full_name || '' }));
   },
   async syncMailNow() {
     const { data: { session } } = await sb.auth.getSession();
@@ -397,8 +428,8 @@ export const store = {
   async addOpenings(pid, list) {
     const { data: last } = await sb.from('openings').select('sort').eq('project_id', pid).order('sort', { ascending: false }).limit(1);
     let n = last?.[0]?.sort || 0;
-    ok(await sb.from('openings').insert(list.map((o) => ({ project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: o.width_mm, height_mm: o.height_mm, config: o.config || '', glazing: o.glazing || '', qty: o.qty || 1, notes: o.notes || '', sort: (n += 1) }))));
-    emit();
+    const made = ok(await sb.from('openings').insert(list.map((o) => ({ project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: o.width_mm, height_mm: o.height_mm, config: o.config || '', glazing: o.glazing || '', qty: o.qty || 1, notes: o.notes || '', sort: (n += 1) }))).select('id'));
+    emit(); return made || [];
   },
   async deleteOpening(id) { ok(await sb.from('openings').delete().eq('id', id)); emit(); },
   async markMailHandled(id, on = true) { const { data: { user } } = await authUser(); ok(await sb.from('mail_messages').update({ handled_at: on ? new Date().toISOString() : null, handled_by: on ? user.id : null }).eq('id', id)); emit(); },
@@ -504,7 +535,7 @@ export const store = {
   async getProject(id) {
     const me = await this.getUser();
     const [project, openings, events, documents, approvals, messages] = await Promise.all([
-      sb.from('projects').select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`).eq('id', id).single().then(ok),
+      sb.from('projects').select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`).eq('id', id).maybeSingle().then(ok),
       sb.from('openings').select('*').eq('project_id', id).order('sort').order('ref').then(ok),
       sb.from('stage_events').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
       sb.from('documents').select(`*, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
@@ -517,6 +548,7 @@ export const store = {
       sb.from('payments').select('*').eq('project_id', id).order('due_date').then(ok),
       sb.from('project_invites').select('*').eq('project_id', id).then(ok),
     ]);
+    if (!project) throw new Error('Project not found.'); // a wrong or foreign link (BP-R4-41)
     const internal = me?.role === 'staff' ? ok(await sb.from('project_internal').select('*').eq('project_id', id).maybeSingle()) : undefined;
     return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites };
   },
@@ -564,7 +596,14 @@ export const store = {
     if (error) throw new Error(error.code === '42501' ? 'You can’t decide on this document. If it’s a quotation, your client needs to accept it, or confirm you have their authority.' : error.message);
   },
 
+  async markProjectTest(pid, on = true) { ok(await sb.rpc('mark_project_test', { pid, on_off: on })); emit(); },
   async inviteMember(pid, email, role) { return ok(await sb.rpc('invite_member', { p: pid, e: email.trim(), r: role })); },
+  // The team of a project (BP-R4-21): staff change a role, take someone off, cancel or email an invitation (0074).
+  async setMemberRole(pid, uid, role) { const row = ok(await sb.from('project_members').update({ role }).eq('project_id', pid).eq('user_id', uid).select('user_id').maybeSingle()); if (!row) throw new Error('Not saved: you cannot change this project.'); emit(); },
+  async removeMember(pid, uid) { ok(await sb.from('project_members').delete().eq('project_id', pid).eq('user_id', uid)); emit(); },
+  async cancelInvite(id) { ok(await sb.rpc('cancel_invite', { inv: id })); emit(); },
+  async sendInviteEmailById(id) { ok(await sb.rpc('send_invite_email', { inv: id })); emit(); },
+  async sendInviteEmail(pid, email) { const inv = ok(await sb.from('project_invites').select('id').eq('project_id', pid).ilike('email', email.trim()).maybeSingle()); if (inv) await this.sendInviteEmailById(inv.id); },
   async raiseChange(pid, { title, description, impact = '' }) {
     const { data: { user } } = await authUser();
     ok(await sb.from('changes').insert({ project_id: pid, title, description, impact, raised_by: user.id }));
@@ -602,11 +641,21 @@ export const store = {
   },
 
   async updateProject(pid, patch) {
-    const allowed = {}; ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; });
-    ok(await sb.from('projects').update(allowed).eq('id', pid)); emit();
+    // survey_at too (BP-R4-03: the survey date was dropped here while the toast said it was saved); name (BP-R4-42).
+    // Returns the fields that really changed, so the message can say what happened.
+    const allowed = {}; ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; });
+    if (!Object.keys(allowed).length) return [];
+    const before = ok(await sb.from('projects').select(Object.keys(allowed).join(', ')).eq('id', pid).maybeSingle());
+    if (!before) throw new Error('Project not found.');
+    const same = (a, b) => (a ? new Date(a).getTime() || a : null) === (b ? new Date(b).getTime() || b : null);
+    const changed = Object.keys(allowed).filter((k) => !same(before[k], allowed[k]));
+    if (!changed.length) return [];
+    const row = ok(await sb.from('projects').update(allowed).eq('id', pid).select('id').maybeSingle());
+    if (!row) throw new Error('Not saved: you cannot change this project.');
+    emit(); return changed;
   },
   async updateInternal(pid, patch) { ok(await sb.from('project_internal').update({ ...patch, updated_at: new Date().toISOString() }).eq('project_id', pid)); emit(); },
-  async listStaff() { return ok(await sb.from('profiles').select(PROFILE).eq('role', 'staff')); },
+  async listStaff() { return cached('staff', 5 * 60e3, async () => ok(await sb.from('profiles').select(PROFILE).eq('role', 'staff'))); },
 
   async notifications() {
     const { data: { user } } = await authUser();

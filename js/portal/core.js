@@ -1,5 +1,5 @@
 // Shared definitions and helpers for the project portal and the internal CRM.
-import { tr, locale } from './i18n.js';
+import { tr, locale, trDates } from './i18n.js';
 
 // Pipeline. `court` says who the ball is with: 'us' (Brick & Pane) or 'you' (the client).
 export const STAGES = [
@@ -46,15 +46,16 @@ const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'A
 // Also "You've been added to <project>" and "<project>: <stage label>" (the client's bell in Polish, BP-K-36).
 export const noteTitle = (t) => {
   const s = String(t || ''); const h = NOTE_HEADS.find((x) => s.startsWith(x));
-  if (h) return `${tr(h.trim())} ${s.slice(h.length)}`;
+  if (h) return `${tr(h.trim())} ${trDates(tr(s.slice(h.length)))}`;
   const added = s.match(/^You(?:'|’)ve been added to (.+)$/); if (added) return tr('You’ve been added to {name}', { name: added[1] });
   const st = s.match(/^(.+): ([^:]+)$/); const lab = st && ALL_STAGES.find((x) => x.label.toLowerCase() === st[2].toLowerCase() || x.id.replace(/_/g, ' ') === st[2].toLowerCase());
   if (lab) return `${st[1]}: ${tr(lab.label)}`;
   if (st && st[2] === 'dates updated') return `${st[1]}: ${tr('dates updated')}`;
+  if (st && st[2] === 'opening added') return `${st[1]}: ${tr('opening added')}`;
   return tr(s);
 };
 // The body the database wrote ("As client.", "Quotation is in Documents.") in the reader's language; a person's text stays.
-export const noteBody = (b) => { const s = String(b || ''); const r = s.match(/^As (\w+)\.$/); if (r) return tr('As {role}.', { role: tr(MEMBER_ROLES[r[1]] || r[1]).toLowerCase() }); if (/^(Survey|Delivery|Fitting) /.test(s)) return s.replace(/(Survey|Delivery|Fitting)/g, (w) => tr(w)); return tr(s); };
+export const noteBody = (b) => { const s = String(b || ''); const r = s.match(/^As (\w+)\.$/); if (r) return tr('As {role}.', { role: tr(MEMBER_ROLES[r[1]] || r[1]).toLowerCase() }); if (/^(Survey|Delivery|Fitting) /.test(s)) return trDates(s.replace(/(Survey|Delivery|Fitting)/g, (w) => tr(w))); const n = s.match(/^(\d+) openings?$/); if (n) return tr('{n} openings', { n: +n[1] }); return trDates(tr(s)); };
 export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Quotation'));
 export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
 export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));
@@ -131,7 +132,8 @@ export const toast = (msg, { tone = '', undo = null } = {}) => {
   if (!t) { t = document.createElement('div'); document.body.append(t); }
   t.className = `toast${tone ? ` tone-${tone}` : ''}`;
   t.setAttribute('role', tone === 'error' ? 'alert' : 'status');
-  const text = document.createElement('span'); text.textContent = msg; t.replaceChildren(text);
+  // An error without words still says something (BP-R4-32).
+  const text = document.createElement('span'); text.textContent = msg || tr('Something went wrong. Please try again.'); t.replaceChildren(text);
   const hide = () => t.classList.remove('is-on');
   if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = tr('Undo'); b.addEventListener('click', () => { hide(); undo(); }); t.append(b); }
   if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn toast-x'; x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
@@ -139,6 +141,8 @@ export const toast = (msg, { tone = '', undo = null } = {}) => {
   t.classList.add('is-on');
   clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, undo ? 10500 : 3200);
 };
+// A file field in the page's language (BP-R4-60): the browser's "Choose Files / No file chosen" is hidden.
+document.addEventListener('change', (e) => { const i = e.target; if (!(i instanceof HTMLInputElement) || i.type !== 'file') return; const out = i.closest('.file-pick')?.querySelector('[data-file-names]'); if (out) out.textContent = i.files.length ? [...i.files].map((f) => f.name).join(', ') : tr('No file chosen'); });
 // Deleting with a way back (UX audit B7): the row disappears at once, the delete runs after the undo window.
 export const softDelete = (el, msg, run) => {
   if (el) el.hidden = true;

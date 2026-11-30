@@ -1739,7 +1739,7 @@ body.crm .mx-rv-text{margin:14px 0 10px;padding:14px 16px;border:1px solid var(-
   body.crm .mx-list{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 }
 /* "You have an email not sent yet": a small card in the middle of the screen. */
-body.crm dialog.mx-ask{max-width:min(440px,calc(100vw - 32px));padding:20px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);color:var(--ink);box-shadow:var(--shadow-2)}
+body.crm dialog.mx-ask{margin:auto;width:min(440px,calc(100vw - 32px));max-width:min(440px,calc(100vw - 32px));padding:20px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);color:var(--ink);box-shadow:var(--shadow-2)}
 body.crm dialog.mx-ask::backdrop{background:rgba(20,20,19,.45)}
 body.crm dialog.mx-ask h2{font-size:1.0625rem;margin:0 0 6px}
 body.crm dialog.mx-ask p{margin:0 0 16px;color:var(--ink-2);overflow-wrap:anywhere}
@@ -1808,3 +1808,45 @@ body.crm .mail-accounts .mx-line{display:block;margin-top:.15rem}
 /* Round 3 (BP-K-21): at 400 px the "Also new" links wrap whole instead of being cut, and keep a 44 px target. */
 body.crm .qd-more{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;white-space:normal}
 body.crm .qd-more a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap}
+
+/* ---------- Round 4 of the live audit (30.11.2026) ---------- */
+/* BP-R4-28: one focus ring, the accent itself (at least 3:1 in both themes), on buttons, cards, the calendar and fields. */
+body.crm :is(.btn,.kcard,.cal-e,.dash-tile.is-link):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.crm :is(.mail,.enq) summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm :is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+body.crm{--ctrl-line:#8a857c}
+html[data-theme=dark] body.crm{--ctrl-line:#7c786f}
+/* BP-R4-26: check boxes and radios are squares, not 50px fields. */
+body.crm input[type=checkbox],body.crm input[type=radio]{min-height:0}
+/* BP-R4-37/62: touch targets of at least 44px on a touch screen (the area, not the icon). */
+@media (pointer:coarse){
+  body.crm{--ctl-h-sm:44px}
+  body.crm :is(.icon-btn,.qd-x,.pal-x,.toast-btn,.mx-chip-save){min-width:44px;min-height:44px}
+  body.crm :is(.kpeek,.mx-rchip-x,.g-chip,.mx-rchip,.linkish,.link-arrow){position:relative}
+  body.crm :is(.kpeek,.mx-rchip-x)::after{content:"";position:absolute;inset:-8px}
+  body.crm :is(.g-chip,.mx-rchip,.linkish,.link-arrow)::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+  body.crm .project-card .tabs [role=tab]{min-height:44px}
+}
+/* BP-R4-49/63: on a phone the floating "+" steps aside while scrolling down. */
+@media (max-width:767px){body.crm .btn.crm-new{transition:transform .2s var(--ease),opacity .2s}body.crm .btn.crm-new.is-away{transform:translateY(160%);opacity:0;pointer-events:none}}
+@media (prefers-reduced-motion:reduce){body.crm .btn.crm-new{transition:none}}
+/* BP-R4-49: at 320px the stage pill wraps instead of being cut, the due date takes the full width. */
+@media (max-width:380px){
+  body.crm .key-numbers .badge{white-space:normal;text-align:left}
+  body.crm .key-numbers .head-due,body.crm .key-numbers .head-owner{width:100%;min-width:0}
+  body.crm .key-numbers{grid-template-columns:1fr}
+}
+/* BP-R4-64: at tablet width the numbers fill their rows; no one tile left alone. */
+@media (min-width:768px) and (max-width:1199px){body.crm .key-numbers{grid-template-columns:repeat(3,1fr)}}
+/* BP-R4-42: renaming from the header. */
+body.crm .ph-rename{vertical-align:middle;margin-left:6px;opacity:.55}
+body.crm .ph-rename:hover,body.crm .ph-rename:focus-visible{opacity:1}
+body.crm .ph-rename .ico{width:16px;height:16px}
+/* BP-R4-21: a member's role and "Remove" on the team list. */
+.team li{gap:8px;flex-wrap:wrap}
+.team-tools{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.team-tools select{width:auto;min-height:0;padding:.3rem .5rem}
+/* BP-R4-01: an address outside the company and the project is marked in the suggestions. */
+body.crm .mx-sugg .linker-opt.is-outside .linker-s{color:var(--c-warn-fg,#8a5a00)}
+/* BP-R4-72: the offline bar overlays the top instead of pushing the page down. */
+body.crm .offline-bar{position:fixed;left:0;right:0;top:0;z-index:90}

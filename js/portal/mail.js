@@ -458,16 +458,19 @@ export async function mailView(app, switcher) {
     // Someone else is writing a reply here (0061): said on the conversation, refreshed every 20 s.
     const showReplying = async () => {
       const box = $('[data-mx-replying]', read); if (!box || !store.listMailReplying) return;
-      const others = (await store.listMailReplying().catch(() => [])).filter((r) => r.thread_key === t.id && r.user_id !== me?.id);
+      const others = (await store.listMailReplying().catch(() => [])).filter((r) => t.ms.some((m) => m.id === r.thread_key) && r.user_id !== me?.id);
       box.hidden = !others.length;
       if (others.length) box.textContent = tr('{names} is writing a reply to this email right now.', { names: others.map((r) => nameOf(r.user_id) || tr('Someone')).join(', ') });
     };
-    showReplying(); replyTimer = setInterval(() => { if (!read.isConnected) { clearInterval(replyTimer); return; } showReplying(); }, 20000);
+    showReplying(); replyTimer = setInterval(() => { if (!read.isConnected) { clearInterval(replyTimer); return; } showReplying(); }, 5000);
     $('[data-mx-back]', read)?.addEventListener('click', () => { if (history.state?.mx) history.back(); else location.hash = '#/mail'; });
     $$('details.mx-msg', read).forEach((d) => d.addEventListener('toggle', () => { if (d.open) openMsgs.add(d.dataset.mail); else openMsgs.delete(d.dataset.mail); }));
     const target = [...t.ms].reverse().find((m) => m.direction === 'in') || t.last;
-    $$('[data-mx-act]', read).forEach((b) => b.addEventListener('click', () => compose({ mode: b.dataset.mxAct, m: b.dataset.mxAct === 'forward' ? t.last : target, thread: t.id })));
-    $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) compose({ mode: b.dataset.mxDo, m, thread: t.id }); }));
+    // Opening a reply makes it yours to answer when nobody answers it yet, and says so when a colleague does (BP-R4-04).
+    const claim = (mode) => { if (mode === 'forward' || !store.setMailAssignee || !me) return; const owner = t.ms.map((m) => m.assignee_id).find(Boolean); if (!owner) store.setMailAssignee(t.ms.map((m) => m.id), me.id).catch(() => {}); else if (owner !== me.id) toast(tr('{name} answers this email. Check with them before you send.', { name: nameOf(owner) || tr('Someone') }), { tone: 'error' }); };
+    const ids = t.ms.map((m) => m.id);
+    $$('[data-mx-act]', read).forEach((b) => b.addEventListener('click', () => { claim(b.dataset.mxAct); compose({ mode: b.dataset.mxAct, m: b.dataset.mxAct === 'forward' ? t.last : target, thread: t.id, threadIds: ids }); }));
+    $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) { claim(b.dataset.mxDo); compose({ mode: b.dataset.mxDo, m, thread: t.id, threadIds: ids }); } }));
     $$('[data-mx-att]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) openAttachment(m, +b.dataset.mxAtt); }));
     $('[data-mx-handled]', read)?.addEventListener('click', async (e) => {
       const on = !!e.currentTarget.dataset.mxHandled;
