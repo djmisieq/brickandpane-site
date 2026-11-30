@@ -8,7 +8,7 @@
 import { store } from './store.js';
 import { ALL_STAGES, STAGES, esc, fmtDay, stageBadge, stageLabel, $, $$, toast, softDelete } from './core.js';
 import { tr } from './i18n.js';
-import { loadTasks, item as taskItem, bindTasks, taskLate } from './tasks.js';
+import { loadTasks, item as taskItem, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { names } from './linker.js';
 import { BOOKING_KINDS, WAITING, t } from './project.js';
 import { ICON } from './icons.js';
@@ -129,7 +129,7 @@ export async function calendarView(app, nav, user) {
     ...projects.filter((p) => !p.archived_at && p.due_at && inRange(p.due_at.slice(0, 10))).map((p) => mark(`due-${p.id}`, p.id, 'due', p.due_at.slice(0, 10))),
     ...(orders || []).filter((o) => inRange(String(o.eta || '').slice(0, 10))).map((o) => mark(`po-${o.id}`, o.project_id, 'po', String(o.eta).slice(0, 10), `${o.po_number} · ${o.supplier}`)),
     ...(pays || []).filter((x) => !x.paid_at && inRange(String(x.due_date || '').slice(0, 10))).map((x, i) => mark(`pay-${x.project_id}-${i}`, x.project_id, 'pay', String(x.due_date).slice(0, 10))),
-    ...(dueTasks || []).filter((x) => x.project_id && inRange(x.due_on)).map((x) => mark(`tk-${x.id}`, x.project_id, 'task', x.due_on, x.title)),
+    ...(dueTasks || []).filter((x) => x.project_id && inRange(x.due_on)).map((x) => mark(`tk-${x.id}`, x.project_id, 'task', x.due_on, taskTitle(x))),
   ].filter((b) => !calKind || calKind === 'deadline').filter((b) => !calWho || pOf(b.project_id)?.assignee_id === calWho);
   const all = [...shown, ...client, ...deadlines];
   // A crew or a person on two jobs the same day.

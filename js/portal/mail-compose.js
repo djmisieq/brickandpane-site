@@ -73,8 +73,13 @@ const EMAIL = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
 const splitAddrs = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean);
 const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
 
-let boxes = null; // the company mailboxes that can send
-export const loadBoxes = async () => (boxes ||= store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : []);
+let boxes = null, all = null; // boxes: the mailboxes I may send from (mine and contact@); all: every company mailbox
+export const loadBoxes = async () => {
+  all ||= store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : [];
+  boxes ||= store.myMailBoxes ? await store.myMailBoxes().catch(() => all) : all;
+  return boxes;
+};
+let myEmail = '';
 let book = null, bookAt = 0; // address book: people, companies and who wrote to us
 async function addressBook() {
   if (book && Date.now() - bookAt < 60e3) return book;
@@ -137,28 +142,29 @@ async function loadDocs(pid) {
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, subject: subj0 = '', text: text0 = '' } = {}) {
+// attach: titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, subject: subj0 = '', text: text0 = '', attach = [] } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
-  await Promise.all([loadBoxes(), loadSettings()]);
-  const has = (a) => boxes.some((b) => b.toLowerCase() === String(a || '').toLowerCase());
-  const from = m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
+  await Promise.all([loadBoxes(), loadSettings(), store.getUser().then((u) => { myEmail = String(u?.email || '').toLowerCase(); }).catch(() => {})]);
+  const low = (a) => String(a || '').toLowerCase();
+  const has = (a) => boxes.some((b) => low(b) === low(a));
+  // Replying: from my own mailbox when it got the email, else the mailbox it came to if I may use it, else contact@.
+  const rcpts = m ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].map(low) : [];
+  const own = boxes.find((b) => low(b) === myEmail);
+  const from = (m && own && rcpts.includes(low(own))) ? own : m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : own || boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
   const who = m ? (m.from_name || m.from_addr) : '';
   const subj = String(m?.subject || '');
   const quote = (t) => String(t || '').split('\n').map((l) => `> ${l}`).join('\n');
   let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0; // a new email may come written (an order to a supplier)
   if (m && (mode === 'reply' || mode === 'replyAll')) {
-    toL = m.direction === 'in' ? [m.from_addr] : [...(m.to_addrs || [])];
-    // Never to ourselves (BP-K-63): the company's own mailboxes leave the list while someone else is on it.
-    const others = toL.filter((a) => !has(a) && String(a).toLowerCase() !== String(from).toLowerCase());
-    if (others.length) toL = others;
-    else if (mode === 'replyAll') { const rest = [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((a) => !has(a)); if (rest.length) toL = [rest[0]]; }
-    if (mode === 'replyAll') {
-      const mine = (a) => has(a) || a.toLowerCase() === from.toLowerCase();
-      const rest = uniq([...(m.direction === 'in' ? m.to_addrs || [] : []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => t.toLowerCase() === a.toLowerCase()));
-      ccL = rest;
-    }
+    // Relative to me, not to where the CRM filed it (BP-K-63): the answer goes to whoever wrote it — a colleague too —
+    // unless I wrote it, then to the people I wrote to. Mine = the mailbox I send from and my own address.
+    const mine = (a) => low(a) === low(from) || (myEmail && low(a) === myEmail);
+    toL = mine(m.from_addr) ? (m.to_addrs || []).filter((a) => !mine(a)) : [m.from_addr];
+    if (!toL.length) toL = [...(m.to_addrs || [])];
+    if (mode === 'replyAll') ccL = uniq([...(m.to_addrs || []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => low(t) === low(a)));
     subject = /^\s*re\s*:/i.test(subj) ? subj : `Re: ${subj}`;
     text = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`;
   } else if (m && mode === 'forward') {
@@ -171,7 +177,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
-    thread: thread || (m ? m.id : null), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0,
+    thread: thread || (m ? m.id : null), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
   saveDraft(); open();
@@ -289,7 +295,7 @@ function draw() {
     </footer>
   </form>`;
   bind(panel);
-  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
@@ -348,7 +354,7 @@ function redrawAtts(panel) {
 // leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
 function bindRcpt(row, touch) {
   const kind = row.dataset.rcpt, input = $('input', row), list = $('.mx-sugg', row), box = $('.mx-rcpt', row);
-  let items = [], active = -1;
+  let items = [], active = -1, itemsFor = ''; // itemsFor: the text the list was made for
   const shut = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); box.classList.remove('is-suggesting'); active = -1; };
   const add = (addr) => {
     const a = String(addr || '').trim().replace(/[,;]+$/, '');
@@ -364,6 +370,8 @@ function bindRcpt(row, touch) {
     const q = input.value.trim().toLowerCase();
     if (q.length < 1) { shut(); return; }
     const all = await addressBook();
+    if (input.value.trim().toLowerCase() !== q) return; // typed on while the book loaded: a newer call draws the list
+    itemsFor = q;
     items = all.filter((x) => !st[kind].some((a) => a.toLowerCase() === x.email.toLowerCase()) && `${x.name} ${x.email}`.toLowerCase().includes(q)).slice(0, 6);
     if (!items.length) { shut(); return; }
     list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.sub].filter(Boolean).join(' · '))}</span></li>`).join('');
@@ -374,7 +382,15 @@ function bindRcpt(row, touch) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' && !list.hidden) { e.preventDefault(); active = Math.min(active + 1, items.length - 1); mark(); }
     else if (e.key === 'ArrowUp' && !list.hidden) { e.preventDefault(); active = Math.max(active - 1, 0); mark(); }
-    else if (e.key === 'Enter' && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!list.hidden && active >= 0) pick(items[active]); else if (add(input.value)) { input.value = ''; redraw(); } }
+    // Enter takes the highlighted suggestion only when the list belongs to what is typed now; a full address typed
+    // is taken as typed (BP-R3-15: a fast Enter picked an older suggestion, once a real person outside the company).
+    else if (e.key === 'Enter' && !(e.ctrlKey || e.metaKey)) {
+      e.preventDefault(); clearTimeout(input._t);
+      const q = input.value.trim().toLowerCase(), fresh = !list.hidden && active >= 0 && itemsFor === q;
+      if (EMAIL.test(q) && !(fresh && items[active]?.email.toLowerCase() === q)) { if (add(input.value)) { input.value = ''; shut(); redraw(); } }
+      else if (fresh) pick(items[active]);
+      else if (add(input.value)) { input.value = ''; shut(); redraw(); }
+    }
     else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); shut(); }
     else if (e.key === 'Backspace' && !input.value && st[kind].length) { st[kind].pop(); touch(); redraw(); }
   });

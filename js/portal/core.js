@@ -42,8 +42,19 @@ export const stageText = (id, audience = 'trade') => { const s = stage(id); retu
 // A title the system wrote ("Quotation BP-2026-118") in the reader's language; a title a person typed stays (BP-K-03).
 // A notification the database wrote in English, read in the reader's language (BP-K-19): its fixed opening is translated,
 // the name after it stays as it is.
-const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'Approved: ', 'Changes requested: ', 'New message: ', 'New document: ', 'Approval needed: ', 'Task for you: ', 'You now look after: ', 'An email for you to answer: ', 'New email: ', 'You were mentioned: ', 'Payment received: '];
-export const noteTitle = (t) => { const s = String(t || ''); const h = NOTE_HEADS.find((x) => s.startsWith(x)); return h ? `${tr(h.trim())} ${s.slice(h.length)}` : tr(s); };
+const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'Approved: ', 'Changes requested: ', 'New message: ', 'New document: ', 'Approval needed: ', 'Task for you: ', 'You now look after: ', 'An email for you to answer: ', 'New email: ', 'You were mentioned: ', 'Payment received: ', 'Client added openings: '];
+// Also "You've been added to <project>" and "<project>: <stage label>" (the client's bell in Polish, BP-K-36).
+export const noteTitle = (t) => {
+  const s = String(t || ''); const h = NOTE_HEADS.find((x) => s.startsWith(x));
+  if (h) return `${tr(h.trim())} ${s.slice(h.length)}`;
+  const added = s.match(/^You(?:'|’)ve been added to (.+)$/); if (added) return tr('You’ve been added to {name}', { name: added[1] });
+  const st = s.match(/^(.+): ([^:]+)$/); const lab = st && ALL_STAGES.find((x) => x.label.toLowerCase() === st[2].toLowerCase() || x.id.replace(/_/g, ' ') === st[2].toLowerCase());
+  if (lab) return `${st[1]}: ${tr(lab.label)}`;
+  if (st && st[2] === 'dates updated') return `${st[1]}: ${tr('dates updated')}`;
+  return tr(s);
+};
+// The body the database wrote ("As client.", "Quotation is in Documents.") in the reader's language; a person's text stays.
+export const noteBody = (b) => { const s = String(b || ''); const r = s.match(/^As (\w+)\.$/); if (r) return tr('As {role}.', { role: tr(MEMBER_ROLES[r[1]] || r[1]).toLowerCase() }); if (/^(Survey|Delivery|Fitting) /.test(s)) return s.replace(/(Survey|Delivery|Fitting)/g, (w) => tr(w)); return tr(s); };
 export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Quotation'));
 export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
 export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));

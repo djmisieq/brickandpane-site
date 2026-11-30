@@ -357,8 +357,8 @@ export const store = {
     const { data: { user } } = await authUser();
     const list = [].concat(ids).filter(Boolean);
     if (!list.length || !user) return;
-    if (on) ok(await sb.from('mail_reads').upsert(list.map((message_id) => ({ message_id, user_id: user.id })), { onConflict: 'user_id,message_id', ignoreDuplicates: true }));
-    else ok(await sb.from('mail_reads').delete().eq('user_id', user.id).in('message_id', list));
+    // Through the database function (0072): the direct upsert never reached the table (0 rows in production, BP-K-06).
+    ok(await sb.rpc('mark_mail_read', { ids: list, on_off: !!on }));
     if (!quiet) emit();
   },
   async setMailAssignee(ids, assigneeId) {
@@ -415,6 +415,8 @@ export const store = {
     if (data?.error) throw new Error(data.error);
     emit(); return data;
   },
+  // The mailboxes I may send from (0072, BP-R3-05): mine and the shared ones (contact@), not a colleague's.
+  async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
   async mailAccounts() { return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
   async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
   // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
@@ -570,6 +572,10 @@ export const store = {
   // The life of a record (0068, BP-K-50/55/16/45).
   async updateDocument(id, patch) { const row = {}; ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) row[k] = patch[k]; }); ok(await sb.from('documents').update(row).eq('id', id)); emit(); },
   async deleteDocument(id) { const d = ok(await sb.from('documents').select('storage_path').eq('id', id).maybeSingle()); ok(await sb.from('documents').delete().eq('id', id)); if (d?.storage_path) await sb.storage.from(BUCKET).remove([d.storage_path]).catch(() => {}); emit(); },
+  async projectFootprint(id) { return ok(await sb.rpc('project_footprint', { pid: id })) || {}; },
+  async withdrawQuoteOffer(id, reason, backTo = null, unpaid = 'keep') { ok(await sb.rpc('withdraw_quote_offer', { doc: id, reason, back_to: backTo, unpaid })); emit(); },
+  // A client adds openings to their own project (0072, BP-R3-03).
+  async clientAddOpenings(pid, rows, note = '') { const n = ok(await sb.rpc('client_add_openings', { pid, rows_in: rows, note })); emit(); return n; },
   async withdrawQuoteDoc(id, reason) { ok(await sb.rpc('withdraw_quote_doc', { doc: id, reason })); emit(); },
   async archiveProject(id, on = true) { ok(await sb.rpc('archive_project', { pid: id, on_off: on })); emit(); },
   async mergeProjects(fromId, intoId) { ok(await sb.rpc('merge_projects', { from_id: fromId, into_id: intoId })); emit(); },
@@ -623,7 +629,8 @@ const QUEUE_KEY = 'bp-crm-queue';
 const QUEUED = ['addTask', 'setTaskDone', 'updateTask', 'addMessage', 'updateInternal', 'updateProject'];
 const readQ = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } };
 const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* private mode: nothing kept */ } };
-const noNetwork = (err) => err instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message || err));
+// Only a request that could not go out; a TypeError from the page's own code is not "offline" (BP-K-20).
+const noNetwork = (err) => /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message || err));
 // Can the CRM reach its server right now? Any answer (even an error status) means the network works.
 store.ping = async () => {
   // Through the same API the CRM uses (the auth health URL is refused by the browser across origins, BP-K-20).

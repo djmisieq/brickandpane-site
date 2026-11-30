@@ -678,7 +678,7 @@ function sendPanel(q) {
   if (sendForm?.quoteId === q.id) {
     const f = sendForm.file, nameOk = !f || f.name.toLowerCase().includes(q.reference.toLowerCase());
     form = `<div class="q-sendform q-gap">
-      <p><strong>${esc(what)}</strong> · ${esc(money(q.vatRate > 0 ? totals(q).gross : totals(q).net, q.docLang))}</p>
+      <p><strong>${esc(what)}</strong> · ${esc(money(q.vatRate > 0 ? totals(q).gross : totals(q).net, q.docLang))} ${esc(q.vatRate > 0 ? t('inc. VAT', 'z VAT') : t('(no VAT)', '(bez VAT)'))}</p>
       <ol class="q-steps-list">
         <li>${t('Make the PDF the client gets:', 'Zrób PDF, który dostaje klient:')} <button type="button" class="btn btn-sm" data-act="send-make" ${sendForm.busy ? 'disabled' : ''}>${sendForm.making ? t('Making the PDF…', 'Robię PDF…') : t('Make the PDF', 'Zrób PDF')}</button>${f?.made ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-make-open">${t('Look at it', 'Podgląd')}</button>` : ''}<span class="hint">${t('Made from the estimate below. Or print it yourself:', 'Z oferty poniżej. Albo wydrukuj samodzielnie:')}</span> <button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print → Save as PDF', 'Drukuj → Zapisz jako PDF')}</button><span class="hint">${t('File name', 'Nazwa pliku')}: ${esc(pdfBase(q))}.pdf</span></li>
         <li><label class="field q-field"><span class="q-lab">${t('The PDF sent to the client', 'PDF wysłany do klienta')}</span><input type="file" id="q-send-file" accept="application/pdf,.pdf"></label>
@@ -872,7 +872,7 @@ function stepTerms(q) {
 function summary(q) {
   const tot = totals(q), L = q.docLang;
   const li = (label, value) => `<li><span>${esc(label)}</span><span>${esc(value)}</span></li>`;
-  return `<p class="q-sum-k">${q.vatRate > 0 ? t('TOTAL INC. VAT', 'RAZEM Z VAT') : t('TOTAL', 'RAZEM')}</p>
+  return `<p class="q-sum-k">${q.vatRate > 0 ? t('TOTAL INC. VAT', 'RAZEM Z VAT') : t('TOTAL (NO VAT)', 'RAZEM (BEZ VAT)')}</p>
     <p class="q-sum-v">${esc(money(q.vatRate > 0 ? tot.gross : tot.net, L))}</p>
     <ul class="q-sum-list">
       ${li(t('Products', 'Produkty'), money(tot.productNet, L))}
@@ -1112,7 +1112,7 @@ function editorPage(q) {
     </div>
     <div class="q-foot no-print">
       <button type="button" class="btn btn-sm btn-ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← ${t('Back', 'Wstecz')}</button>
-      <p class="q-foot-total"><small>${q.vatRate > 0 ? t('Gross', 'Brutto') : t('Total', 'Razem')}</small><strong id="q-total">${esc(money(tot.gross, q.docLang))}</strong></p>
+      <p class="q-foot-total"><small>${q.vatRate > 0 ? t('Gross', 'Brutto') : t('Total (no VAT)', 'Razem (bez VAT)')}</small><strong id="q-total">${esc(money(tot.gross, q.docLang))}</strong></p>
       ${step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
     </div>
   </div>`;

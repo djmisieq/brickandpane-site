@@ -5,7 +5,7 @@
 // (VAT in or not, a discount, delivery on top, lead time, variant) and compared at one net £ figure; suppliers asked
 // and not answered yet sit in the list as "Requested" with the days we have waited.
 import { store } from './store.js';
-import { esc, fmtMoney, fmtDate, $, $$, toast } from './core.js';
+import { esc, fmtMoney, fmtDate, fmtDay, $, $$, toast } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { netOf } from './cost-net.js';
 import { linker, bindLinkers, picked } from './linker.js';
@@ -78,6 +78,7 @@ function row(c, best) {
       <label>${tr('Delivery promised for')} <input type="date" name="eta" value="${esc(c.eta || '')}"></label>
       <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
       <button class="btn btn-sm" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
+      ${c.eta ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-client-date="${esc(c.eta)}">${tr('Make it the client’s delivery date')}</button>` : ''}
       ${c.po_number && !c.confirmed_on && daysSince(String(c.ordered_at || '').slice(0, 10)) > 3 ? `<span class="note q-warn">${tr('Not confirmed by the supplier yet')}</span>` : ''}
     </form>` : '';
   // Projects audit 26.11.2026: a quote entered on the wrong project moves to the right one.
@@ -236,9 +237,23 @@ export function bindCosts(root, pid) {
     const projectRef = proj?.project?.ref || '';
     let to = '';
     if (c.company_id && store.getCompany) { try { const co = await store.getCompany(c.company_id); to = co?.company?.email || (co?.people || []).find((x) => x.email)?.email || co?.email || ''; } catch { /* no address: typed in the composer */ } }
-    const lines = [tr('Hello,'), '', tr('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), `${tr('Amount')}: ${fmtMoney(c.amount)}`, '', tr('Please confirm the order and the delivery date.'), '', tr('Kind regards,')];
+    // The amounts said plainly (BP-R3-14): net, VAT and gross when the quote carried VAT, else net as quoted.
+    const vat = Number(c.vat_in_pct) || 0, gross = Number(c.amount) || 0, net = vat ? Math.round((gross / (1 + vat / 100)) * 100) / 100 : gross;
+    const amountLines = vat ? [`${tr('Net')}: ${fmtMoney(net)}`, `${tr('VAT {n}%', { n: vat })}: ${fmtMoney(gross - net)}`, `${tr('Gross')}: ${fmtMoney(gross)}`] : [`${tr('Amount')}: ${fmtMoney(gross)} ${tr('(net, as in your quotation)')}`];
+    const lines = [tr('Hello,'), '', tr('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), ...amountLines, '', tr('The order is attached as a PDF.'), tr('Please confirm the order and the delivery date.'), '', tr('Kind regards,')];
+    // The order as a PDF, filed in the project's Documents for the team and attached from there.
+    let attach = [];
+    b.disabled = true;
+    try { const file = await orderPdf(c, proj?.project, { net, vat, gross }); await store.uploadFiles(pid, [file], { kind: 'other', visible: false }); attach = [file.name]; }
+    catch { toast(tr('The order PDF could not be made: attach it by hand.'), { tone: 'error' }); }
+    finally { b.disabled = false; }
+    if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
     const { compose } = await import('./mail-compose.js');
-    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n') });
+    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach });
+  }));
+  // The supplier's promised date becomes the client's delivery date in one click (BP-R3-13); the client is told.
+  $$('[data-cost-client-date]', box).forEach((b) => b.addEventListener('click', async () => {
+    try { await store.updateProject(pid, { delivery_at: new Date(`${b.dataset.costClientDate}T09:00:00`).toISOString() }); toast(tr('The client sees delivery on {date}.', { date: fmtDay(b.dataset.costClientDate) }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-cost-po]', box).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -252,4 +267,21 @@ export function bindCosts(root, pid) {
       openViewer(pdfs.map((x) => ({ name: /\.pdf$/i.test(x.textContent.trim()) ? x.textContent.trim() : `${x.textContent.trim()}.pdf`, type: 'application/pdf', load: blobFromUrl(() => store.costPdfUrl(x.dataset.costPdf)) })), k);
     } catch (err) { toast(tr(err.message)); }
   }));
+}
+
+// A purchase order as a PDF (BP-R3-14), made in the browser with the html2pdf kept in js/vendor (as the quotation PDF).
+let pdfLib = null;
+const loadPdfLib = () => (pdfLib ||= new Promise((ok, fail) => { if (window.html2pdf) { ok(window.html2pdf); return; } const sc = document.createElement('script'); sc.src = new URL('../vendor/html2pdf.bundle.min.js', import.meta.url).href; sc.onload = () => ok(window.html2pdf); sc.onerror = () => { pdfLib = null; fail(new Error('pdf')); }; document.head.append(sc); }));
+async function orderPdf(c, p, { net, vat, gross }) {
+  const html2pdf = await loadPdfLib();
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:-10000px;top:0;width:186mm;background:#fff;color:#111;font:12px/1.5 Arial,sans-serif;padding:6mm';
+  const row = (k, v) => `<tr><th style="text-align:left;padding:4px 8px 4px 0;font-weight:600">${esc(k)}</th><td style="padding:4px 0">${esc(v)}</td></tr>`;
+  el.innerHTML = `<p style="font-size:11px;color:#555;margin:0 0 4mm">Brick and Pane</p><h1 style="font-size:20px;margin:0 0 4mm">${esc(tr('Purchase order'))} ${esc(c.po_number || '')}</h1>
+    <table style="border-collapse:collapse;margin-bottom:6mm">${row(tr('Date'), fmtDay(c.ordered_at || new Date().toISOString()))}${row(tr('Supplier'), c.supplier || '')}${c.reference ? row(tr('Your quotation'), c.reference) : ''}${p ? row(tr('Project'), `${p.ref} · ${p.name}`) : ''}${p?.location ? row(tr('Site'), p.location) : ''}${c.eta ? row(tr('Delivery promised'), fmtDay(c.eta)) : ''}</table>
+    <table style="border-collapse:collapse">${vat ? row(tr('Net'), fmtMoney(net)) + row(tr('VAT {n}%', { n: vat }), fmtMoney(gross - net)) + row(tr('Gross'), fmtMoney(gross)) : row(tr('Amount'), `${fmtMoney(gross)} ${tr('(net, as in your quotation)')}`)}</table>
+    <p style="margin-top:8mm">${esc(tr('Please confirm the order and the delivery date.'))}</p>`;
+  document.body.append(el);
+  try { const blob = await html2pdf().set({ margin: [12, 12, 14, 12], image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).outputPdf('blob'); return new File([blob], `${String(c.po_number || 'Order').replace(/[^\w.-]+/g, '-')}.pdf`, { type: 'application/pdf' }); }
+  finally { el.remove(); }
 }

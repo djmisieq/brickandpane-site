@@ -37,7 +37,7 @@ async function render(fromStore = false) {
   await renderAppBar(bar, user, 'portal');
   try {
     if (r.name === 'p' && r.id) await detail(r.id);
-    else if (r.name === 'new') newProject();
+    else if (r.name === 'new') await newProject(r.id);
     else if (r.name === 'settings') settings();
     else await dashboard();
   } catch (e) {
@@ -146,9 +146,13 @@ function openingRow(i) {
   </tr>`;
 }
 
-function newProject() {
+// The openings go to a project the client already has (BP-R3-03: every form made a new project, unassigned), or to a
+// new one when they say so. From a project's page that project is picked; elsewhere a new project is.
+async function newProject(intoId = '') {
   const aud = audienceOf(user);
   const home = aud === 'home';
+  const open = (await store.listProjects().catch(() => [])).filter((p) => !['closed', 'completed'].includes(p.stage));
+  const into0 = open.some((p) => p.id === intoId) ? intoId : '';
   document.title = `${tr(home ? 'Add your opening' : 'New project')} | Brick & Pane`;
   app.innerHTML = `
     <div class="container section-tight">
@@ -156,7 +160,10 @@ function newProject() {
       <h1 class="app-h1">${tr(home ? 'Add your opening' : 'New project')}</h1>
       <p class="lead" style="margin-bottom:2rem">${tr(home ? 'Add the size of each opening. We’ll look at your project and prepare an individual quote.' : 'Fill in what you know. A sketch with dimensions is enough to start. You’ll see your project move through each stage here.')}</p>
       <form class="newp" novalidate>
-        <section class="newp-sec"><h2 class="panel-h">${tr('Project')}</h2>
+        ${open.length ? `<section class="newp-sec" data-into-sec><h2 class="panel-h">${tr('Where do these openings go?')}</h2>
+          <div class="field"><label for="np-into">${tr('Add them to')}</label><select id="np-into" name="into">${open.map((p) => `<option value="${esc(p.id)}" ${p.id === into0 ? 'selected' : ''}>${esc(`${p.ref} · ${p.name}`)}</option>`).join('')}<option value="" ${into0 ? '' : 'selected'}>${tr(home ? 'A new order' : 'A new project')}</option></select>
+          <span class="hint">${tr('Added to a project, they go to its schedule and the team is told. A new one starts a separate quote.')}</span></div></section>` : ''}
+        <section class="newp-sec" data-project-sec><h2 class="panel-h">${tr('Project')}</h2>
           <div class="field-row">
             <div class="field"><label for="np-name">${tr(home ? 'Give it a name' : 'Project name')}</label><input id="np-name" name="name" required placeholder="${tr(home ? 'e.g. Our kitchen extension' : 'e.g. Hartley Road rear extension')}"><span class="error"></span></div>
             <div class="field"><label for="np-loc">${tr(home ? 'Postcode' : 'Location')}</label><input id="np-loc" name="location" required placeholder="${tr(home ? 'e.g. E17' : 'Postcode or borough')}"><span class="error"></span></div>
@@ -183,6 +190,9 @@ function newProject() {
       </form>
     </div>`;
   const f = $('.newp', app), rows = $('[data-rows]', f);
+  const into = () => f.into?.value || '';
+  const showSec = () => { $('[data-project-sec]', f).hidden = !!into(); $('button[type=submit]', f).textContent = tr(into() ? 'Add to the project' : 'Submit for review'); };
+  f.into?.addEventListener('change', showSec); showSec();
   const rowData = (row) => { const o = Object.fromEntries($$('input,select', row).map((el) => [el.name, el.value])); return { ...o, width_mm: +o.width_mm, height_mm: +o.height_mm, qty: +o.qty || 1 }; };
   const est = (row) => {
     const o = rowData(row);
@@ -259,7 +269,7 @@ function newProject() {
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     let bad = null;
-    ['name', 'location'].forEach((n) => { const el = f[n]; const field = el.closest('.field'); const miss = !el.value.trim(); field.classList.toggle('has-error', miss); $('.error', field).textContent = miss ? tr('Required.') : ''; if (miss && !bad) bad = el; });
+    if (!into()) ['name', 'location'].forEach((n) => { const el = f[n]; const field = el.closest('.field'); const miss = !el.value.trim(); field.classList.toggle('has-error', miss); $('.error', field).textContent = miss ? tr('Required.') : ''; if (miss && !bad) bad = el; });
     if (bad) { bad.focus(); return; }
     const files = [...f.files.files];
     if (files.some((x) => x.size > 50e6)) { toast(tr('Each file must be under 50 MB.')); return; }
@@ -277,6 +287,16 @@ function newProject() {
     const openings = $$('tr', rows).map((row) => ({ ...Object.fromEntries($$('input,select', row).map((el) => [el.name, el.value])), notes: row.dataset.note || '' }))
       .filter((o) => o.width_mm || o.height_mm || o.notes)
       .map((o) => ({ ...o, width_mm: o.width_mm ? +o.width_mm : null, height_mm: o.height_mm ? +o.height_mm : null, qty: +o.qty || 1 }));
+    if (into()) {
+      if (!openings.length) { toast(tr('Add at least one opening with its size.')); return; }
+      const btn = $('button[type=submit]', f); btn.disabled = true;
+      try {
+        await store.clientAddOpenings(into(), openings, f.brief.value.trim());
+        if (files.length) await store.uploadFiles(into(), files).catch(() => toast(tr('The openings are saved, but some files did not upload. Add them under Documents.')));
+        clearList(); toast(tr('Added to the project. The team has been told.')); location.hash = `#/p/${into()}`;
+      } catch (err) { toast(tr(err.message)); btn.disabled = false; }
+      return;
+    }
     const data = Object.fromEntries(['name', 'location', 'riba_stage', 'building_type', 'start_window', 'brief'].map((k) => [k, f[k].value.trim()]));
     data.systems = [...new Set(openings.map((o) => o.system))];
     const btn = $('button[type=submit]', f); btn.disabled = true; btn.textContent = tr('Submitting…');

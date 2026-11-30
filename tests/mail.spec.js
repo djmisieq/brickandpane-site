@@ -67,7 +67,7 @@ test('mail client: mailbox, folder, "to answer", "not on a project" and search n
   await page.locator('[data-mx-folder="sent"]').click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('threshold detail');
-  await expect(rows.first()).toContainText('You:');
+  await expect(rows.first()).toContainText('Kate:'); // Kate wrote it, Tom is signed in: not "You" (BP-R3-05)
   await page.locator('[data-mx-folder="in"]').click();
   await page.locator('[data-mx-account="kate@brickandpane.co.uk"]').click();
   await expect(rows).toHaveCount(0);

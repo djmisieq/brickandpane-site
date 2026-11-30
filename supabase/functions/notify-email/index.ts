@@ -15,12 +15,22 @@ const PL_HEADS: [string, string][] = [
   ['Approved: ', 'Zaakceptowane: '], ['Changes requested: ', 'Prośba o zmiany: '], ['New message: ', 'Nowa wiadomość: '],
   ['New document: ', 'Nowy dokument: '], ['Approval needed: ', 'Potrzebna akceptacja: '], ['Task for you: ', 'Zadanie dla Ciebie: '],
   ['You now look after: ', 'Teraz prowadzisz: '], ['An email for you to answer: ', 'Mail do Twojej odpowiedzi: '], ['New email: ', 'Nowy mail: '],
-  ['You were mentioned: ', 'Wspomniano o Tobie: '], ['Payment received: ', 'Wpłata: '],
+  ['You were mentioned: ', 'Wspomniano o Tobie: '], ['Payment received: ', 'Wpłata: '], ['Client added openings: ', 'Klient dodał otwory: '],
+  ["You've been added to ", 'Dodano Cię do projektu '],
+];
+// "<project>: <stage label>" and "<project>: dates updated" (0024 stage_label, 0010/0072 dates): the end in Polish.
+const PL_TAILS: [string, string][] = [
+  ['Received', 'Przyjęty'], ['Technical review', 'Weryfikacja techniczna'], ['Questions for you', 'Pytania do Ciebie'], ['Quote issued', 'Oferta wysłana'],
+  ['Order confirmed', 'Zamówienie potwierdzone'], ['Site survey', 'Wizja lokalna'], ['Drawings for approval', 'Rysunki do akceptacji'],
+  ['In production', 'W produkcji'], ['Delivery scheduled', 'Dostawa zaplanowana'], ['Installation', 'Montaż'], ['Handover', 'Przekazanie'],
+  ['Completed', 'Zakończone'], ['On hold', 'Wstrzymany'], ['Closed', 'Zamknięty'], ['dates updated', 'zmiana dat'],
 ];
 export const localTitle = (t: string, lang: string) => {
   if (lang !== 'pl') return t;
   const h = PL_HEADS.find(([en]) => t.startsWith(en));
-  return h ? h[1] + t.slice(h[0].length) : t;
+  if (h) return h[1] + t.slice(h[0].length);
+  const tail = PL_TAILS.find(([en]) => t.endsWith(': ' + en));
+  return tail ? t.slice(0, t.length - tail[0].length) + tail[1] : t;
 };
 const FRAME = {
   en: { head: 'Brick &amp; Pane · Project update', open: 'Open in your project portal', openStaff: 'Open in the CRM', foot: 'You can change email notifications in Settings in the portal.' },

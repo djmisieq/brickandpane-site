@@ -208,26 +208,33 @@ export const rememberRecent = (hash) => {
 };
 
 // ---------- keyboard ----------
-// Ctrl+K or / opens the palette; N new; G then T/M/P/E/C/D goes to a place; ? shows the list. Never while typing.
+// Ctrl+K or / opens the palette; N then P / N then T makes a new project or task; G then T/M/P/E/C/D goes to a place;
+// ? shows the list. Never while typing; no single letter does anything on its own (BP-R3-18: typing "motyw" outside a
+// field opened a new task). The letter shortcuts can be switched off in that list (kept in this browser).
 const GO = { t: '#/today', m: '#/my', p: '#/board', l: '#/list', e: '#/enquiries', c: '#/calendar', d: '#/owner', q: '#/quotes', o: '#/companies', i: '#/mail' };
+const keysOff = () => { try { return localStorage.getItem('bp-keys-off') === '1'; } catch { return false; } };
 export function bindKeys(getUser) {
-  let g = 0;
+  let g = 0, n = 0;
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"], [role=grid]') || document.querySelector('dialog[open]');
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) palette(getUser()); return; }
     if (typing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (keysOff()) return;
     if (e.key === '/') { e.preventDefault(); palette(getUser()); return; }
     if (g && Date.now() - g < 1200 && GO[e.key.toLowerCase()]) { e.preventDefault(); g = 0; location.hash = GO[e.key.toLowerCase()]; return; }
     g = 0;
+    if (n && Date.now() - n < 1200 && ['p', 't'].includes(e.key.toLowerCase())) { e.preventDefault(); n = 0; newDialog(getUser(), e.key.toLowerCase() === 'p' ? 'project' : 'task'); return; }
+    n = 0;
     if (e.key === 'g') g = Date.now();
-    else if (e.key === 'n') { e.preventDefault(); newDialog(getUser(), 'project'); }
-    else if (e.key === 't') { e.preventDefault(); newDialog(getUser(), 'task'); }
+    else if (e.key === 'n') n = Date.now();
     else if (e.key === '?') { e.preventDefault(); keysHelp(); }
   });
 }
 function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N', 'New project from a call'], ['T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['?', 'This list']];
-  const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>`);
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['?', 'This list']];
+  const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
+    <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
+  d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });
   bindClose(d);
 }
 

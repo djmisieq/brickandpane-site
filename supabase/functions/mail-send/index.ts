@@ -54,6 +54,9 @@ Deno.serve(async (req) => {
   if (refs.some((r: Ref | null) => !r)) return reply(400, { error: 'An attachment could not be found.' });
   const { data: acct } = await supabase.from('mail_accounts').select('id, address').eq('address', String(b?.from ?? '').toLowerCase()).eq('enabled', true).maybeSingle();
   if (!acct) return reply(400, { error: 'Choose a mailbox of the company.' });
+  // A personal mailbox (its address is a staff login: kate@, chris@) sends only for its owner; contact@ is shared (0072, BP-R3-05).
+  const { data: owner } = await supabase.rpc('mail_box_owner', { addr: acct.address });
+  if (owner && owner !== uid) return reply(403, { error: 'You can send only from your own mailbox or a shared one (contact@).' });
   const pass = Deno.env.get(secretName(acct.address));
   if (!pass) return reply(200, { error: `No password for ${acct.address}: set the secret ${secretName(acct.address)}.` });
   const { count } = await supabase.from('mail_outbox').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 3600e3).toISOString());
