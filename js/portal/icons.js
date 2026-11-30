@@ -11,6 +11,7 @@ export const ICON = {
   mail: svg('<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6 8.5 7 8.5-7"/>'),
   companies: svg('<path d="M4 21V5l8-2v18M12 9h8v12M4 21h16"/><path d="M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2"/>'),
   quotes: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>'),
+  purchases: svg('<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>'),
   owner: svg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
   site: svg('<path d="M4 17a8 8 0 0 1 16 0"/><path d="M3 17h18v2H3zM10 9V6h4v3"/>'),
   automations: svg('<path d="M13 3 5 13h6l-1 8 8-10h-6z"/>'),

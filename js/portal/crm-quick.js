@@ -143,7 +143,8 @@ export function newDialog(user, kind = 'project') {
 const PLACES = [['#/today', 'Today'], ['#/my', 'My work'], ['#/board', 'Projects'], ['#/list', 'Projects: list'], ['#/enquiries', 'Enquiries'], ['#/calendar', 'Calendar'], ['#/mail', 'Email'], ['#/companies', 'Companies'], ['#/quotes', 'Quotes'], ['#/owner', 'Dashboard'], ['#/playbook', 'Stage tasks']];
 // CRM UI 2: each row of the palette shows what it is at a glance.
 const PAL_ICON = { action: ICON.plus, place: ICON.arrow, project: ICON.board, enquiry: ICON.enquiries, company: ICON.companies, person: ICON.person, deep: ICON.search };
-export async function palette(user, { q: start = '' } = {}) {
+export async function palette(user, { q: start = '', enterSearch = false } = {}) {
+  let moved = false; // from the search box, Enter before any arrow opens all the results, as the box always did
   if ($('dialog.qd-pal')) return;
   const d = dialog('qd-pal', `<form class="pal" role="search" data-pal><label class="visually-hidden" for="pal-q">${tr('Find or go to')}</label>
     <span class="pal-ico">${ICON.search}</span><input id="pal-q" type="search" autocomplete="off" placeholder="${esc(tr('Find a project, enquiry, company or person… or type a command'))}" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
@@ -186,8 +187,11 @@ export async function palette(user, { q: start = '' } = {}) {
   };
   const draw = () => {
     const words = fold(q.value).split(/\s+/).filter(Boolean);
+    // A short number is a reference, not a piece of a phone number (BP-R4-35: "120" found real companies' phones).
+    const shortNum = words.length === 1 && /^\d{1,5}$/.test(words[0]);
+    const all = q.value.trim() ? [{ kind: 'place', label: tr('All results for “{q}”', { q: q.value.trim() }), sub: tr('Search everywhere'), href: `#/search/${encodeURIComponent(q.value.trim())}` }] : [];
     shown = words.length
-      ? [...items.filter((x) => { const h = fold(`${x.label} ${x.sub} ${x.hay || ''}`); return words.every((w) => h.includes(w)); }).slice(0, 10), ...deep].slice(0, 18)
+      ? [...items.filter((x) => { const h = fold(`${x.label} ${x.sub} ${shortNum && ['company', 'person', 'enquiry'].includes(x.kind) ? '' : x.hay || ''}`); return words.every((w) => h.includes(w)); }).slice(0, 10), ...deep].slice(0, 17).concat(all)
       : [...recent.map((h) => items.find((x) => x.href === h)).filter(Boolean).slice(0, 5), ...items.filter((x) => x.kind === 'action' || x.kind === 'place')].slice(0, 14);
     at = Math.min(at, Math.max(0, shown.length - 1));
     list.innerHTML = shown.length ? shown.map((x, i) => `<li role="option" id="pal-${i}" aria-selected="${i === at}" class="pal-i pal-${x.kind}${i === at ? ' is-on' : ''}" data-i="${i}"><span class="pal-ic">${PAL_ICON[x.kind] || ''}</span><span class="pal-t">${esc(x.label)}</span><span class="pal-s">${esc(x.sub || '')}</span></li>`).join('') : `<li class="pal-none">${tr('Nothing found.')}</li>`;
@@ -202,9 +206,9 @@ export async function palette(user, { q: start = '' } = {}) {
   };
   q.addEventListener('input', () => { at = 0; deep = []; draw(); ask(); });
   q.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(shown.length - 1, at + 1); draw(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); draw(); }
-    else if (e.key === 'Enter') { e.preventDefault(); go(shown[at]); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); moved = true; at = Math.min(shown.length - 1, at + 1); draw(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moved = true; at = Math.max(0, at - 1); draw(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (enterSearch && !moved && q.value.trim()) { d.close(); location.hash = `#/search/${encodeURIComponent(q.value.trim())}`; return; } go(shown[at]); }
   });
   list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) go(shown[Number(li.dataset.i)]); });
   draw(); if (start) ask();

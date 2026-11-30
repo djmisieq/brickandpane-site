@@ -303,12 +303,14 @@ export const store = {
     s.poSeq = (s.poSeq || 0) + 1; c.po_number = `PO-${new Date().getFullYear()}-${String(s.poSeq).padStart(4, '0')}`; c.ordered_at = now(); c.ordered_by = sessionId();
     log(s, c.project_id, 'supplier_quote', id, 'po_number', null, c.po_number); save(s); return c.po_number;
   },
-  async updateCostOrder(id, { confirmed_on = null, eta = null }) {
+  async updateCostOrder(id, patch = {}) {
     const s = load(); needStaff(s); const c = (s.costs || []).find((x) => x.id === id); if (!c) return;
-    if ((c.eta || null) !== eta) log(s, c.project_id, 'supplier_quote', id, 'eta', c.eta, eta);
-    if ((c.confirmed_on || null) !== confirmed_on) log(s, c.project_id, 'supplier_quote', id, 'confirmed_on', c.confirmed_on, confirmed_on);
-    c.confirmed_on = confirmed_on; c.eta = eta; save(s);
+    ['confirmed_on', 'eta', 'sent_on', 'shipped_on', 'delivered_on'].forEach((k) => { if (!(k in patch)) return; const v = patch[k] || null; if ((c[k] || null) !== v) log(s, c.project_id, 'supplier_quote', id, k, c[k], v); c[k] = v; });
+    save(s);
   },
+  async listOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ ...c, project: s.projects.find((p) => p.id === c.project_id) })).sort((a, b) => String(b.ordered_at).localeCompare(String(a.ordered_at))); },
+  async listPayments(pid) { const s = load(); return (s.payments || []).filter((x) => x.project_id === pid); },
+  async paymentsMismatch() { return []; },
   async deleteCost(id) { const s = load(); needStaff(s); s.costs = (s.costs || []).filter((x) => x.id !== id); save(s); },
   async costPdfUrl() { return null; },
   // Tasks in demo mode: kept with the projects in this browser (live order in migration 0042).
@@ -623,6 +625,9 @@ export const store = {
     const k = one ? threadKey(one) : threadKeyOrMessageId;
     return s.mail.filter((m) => threadKey(m) === k).map((m) => ({ ...m, manual_project: m.project_id || null, handled_at: m.handled_at || null, thread_key: k })).sort((a, b) => a.sent_at.localeCompare(b.sent_at));
   },
+  async clientHandover(docId) { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); return h ? { id: h.id, client_decision: h.client_decision || null, client_note: h.client_note || null, client_decided_at: h.client_decided_at || null } : null; },
+  async clientDecideHandover(docId, okay, note = '') { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); if (!h) throw new Error('That handover record is not there.'); if (!okay && String(note).trim().length < 3) throw new Error('Write what is wrong.'); Object.assign(h, { client_decision: okay ? 'confirmed' : 'issues', client_note: String(note).trim() || null, client_decided_at: now() }); save(s); },
+  async setMyMailboxShared(on) { const s = load(); needStaff(s); s.mailShared = !!on; save(s); },
   async myMailBoxes() { const s = load(), my = me(s); return (await store.mailAccounts()).map((a) => a.address).filter((a) => /^contact@/i.test(a) || (my?.email && a.toLowerCase() === my.email.toLowerCase())); },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; m.auto_off = false; save(s); } },
@@ -833,8 +838,9 @@ export const store = {
       if (!staff) notifyStaff(s, pid, 'document', `Client uploaded: ${d.title}`, p.name);
     });
     p.updated_at = now();
-    save(s);
+    save(s); return s.documents.slice(-files.length).map((d) => d.id);
   },
+  async linkHandoverDoc(id, docId) { const s = load(); needStaff(s); const h = (s.handovers || []).find((x) => x.id === id); if (h) h.document_id = docId; save(s); },
 
   async decide(docId, decision, comment = '', { onBehalf = false } = {}) {
     const s = load(); const u = need(s);

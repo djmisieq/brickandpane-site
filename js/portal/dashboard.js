@@ -77,8 +77,20 @@ export async function dashboardView(app, nav) {
       <section class="ctl"><h2 class="panel-h">${tr('Who carries what')}</h2><table class="dash-table"><thead><tr><th scope="col">${tr('Person')}</th><th scope="col" class="num">${tr('Open projects')}</th><th scope="col" class="num">${tr('Open tasks')}</th></tr></thead><tbody>${(d.workload || []).map((w) => `<tr><th scope="row">${esc(w.name || '—')}</th><td class="num">${w.projects}</td><td class="num">${w.tasks}</td></tr>`).join('')}</tbody></table></section>
     </div>
     ${await workloadSection()}
+    ${await mismatchSection()}
   </div>`;
   bind(app, nav);
+}
+// Instalments that do not add up to the quotation in force (BP-K-43): listed for the team to put right by hand, project by
+// project; nothing is changed for them.
+async function mismatchSection() {
+  const rows = store.paymentsMismatch ? (await store.paymentsMismatch().catch(() => [])).filter((x) => !x.is_test) : [];
+  if (!rows.length) return '';
+  return `<section class="ctl" id="dash-mismatch"><h2 class="panel-h">${tr('Instalments that do not match the quotation')} <span class="tag">${rows.length}</span></h2>
+    <p class="hint">${tr('Open the project: its header offers to match the unpaid instalments to the quotation.')}</p>
+    <div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Project')}</th><th scope="col" class="num">${tr('Instalments')}</th><th scope="col" class="num">${tr('Quotation in force')}</th></tr></thead><tbody>
+    ${rows.map((x) => `<tr><th scope="row"><a href="#/p/${esc(x.project_id)}?tab=money">${esc(x.ref)} · ${esc(x.name)}</a></th><td class="num">${esc(fmtMoney(x.instalments))}</td><td class="num">${x.quote_net == null ? esc(tr('none')) : `${esc(fmtMoney(x.quote_net))} ${esc(tr('net'))} · ${esc(fmtMoney(x.quote_gross))} ${esc(tr('inc. VAT'))}`}</td></tr>`).join('')}
+    </tbody></table></div></section>`;
 }
 // The pipeline report (top-CRM audit 28.11.2026, "like Pipedrive"): of the projects that came in during the period,
 // how many reached each stage and went on to the next; how long a stage takes (median); what is open in each stage

@@ -75,7 +75,7 @@ const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(),
 
 let boxes = null, all = null; // boxes: the mailboxes I may send from (mine and contact@); all: every company mailbox
 export const loadBoxes = async () => {
-  all ||= store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : [];
+  all ||= store.teamAddresses ? await store.teamAddresses().catch(() => []) : store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : [];
   boxes ||= store.myMailBoxes ? await store.myMailBoxes().catch(() => all) : all;
   return boxes;
 };
@@ -121,6 +121,7 @@ export function rankBook(list, q, projSet = new Set()) {
 // ---------- state and draft ----------
 const KEY = 'bp-crm-mail-draft-v1';
 let st = null; // the email being written
+let sentHook = null; // what to do once this email has gone (an order marked as sent, 0075)
 // The draft lives in this browser and on the server for its author (BP-K-60: another computer, a cleared browser).
 let srvT = 0;
 const saveDraft = () => {
@@ -167,7 +168,7 @@ async function loadDocs(pid) {
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
 // attach: titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false } = {}) {
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false, onSent = null } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -203,6 +204,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
     thread: thread || (m ? m.id : null), threadIds: threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
+  sentHook = onSent;
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
   saveDraft(); open();
 }
@@ -511,7 +513,8 @@ function drawReview(panel) {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
       const res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
-      close({ keep: false }); toast(res?.warning ? tr(res.warning) : tr('Sent.'), { tone: res?.warning ? 'error' : 'ok' });
+      const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : tr('Sent.'), { tone: res?.warning ? 'error' : 'ok' });
+      if (after) Promise.resolve(after()).catch(() => {});
     } catch (err) { btn.disabled = false; btn.removeAttribute('aria-busy'); toast(tr(err.message), { tone: 'error' }); }
   });
   $('#mx-c-h', panel).focus({ preventScroll: true });

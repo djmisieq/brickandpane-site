@@ -1545,6 +1545,13 @@ const EN_PLAIN = {
   'Failed to fetch': 'No connection to the server. Check the internet and try again.',
 };
 // tr() of nothing is nothing (BP-R4-02, BP-R4-32: tr(undefined) threw inside catch blocks and the calendar).
+// A text in a chosen language, not the page's (a purchase order in the supplier's language, BP-R4-30).
+export const trIn = (lang, s, vars) => {
+  if (s == null) return '';
+  let out = lang === 'pl' ? (s in PL ? PL[s] : s) : s;
+  if (vars) out = String(out).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  return out;
+};
 export const tr = (s, vars) => {
   if (s == null) return '';
   s = String(s); if (/^invalid input syntax for type uuid/.test(s)) s = 'Project not found.';
@@ -2163,3 +2170,50 @@ const PL_R4C = {
 "Project name (optional)": "Nazwa projektu (opcjonalnie)",
 };
 Object.assign(PL, PL_R4C);
+
+// Round 4, the rest (30.11.2026): purchases, private mailboxes, handover confirmed by the client, one search.
+const PL_R5 = {
+"Colleagues may read my mailbox {box}": "Koledzy mogą czytać moją skrzynkę {box}",
+"Delivered on": "Dostarczone",
+"Email order {po} to the supplier": "Wyślij zamówienie {po} do dostawcy",
+"I confirm the handover": "Potwierdzam odbiór",
+"Instalments that do not match the quotation": "Raty niezgodne z ofertą",
+"Is everything as agreed?": "Czy wszystko jest zgodnie z ustaleniami?",
+"Language of the order": "Język zamówienia",
+"Off: only you see it in Email. Emails that belong to a project are seen on that project either way.": "Wyłączone: w Poczcie widzisz ją tylko Ty. Maile przypisane do projektu i tak widać w tym projekcie.",
+"On its way since": "W drodze od",
+"On which day?": "Którego dnia?",
+"Open the project: its header offers to match the unpaid instalments to the quotation.": "Otwórz projekt: w nagłówku jest przycisk dopasowania niezapłaconych rat do oferty.",
+"Orders placed with suppliers, over all projects. A new order is placed on its project, under Quotes and costs.": "Zamówienia u dostawców ze wszystkich projektów. Nowe zamówienie składa się w projekcie, w „Oferty i koszty”.",
+"Purchases": "Zakupy",
+"Quotation in force": "Obowiązująca oferta",
+"Report issues": "Zgłaszam uwagi",
+"Search everywhere": "Szukaj wszędzie",
+"Type the date as YYYY-MM-DD, or leave today.": "Wpisz datę jako RRRR-MM-DD albo zostaw puste (dziś).",
+"Waiting for the client to confirm the handover in the portal.": "Czeka na potwierdzenie odbioru przez klienta w portalu.",
+"What is wrong (needed if you report issues)": "Co jest nie tak (wymagane przy zgłoszeniu uwag)",
+"Write what is wrong.": "Napisz, co jest nie tak.",
+"late": "opóźnione",
+"none": "brak",
+"not sent yet": "jeszcze niewysłane",
+"placed {d}": "złożone {d}",
+"sent {d}": "wysłane {d}",
+"Placed, not sent": "Złożone, niewysłane",
+"Sent to the supplier": "Wysłane do dostawcy",
+"Confirmed": "Potwierdzone",
+"On its way": "W drodze",
+"Still to come": "W toku",
+"Mark delivered": "Oznacz: dostarczone",
+"Mark on its way": "Oznacz: w drodze",
+"Mark confirmed": "Oznacz: potwierdzone",
+"No order is late.": "Żadne zamówienie się nie spóźnia.",
+"No orders here.": "Brak zamówień.",
+"Your colleagues can read your mailbox now.": "Koledzy mogą teraz czytać Twoją skrzynkę.",
+"Your mailbox is private again.": "Twoja skrzynka znów jest prywatna.",
+"Handover confirmed by the client": "Klient potwierdził odbiór",
+"The client reported issues": "Klient zgłosił uwagi",
+"Thank you: the handover is confirmed.": "Dziękujemy: odbiór potwierdzony.",
+"Sent: Brick & Pane will get back to you.": "Wysłano: Brick & Pane odezwie się do Ciebie.",
+"1/3 Saving the quote…": "1/3 Zapisuję ofertę…",
+};
+Object.assign(PL, PL_R5);

@@ -119,6 +119,7 @@ async function draw(fromStore) {
     else if (r.name === 'enquiries') await enquiries();
     else if (r.name === 'companies') await companiesView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'company' && r.id) await companyView(app, r.id);
+    else if (r.name === 'purchases') { const { purchasesView } = await import('./costs.js'); await purchasesView(app); }
     else if (r.name === 'people') await peopleView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'owner') await dashboardView(app, viewSwitch('owner', await listRequests()));
     else if (r.name === 'search') await searchView(decodeURIComponent(r.id || ''));
@@ -347,7 +348,7 @@ async function today() {
 const viewSwitch = () => '';
 const NAV = [
   ['today', '#/today', 'Today', 1], ['my', '#/my', 'My work', 1], ['inbox', '#/inbox', 'Inbox', 0], ['board', '#/board', 'Projects', 1], ['enquiries', '#/enquiries', 'Enquiries', 0],
-  ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
+  ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
 const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site', '': 'today' };
 let side = null;
@@ -410,7 +411,10 @@ function bindSearch(typed) {
   const hrefOf = (h) => (h.kind === 'enquiry' ? `#/enquiries/${h.id}` : h.kind === 'project' ? `#/p/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'person' ? '#/companies' : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : '#/my');
   const close = () => { pop?.remove(); pop = null; f.q.setAttribute('aria-expanded', 'false'); };
   f.q.setAttribute('aria-autocomplete', 'list'); f.q.setAttribute('aria-controls', 'gs-pop'); f.q.setAttribute('aria-expanded', 'false');
+  // One search (BP-R4-35): what is typed in the box goes on in the Ctrl+K finder, so both give the same list; its last
+  // line opens every result on a page.
   f.q.addEventListener('input', () => {
+    if (f.q.value.trim() && !document.querySelector('dialog[open]')) { const v = f.q.value; f.q.value = ''; close(); f.q.blur(); palette(user, { q: v, enterSearch: true }); return; }
     clearTimeout(timer);
     const v = f.q.value.trim();
     if (v.length < 2 || !store.search) { close(); return; }
