@@ -21,7 +21,7 @@ import { projectSheet } from './sheets.js';
 import { inboxView, peekProject, timelineView, watchOnline } from './u3.js';
 import { myWorkView, calendarView, playbookView } from './work.js';
 import { siteView, handoverView } from './field.js';
-import { companiesView, companyView, KINDS as CO_KINDS } from './companies.js';
+import { companiesView, companyView, peopleView, KINDS as CO_KINDS } from './companies.js';
 
 const app = $('#app');
 const bar = $('#appbar');
@@ -114,11 +114,12 @@ async function draw(fromStore) {
   // Someone is editing a cell or dragging a selection in a sheet: the redraw waits too.
   if (fromStore && gridBusy()) { clearTimeout(render.wait); render.wait = setTimeout(() => render(true), 1500); return; }
   try {
-    if (r.name === 'p' && r.id) await projectView(app, r.id, { user, listRequests, REQ_TOPICS, bindReqFiles });
+    if (r.name === 'p' && r.id) { await projectView(app, r.id, { user, listRequests, REQ_TOPICS, bindReqFiles }); if (!fromStore) { const h = $('h1', app); if (h && !app.contains(document.activeElement)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } }
     else if (r.name === 'quotes') await quotesView(app, r.id, r.id ? '' : viewSwitch('quotes', await listRequests()));
     else if (r.name === 'enquiries') await enquiries();
     else if (r.name === 'companies') await companiesView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'company' && r.id) await companyView(app, r.id);
+    else if (r.name === 'people') await peopleView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'owner') await dashboardView(app, viewSwitch('owner', await listRequests()));
     else if (r.name === 'search') await searchView(decodeURIComponent(r.id || ''));
     else if (r.name === 'today') await today();
@@ -133,7 +134,7 @@ async function draw(fromStore) {
     else if (r.name === 'mail') await mailView(app, viewSwitch('mail', await listRequests()));
     else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list');
     else await today(); // the start screen (owner, 25.11.2026)
-  } catch (e) { app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e.message))} <button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button></p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); }
+  } catch (e) { const gone = /not found|coerce|uuid/i.test(String(e?.message || '')); app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e?.message) || tr('Something went wrong. Please try again.'))} ${gone ? `<a class="btn btn-sm btn-ghost" href="#/board">${tr('Back to projects')}</a>` : `<button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button>`}</p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); }
   Object.entries(keep).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (dirty.has(id) || (!el.value && el.tagName !== 'SELECT'))) { el.value = v; if (dirty.has(id)) el.dataset.dirty = '1'; } });
   // A box someone ticked (e.g. tell the client) stays ticked through a live redraw.
   Object.entries(ticks).forEach(([id, on]) => { const el = document.getElementById(id); if (el && el.checked !== on) { el.checked = on; el.dataset.dirty = '1'; el.dispatchEvent(new Event('change', { bubbles: true })); } });
@@ -294,13 +295,13 @@ async function today() {
   const SECTIONS = [
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
     ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General')), age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
-    ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(p.next_step || '')}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
+    ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
     ['answer', 'Email came in, our move', answer, ({ p, m }) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: esc(`${m.from_name || m.from_addr}: ${m.subject || tr('(no subject)')}`), age: days(m.sent_at), late: daysSince(m.sent_at) >= 2 }), 'No email waiting for a reply.'],
     ['quotes', 'Quotes sent, no answer: chase', chase, (x) => {
       const lapse = x.validUntil ? Math.floor((new Date(`${x.validUntil}T23:59:59`) - Date.now()) / DAY) : null; // whole days left after today
       return row({ href: `#/quotes/${esc(x.id)}`, title: esc(`${x.reference}${x.customer ? ` · ${x.customer}` : ''}`), sub: `${esc(x.project)}${lapse != null && lapse <= 5 ? ` · <strong>${esc(lapse < 0 ? tr('expired') : tr('valid {n} more days', { n: lapse }))}</strong>` : ''}`, age: days(x.sentAt), late: daysSince(x.sentAt) >= 7 || (lapse != null && lapse <= 5) });
     }, 'No quote waiting for an answer.'],
-    ['soon', 'Due in the next 3 days', soon, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(p.next_step || '')}`, age: esc(tr('Due {date}', { date: fmtDay(p.due_at) })) }), 'Nothing due in the next 3 days.'],
+    ['soon', 'Due in the next 3 days', soon, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Due {date}', { date: fmtDay(p.due_at) })) }), 'Nothing due in the next 3 days.'],
     ['chase', 'Chase today (waiting on someone)', chaseToday, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`, age: esc(fmtDay(p.internal.chase_on)), late: p.internal.chase_on < new Date().toISOString().slice(0, 10) }), 'Nobody to chase today.'],
     ['waiting', `Waiting on the client for ${WAIT_DAYS}+ days: chase`, waiting, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: stageBadge(p.stage, 'staff'), age: days(p.stage_changed_at) }), 'No client has kept us waiting that long.'],
   ];
@@ -505,7 +506,7 @@ async function enquiries() {
         ${r.message ? `<p class="enq-msg">${esc(r.message)}</p>` : ''}
         <p class="enq-convert">${r.project_id
           ? `<a class="btn btn-sm btn-ghost" href="#/p/${esc(r.project_id)}">${tr('Open the project')}</a>`
-          : `<button type="button" class="btn btn-sm" data-req-convert>${tr('Turn into a project')}</button> <label class="enq-invite"><input type="checkbox" data-req-invite checked> ${tr('Email the client an invitation to the portal')}</label> <span class="note">${tr('Copies the details and openings into a portal project. Without an account on this email, the client becomes its owner when they sign up with it.')}</span>`}</p>
+          : `<label class="visually-hidden" for="rq-pname-${esc(r.id)}">${tr('Project name')}</label><input id="rq-pname-${esc(r.id)}" class="enq-pname" data-req-pname maxlength="200" placeholder="${esc(tr('Project name (optional)'))}" value=""> <button type="button" class="btn btn-sm" data-req-convert>${tr('Turn into a project')}</button> <label class="enq-invite"><input type="checkbox" data-req-invite checked> ${tr('Email the client an invitation to the portal')}</label> <span class="note">${tr('Copies the details and openings into a portal project. Without an account on this email, the client becomes its owner when they sign up with it.')}</span>`}</p>
         ${r.project_id ? '' : attachBox(r)}
         ${contactBox(r)}
         ${r.files?.length || r.files_link ? `<p class="enq-files">${(r.files || []).map((f) => `<button type="button" class="btn btn-sm btn-ghost" data-req-file="${esc(f)}">${esc(f.split('/').pop())}</button>`).join(' ')}${r.files_link ? ` <a href="${esc(r.files_link)}" target="_blank" rel="noopener noreferrer">${tr('Link to larger files')}</a>` : ''}</p>` : ''}
@@ -586,6 +587,10 @@ async function enquiries() {
     const box = b.closest('[data-req]');
     try {
       const res = await store.convertRequest(box.dataset.req, { invite: !!$('[data-req-invite]', box)?.checked });
+      const pname = $('[data-req-pname]', box)?.value.trim();
+      if (pname) await store.updateProject(res.project_id, { name: pname }).catch(() => {});
+      const rq = (await listRequests().catch(() => [])).find((x) => x.id === box.dataset.req);
+      if (rq && /(\(test\)|^\s*test\b)/i.test([rq.name, rq.company, rq.message, pname].join(' ')) && store.markProjectTest) await store.markProjectTest(res.project_id).catch(() => {});
       toast(tr(CONVERTED[res.client]?.(res) || 'Project created.'));
       location.hash = `#/p/${res.project_id}`;
     } catch (err) { b.disabled = false; toast(tr(err.message)); }
@@ -616,7 +621,11 @@ app.addEventListener('submit', (ev) => { const f = ev.target; if (!(f instanceof
 let t = null;
 // A change from someone else while you are typing on the same page (BP-K-69): your typing is kept, and you are told.
 let toldAt = 0;
+// A live redraw waits while a dialog is open, so what is typed in it stays and its OK still works (BP-R4-14).
+let heldRedraw = false;
+document.addEventListener('close', () => { if (heldRedraw && !document.querySelector('dialog[open]')) { heldRedraw = false; clearTimeout(t); t = setTimeout(() => render(true), 120); } }, true);
 store.onChange(() => {
+  if (document.querySelector('dialog[open]')) { heldRedraw = true; return; }
   clearTimeout(t); t = setTimeout(() => render(true), 120);
   const typing = [...app.querySelectorAll('textarea[data-dirty], input[data-dirty]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=date])')].some((el) => el.value.trim() && !el.closest('form[data-saving]') && (el === document.activeElement || !!el.closest('[data-stage], [data-message], [data-quick-note], .task-form, [data-cost-add]')));
   if (typing && !app.querySelector('form[data-saving]') && Date.now() - toldAt > 30000) { toldAt = Date.now(); toast(tr('Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.')); }
@@ -625,6 +634,8 @@ addEventListener('hashchange', () => render());
 // Keyboard: Ctrl+K or / finds anything, N a new project, T a task, G then a letter goes to a place, ? lists them.
 bindKeys(() => user);
 watchOnline();
+// On a phone the floating "+" steps aside while scrolling down, so it never sits on what is being read (BP-R4-49/63).
+{ let lastY = scrollY; addEventListener('scroll', () => { const b = document.querySelector('.btn.crm-new'); if (b) b.classList.toggle('is-away', scrollY > lastY + 4 && scrollY > 120); if (Math.abs(scrollY - lastY) > 4) lastY = scrollY; }, { passive: true }); }
 // The CRM opens without a connection on the live site (sw-crm.js: network first, the kept copy only offline).
 if ('serviceWorker' in navigator && location.hostname === 'brickandpane.co.uk') navigator.serviceWorker.register('/sw-crm.js', { scope: '/' }).catch(() => {});
 render();

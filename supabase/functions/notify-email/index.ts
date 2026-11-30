@@ -32,6 +32,17 @@ export const localTitle = (t: string, lang: string) => {
   const tail = PL_TAILS.find(([en]) => t.endsWith(': ' + en));
   return tail ? t.slice(0, t.length - tail[0].length) + tail[1] : t;
 };
+// The body the database wrote, in Polish (BP-R4-24): dates "Mon 21 Dec", the date words, the role, a count of openings.
+const PL_DY: Record<string, string> = { Mon: 'pon.', Tue: 'wt.', Wed: 'śr.', Thu: 'czw.', Fri: 'pt.', Sat: 'sob.', Sun: 'niedz.' };
+const PL_MON: Record<string, string> = { Jan: 'sty', Feb: 'lut', Mar: 'mar', Apr: 'kwi', May: 'maj', Jun: 'cze', Jul: 'lip', Aug: 'sie', Sep: 'wrz', Oct: 'paź', Nov: 'lis', Dec: 'gru' };
+const PL_ROLE: Record<string, string> = { owner: 'właściciel', client: 'klient', architect: 'architekt', contractor: 'wykonawca', engineer: 'inżynier' };
+export const localBody = (b: string, lang: string) => {
+  if (lang !== 'pl' || !b) return b;
+  const role = b.match(/^As (\w+)\.$/); if (role) return `Jako: ${PL_ROLE[role[1]] || role[1]}.`;
+  const ops = b.match(/^(\d+) openings?$/); if (ops) { const n = +ops[1], i = n === 1 ? 0 : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2; return `${n} ${['otwór', 'otwory', 'otworów'][i]}`; }
+  return b.replace(/\bSurvey\b/g, 'Pomiar').replace(/\bDelivery\b/g, 'Dostawa').replace(/\bFitting\b/g, 'Montaż')
+    .replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, d, n, m) => `${PL_DY[d]} ${Number(n)} ${PL_MON[m]}`);
+};
 const FRAME = {
   en: { head: 'Brick &amp; Pane · Project update', open: 'Open in your project portal', openStaff: 'Open in the CRM', foot: 'You can change email notifications in Settings in the portal.' },
   pl: { head: 'Brick &amp; Pane · Aktualizacja projektu', open: 'Otwórz w portalu projektu', openStaff: 'Otwórz w CRM', foot: 'Powiadomienia e-mail zmienisz w Ustawieniach w portalu.' },
@@ -60,7 +71,7 @@ Deno.serve(async (req) => {
     <div style="font-family:Helvetica,Arial,sans-serif;color:#1c1b1a;max-width:560px">
       <p style="font-size:13px;color:#6f6a62;margin:0 0 16px">${w.head}</p>
       <h1 style="font-size:20px;font-weight:600;margin:0 0 12px">${escape(title)}</h1>
-      ${n.body ? `<p style="font-size:15px;line-height:1.5;margin:0 0 20px">${escape(n.body)}</p>` : ''}
+      ${n.body ? `<p style="font-size:15px;line-height:1.5;margin:0 0 20px">${escape(localBody(n.body, lang))}</p>` : ''}
       <p><a href="${link}" style="display:inline-block;background:#8b3a26;color:#fff;padding:12px 18px;text-decoration:none">${profile.role === 'staff' ? w.openStaff : w.open}</a></p>
       <p style="font-size:12px;color:#6f6a62;margin-top:24px">${w.foot}</p>
     </div>`;

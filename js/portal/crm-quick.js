@@ -100,13 +100,13 @@ export function newDialog(user, kind = 'project') {
   // Who looks after the new project: the team to choose from (BP-K-51).
   if (store.listStaff) store.listStaff().then((staff) => { ['#qn-am', '#qe-am'].forEach((q) => { const sel = $(q, d); if (!sel) return; staff.filter((x) => x.id !== user.id).forEach((x) => sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.id)}">${esc(x.full_name || '')}</option>`)); }); }).catch(() => {});
   bindClose(d);
-  const show = (k) => { $$('[data-new]', d).forEach((f) => { f.hidden = f.dataset.new !== k; }); $$('[data-new-kind]', d).forEach((b) => { const on = b.dataset.newKind === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); }); $(`[data-new="${k}"] input`, d).focus(); };
+  const show = (k) => { $$('[data-new]', d).forEach((f) => { f.hidden = f.dataset.new !== k; }); $$('[data-new-kind]', d).forEach((b) => { const on = b.dataset.newKind === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }); $(`[data-new="${k}"] input`, d).focus(); };
   $$('[data-new-kind]', d).forEach((b) => b.addEventListener('click', () => show(b.dataset.newKind)));
   show(kind);
   // The dialog opens on the chosen kind, so Tab goes forward into its fields and the other kinds are one Tab back
   // or the arrow keys away (BP-R3-19: the kinds could only be reached with Shift+Tab).
   $(`[data-new-kind="${kind}"]`, d)?.focus();
-  $('.qd-tabs', d).addEventListener('keydown', (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const bs = $$('[data-new-kind]', d), i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus(); });
+  $('.qd-tabs', d).addEventListener('keydown', (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const bs = $$('[data-new-kind]', d), i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; show(nb.dataset.newKind); nb.focus(); });
   $('[data-new="project"]', d).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.name.value.trim()) { f.name.setAttribute('aria-invalid', 'true'); f.name.focus(); toast(tr('Give the project a name.'), { tone: 'error' }); return; }
@@ -157,7 +157,7 @@ export async function palette(user, { q: start = '' } = {}) {
     { kind: 'action', label: tr('New project from a call'), sub: tr('Command'), run: () => newDialog(user, 'project') },
     { kind: 'action', label: tr('New task'), sub: tr('Command'), run: () => newDialog(user, 'task') },
     ...PLACES.map(([href, l]) => ({ kind: 'place', label: tr(l), sub: tr('Go to'), href })),
-    ...projects.map((p) => ({ kind: 'project', label: `${p.ref} · ${p.name}`, sub: [tr(stage(p.stage).staffLabel || stage(p.stage).label), p.location, client(p)].filter(Boolean).join(' · '), href: `#/p/${p.id}`, hay: [p.ref, p.name, p.location, client(p), p.assignee?.full_name].join(' ') })),
+    ...projects.map((p) => ({ kind: 'project', label: `${p.ref} · ${p.name}`, sub: [p.archived_at ? tr('archived') : '', tr(stage(p.stage).staffLabel || stage(p.stage).label), p.location, client(p)].filter(Boolean).join(' · '), href: `#/p/${p.id}`, hay: [p.ref, p.name, p.location, client(p), p.assignee?.full_name].join(' ') })),
     ...reqs.map((r) => ({ kind: 'enquiry', label: `${r.ref || ''} · ${r.name || r.email}`, sub: [tr('Enquiry'), r.company, r.location].filter(Boolean).join(' · '), href: `#/enquiries/${r.id}`, hay: [r.ref, r.name, r.email, r.company, r.location, r.phone].join(' ') })),
     ...cos.map((c) => ({ kind: 'company', label: c.name, sub: tr('Company'), href: `#/company/${c.id}`, hay: [c.name, c.email, c.phone].join(' ') })),
     ...ppl.map((p) => ({ kind: 'person', label: p.full_name, sub: [tr('Person'), cos.find((c) => c.id === p.company_id)?.name].filter(Boolean).join(' · '), href: p.company_id ? `#/company/${p.company_id}` : '#/companies', hay: [p.full_name, p.email, p.phone].join(' ') })),
@@ -220,13 +220,16 @@ export const rememberRecent = (hash) => {
 // ? shows the list. Never while typing; no single letter does anything on its own (BP-R3-18: typing "motyw" outside a
 // field opened a new task). The letter shortcuts can be switched off in that list (kept in this browser).
 const GO = { t: '#/today', m: '#/my', p: '#/board', l: '#/list', e: '#/enquiries', c: '#/calendar', d: '#/owner', q: '#/quotes', o: '#/companies', i: '#/mail' };
-const keysOff = () => { try { return localStorage.getItem('bp-keys-off') === '1'; } catch { return false; } };
+export const setKeysOff = (on) => { try { localStorage.setItem('bp-keys-off', on ? '1' : ''); } catch { /* private mode */ } };
+export const keysOff = () => { try { return localStorage.getItem('bp-keys-off') === '1'; } catch { return false; } };
 export function bindKeys(getUser) {
   let g = 0, n = 0;
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"], [role=grid]') || document.querySelector('dialog[open]');
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) palette(getUser()); return; }
     if (typing || e.altKey || e.ctrlKey || e.metaKey) return;
+    // "?" works even with the letters off, so the list (and the switch to turn them back on) is never out of reach (BP-R4-07).
+    if (e.key === '?') { e.preventDefault(); keysHelp(); return; }
     if (keysOff()) return;
     if (e.key === '/') { e.preventDefault(); palette(getUser()); return; }
     if (g && Date.now() - g < 1200 && GO[e.key.toLowerCase()]) { e.preventDefault(); g = 0; location.hash = GO[e.key.toLowerCase()]; return; }
@@ -235,10 +238,9 @@ export function bindKeys(getUser) {
     n = 0;
     if (e.key === 'g') g = Date.now();
     else if (e.key === 'n') n = Date.now();
-    else if (e.key === '?') { e.preventDefault(); keysHelp(); }
   });
 }
-function keysHelp() {
+export function keysHelp() {
   const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);

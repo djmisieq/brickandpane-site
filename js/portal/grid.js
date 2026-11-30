@@ -23,6 +23,8 @@ export const GICON = {
 // CRM UI 3 (F): what the keyboard does, said once under the sheet on a computer (hidden on touch screens).
 const KEYS_HINT = 'Enter edits · Tab and arrows move · Shift+arrows select · Ctrl+C / Ctrl+V with Excel · Ctrl+Z undoes · Shift+click a header sorts by more';
 const STATES = new Map(); // grid id → selection, scroll, pending values, undo; survives a live redraw
+// The cursor goes to a row that is about to appear (a new opening: its width, BP-R4-18), once it is drawn.
+export const gridWant = (id, rowId, field) => { const st = STATES.get(id); if (st) st.want = { id: rowId, f: field, at: Date.now() }; else STATES.set(id, { sel: null, anchor: null, scroll: [0, 0], pending: {}, undo: [], filters: {}, sort: [], want: { id: rowId, f: field, at: Date.now() } }); };
 let busy = false;
 export const gridBusy = () => busy;
 const pref = (id) => { try { return JSON.parse(localStorage.getItem(`bp-grid:${id}`)) || {}; } catch { return {}; } };
@@ -184,9 +186,12 @@ export function grid(host, opt) {
       const r = rows.findIndex((x) => opt.rowId(x) === st.at.id), c = cols.findIndex((x) => x.field === st.at.f);
       if (r >= 0 && c >= 0 && st.sel) { const dr = st.anchor.r - st.sel.r, dc = st.anchor.c - st.sel.c; st.sel = { r, c }; st.anchor = { r: Math.max(0, Math.min(rows.length - 1, r + dr)), c: Math.max(0, Math.min(cols.length - 1, c + dc)) }; }
     }
+    let wanted = false;
+    if (st.want) { const r = rows.findIndex((x) => String(opt.rowId(x)) === String(st.want.id)), c = cols.findIndex((x) => x.field === st.want.f); if (r >= 0 && c >= 0) { st.sel = st.anchor = { r, c }; st.at = { id: st.want.id, f: st.want.f }; st.want = null; wanted = true; } else if (Date.now() - st.want.at > 15000) st.want = null; }
     if (!st.sel || st.sel.r >= rows.length) st.anchor = st.sel = { r: Math.min(st.sel?.r || 0, Math.max(0, rows.length - 1)), c: Math.min(st.sel?.c || 0, cols.length - 1) };
     if (st.anchor.r >= rows.length) st.anchor = { ...st.sel };
     paint(false); bind();
+    if (wanted) requestAnimationFrame(() => host.querySelector('[aria-selected="true"], .is-sel, [tabindex="0"][role=gridcell]')?.focus({ preventScroll: false }));
     opt.onDraw?.(host);
   }
 

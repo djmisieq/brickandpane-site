@@ -80,18 +80,42 @@ export const loadBoxes = async () => {
   return boxes;
 };
 let myEmail = '';
-let book = null, bookAt = 0; // address book: people, companies and who wrote to us
+// Address book (BP-R4-01): the team's mailboxes first (rank 0), then the people on this email's project (rank 1), then
+// everyone else (rank 2: people, companies, who wrote to us). Only rank 0 and 1 are ever highlighted on their own, so
+// Enter never picks someone outside the company and the project.
+let book = null, bookAt = 0;
 async function addressBook() {
   if (book && Date.now() - bookAt < 60e3) return book;
-  const [people, cos, mail] = await Promise.all([
+  await loadBoxes();
+  const [people, cos, mail, staff] = await Promise.all([
     store.listPeople ? store.listPeople().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listMail ? store.listMail({}).catch(() => []) : [],
+    store.listStaff ? store.listStaff().catch(() => []) : [],
   ]);
   const m = new Map();
-  const add = (email, name, sub = '') => { const e = String(email || '').trim(); if (!EMAIL.test(e) || m.has(e.toLowerCase())) return; m.set(e.toLowerCase(), { email: e, name: name || '', sub }); };
+  const add = (email, name, sub = '', rank = 2) => { const e = String(email || '').trim(); if (!EMAIL.test(e) || m.has(e.toLowerCase())) return; m.set(e.toLowerCase(), { email: e, name: name || '', sub, rank }); };
+  const who = (addr) => { const local = addr.split('@')[0].toLowerCase(); return staff.find((s) => String(s.full_name || '').toLowerCase().split(/\s+/)[0] === local)?.full_name || ''; };
+  (all || []).forEach((a) => add(a, /^contact@/i.test(a) ? 'Brick & Pane' : who(a), tr('Brick & Pane team'), 0));
   people.forEach((p) => add(p.email, p.full_name, p.job_title || ''));
   cos.forEach((c) => add(c.email, c.name, tr('Company')));
   mail.forEach((x) => { if (x.direction === 'in') add(x.from_addr, x.from_name); else (x.to_addrs || []).forEach((a) => add(a, '')); });
   book = [...m.values()]; bookAt = Date.now(); return book;
+}
+// The people on a project, by address (rank 1), kept for a minute per project.
+const projBook = new Map();
+async function projectAddrs(pid) {
+  if (!pid) return new Set();
+  const hit = projBook.get(pid); if (hit && Date.now() - hit.at < 60e3) return hit.set;
+  const ppl = store.projectPeople ? await store.projectPeople(pid).catch(() => []) : [];
+  const set = new Set(ppl.map((x) => String(x.person?.email || '').toLowerCase()).filter(Boolean));
+  projBook.set(pid, { at: Date.now(), set }); return set;
+}
+// Ranking: rank, then a name or address that starts with what is typed, then the rest.
+export function rankBook(list, q, projSet = new Set()) {
+  const qq = String(q || '').trim().toLowerCase(); if (!qq) return [];
+  return list.map((x) => ({ ...x, rank: x.rank === 0 ? 0 : projSet.has(x.email.toLowerCase()) ? 1 : x.rank ?? 2 }))
+    .filter((x) => `${x.name} ${x.email}`.toLowerCase().includes(qq))
+    .map((x) => ({ x, s: x.rank * 10 + (x.email.toLowerCase().startsWith(qq) || x.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(qq)) ? 0 : 5) }))
+    .sort((a, b) => a.s - b.s || a.x.email.localeCompare(b.x.email)).map((r) => r.x);
 }
 
 // ---------- state and draft ----------
@@ -143,7 +167,7 @@ async function loadDocs(pid) {
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
 // attach: titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, subject: subj0 = '', text: text0 = '', attach = [] } = {}) {
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -177,7 +201,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
-    thread: thread || (m ? m.id : null), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
+    thread: thread || (m ? m.id : null), threadIds: threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
   saveDraft(); open();
@@ -193,14 +217,15 @@ let beat = null, beatKey = null;
 function replying(on) {
   clearInterval(beat); beat = null;
   if (beatKey && store.mailReplying) store.mailReplying(beatKey, false).catch(() => {});
-  beatKey = on && st?.thread && st.mode !== 'new' ? st.thread : null;
+  beatKey = on && st?.thread && st.mode !== 'new' ? (st.threadIds?.[0] || st.thread) : null;
   if (!beatKey || !store.mailReplying) return;
   const k = beatKey;
   store.mailReplying(k, true).catch(() => {});
   beat = setInterval(() => store.mailReplying(k, true).catch(() => {}), 30000);
   // Someone else already on it: say so before two answers go out.
+  const ids = st.threadIds || [k];
   store.listMailReplying?.().then((rows) => {
-    const others = rows.filter((r) => r.thread_key === k);
+    const others = rows.filter((r) => ids.includes(r.thread_key));
     if (others.length) toast(tr('Someone else is writing a reply to this email right now. Check with them before you send.'), { tone: 'error' });
   }).catch(() => {});
 }
@@ -244,7 +269,11 @@ const rcptField = (kind, label) => `<div class="mx-rrow" data-rcpt="${kind}">
     <ul class="linker-list mx-sugg" role="listbox" id="mx-c-${kind}-list" hidden></ul>
   </div>`;
 
-function attsHtml(docs) {
+// To a supplier (BP-R4-16): documents for the client (quotations, what the client sees) are behind "Show all".
+const clientDoc = (d) => d.kind === 'quote' || d.visible_to_client || /^(Quotation|Oferta)\b/i.test(d.title || '');
+function attsHtml(docs0) {
+  const hid = st.forSupplier && !st.allDocs && docs0 ? docs0.filter((d) => clientDoc(d) && !st.picks[`doc:${d.id}`]).length : 0;
+  const docs = hid ? docs0.filter((d) => !clientDoc(d) || st.picks[`doc:${d.id}`]) : docs0;
   const pickedMail = st.mailAtts, total = totalSize(docs);
   const row = (a, key, sub = '') => `<li><label class="mx-att-opt"><input type="checkbox" data-pick="${esc(key)}" ${st.picks[key] ? 'checked' : ''}>${fileBadge(a)}<span class="mx-att-n">${esc(a.name)}</span><span class="mx-att-s">${esc([sub, fmtSize(a.size)].filter(Boolean).join(' · '))}</span></label></li>`;
   return `<fieldset class="mx-atts" data-mx-atts>
@@ -252,6 +281,7 @@ function attsHtml(docs) {
     ${pickedMail.length ? `<p class="mx-att-g">${tr('From the email')}</p><ul class="mx-att-list">${pickedMail.map((a) => row(a, a.key)).join('')}</ul>` : ''}
     ${st.project_id ? (docs == null ? `<p class="hint">${tr('Loading…')}</p>` : docs.length ? `<p class="mx-att-g">${tr('From the project’s documents')}</p><ul class="mx-att-list">${docs.map((d) => row({ name: d.title, size: d.size_bytes, type: d.mime || d.content_type || '' }, `doc:${d.id}`, d.version || '')).join('')}</ul>` : `<p class="hint">${tr('This project has no documents yet.')}</p>`)
       : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
+    ${hid ? `<p class="hint">${tr('{n} documents for the client are hidden: this email goes to a supplier.', { n: hid })} <button type="button" class="linkish" data-mx-alldocs>${tr('Show all')}</button></p>` : st.forSupplier && st.allDocs ? `<p class="mx-warn">${tr('Careful: a client quotation shows the client’s prices to the supplier.')}</p>` : ''}
     ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
     <div class="mx-att-up"><label class="btn btn-sm btn-ghost">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple hidden></label>
       <span class="hint">${tr(st.project_id ? 'The file goes into the project’s Documents (team only) and is attached from there: one copy.' : 'Choose the project first: the file is kept in its Documents and attached from there.')}</span></div>
@@ -317,6 +347,7 @@ function bindAtts(panel) {
       toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
+  $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; const slot = $('[data-mx-atts-slot]', panel); slot.innerHTML = attsHtml(docsNow); bindAtts(panel); });
   $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; saveDraft(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
 }
 function bind(panel) {
@@ -369,13 +400,15 @@ function bindRcpt(row, touch) {
   const suggest = async () => {
     const q = input.value.trim().toLowerCase();
     if (q.length < 1) { shut(); return; }
-    const all = await addressBook();
+    const [book0, projSet] = await Promise.all([addressBook(), projectAddrs(st.project_id)]);
     if (input.value.trim().toLowerCase() !== q) return; // typed on while the book loaded: a newer call draws the list
     itemsFor = q;
-    items = all.filter((x) => !st[kind].some((a) => a.toLowerCase() === x.email.toLowerCase()) && `${x.name} ${x.email}`.toLowerCase().includes(q)).slice(0, 6);
+    items = rankBook(book0.filter((x) => !st[kind].some((a) => a.toLowerCase() === x.email.toLowerCase())), q, projSet).slice(0, 6);
     if (!items.length) { shut(); return; }
-    list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.sub].filter(Boolean).join(' · '))}</span></li>`).join('');
-    list.hidden = false; input.setAttribute('aria-expanded', 'true'); box.classList.add('is-suggesting'); active = 0; mark();
+    list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt${x.rank === 2 ? ' is-outside' : ''}" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.rank === 1 ? tr('on this project') : x.sub, x.rank === 2 ? tr('outside the company and the project') : ''].filter(Boolean).join(' · '))}</span></li>`).join('');
+    // Someone outside is never highlighted by itself: Enter then takes only what is typed (BP-R4-01).
+    list.hidden = false; input.setAttribute('aria-expanded', 'true'); box.classList.add('is-suggesting'); active = items[0].rank < 2 ? 0 : -1; mark();
+    if (active < 0) input.removeAttribute('aria-activedescendant');
   };
   const pick = (x) => { if (!x) return; add(x.email); input.value = ''; shut(); redraw(); input.focus(); };
   input.addEventListener('input', () => { if (/[,;]\s*$/.test(input.value)) { if (add(input.value)) { input.value = ''; redraw(); } shut(); return; } clearTimeout(input._t); input._t = setTimeout(suggest, 80); });
@@ -413,8 +446,10 @@ async function toReview() {
   if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
   if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
   docsNow = await loadDocs(st.project_id);
+  const projSet = await projectAddrs(st.project_id);
+  st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   if (!wrap) return;
-  st.step = 'review'; draw();
+  st.step = 'review'; st.replyOk = false; draw();
 }
 
 // What the person wrote themselves: before the quoted or forwarded email, without "> " lines.
@@ -428,6 +463,7 @@ function drawReview(panel) {
     !ownText(st.text) ? tr('There is no message of your own.') : '',
     total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
     [...st.to, ...st.cc].some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
+    (st.outside || []).length ? tr('Outside Brick & Pane and this project: {list}. Check the address before you send.', { list: st.outside.join(', ') }) : '',
   ].filter(Boolean);
   panel.innerHTML = `<div class="mx-cform mx-review" data-mx-review-step>
     <span class="mx-c-grip" aria-hidden="true"></span>
@@ -457,6 +493,17 @@ function drawReview(panel) {
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    // Someone else answering the same email: said here, and a second click sends anyway (BP-R4-04).
+    if (!st.replyOk && st.thread && st.mode !== 'new' && store.listMailReplying) {
+      const ids = st.threadIds || [st.thread];
+      const others = (await store.listMailReplying().catch(() => [])).filter((r) => ids.includes(r.thread_key));
+      if (others.length) {
+        st.replyOk = true; btn.disabled = false; btn.removeAttribute('aria-busy');
+        const names = [...new Set(others.map((r) => r.name).filter(Boolean))].join(', ');
+        $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<p class="mx-warn" role="alert">${esc(names ? tr('{names} is writing a reply to this email right now.', { names }) : tr('Someone else is writing a reply to this email right now. Check with them before you send.'))}</p>`);
+        $('span', btn).textContent = tr('Send anyway'); btn.focus(); return;
+      }
+    }
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     if (st.forward_of) payload.forward_of = st.forward_of;
     if (files.length) payload.attachments = files.map((a) => a.ref);

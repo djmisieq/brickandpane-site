@@ -97,6 +97,9 @@ function enquiryList(list) {
 
 async function detail(id) {
   if (id !== lastProjectId) { activeTab = 'overview'; lastProjectId = id; }
+  // A link to a tab, from the bell (BP-R4-47): #/p/<id>?tab=messages.
+  const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1];
+  if (wantTab && ['overview', 'documents', 'changes', 'messages', 'timeline'].includes(wantTab)) { activeTab = wantTab; history.replaceState(history.state, '', location.hash.replace(/[?&]tab=\w+/, '')); }
   const d = await store.getProject(id);
   document.title = `${d.project.name} | Brick & Pane`;
   const c = counts(d, 'client', user);
@@ -359,6 +362,9 @@ function settings() {
 }
 
 let timer = null;
-store.onChange(() => { clearTimeout(timer); timer = setTimeout(() => render(true), 120); });
+// A live redraw waits while a dialog is open (BP-R4-14).
+let heldRedraw = false;
+document.addEventListener('close', () => { if (heldRedraw && !document.querySelector('dialog[open]')) { heldRedraw = false; clearTimeout(timer); timer = setTimeout(() => render(true), 120); } }, true);
+store.onChange(() => { if (document.querySelector('dialog[open]')) { heldRedraw = true; return; } clearTimeout(timer); timer = setTimeout(() => render(true), 120); });
 addEventListener('hashchange', () => render());
 render();

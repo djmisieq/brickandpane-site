@@ -1344,6 +1344,8 @@ test('duplicates: two records of one company are found and merged, people and li
     await page.goto('/admin.html#/companies');
     await page.locator('#co-name').fill(name);
     await page.locator('[data-co-new] button[type="submit"]').click();
+    // The second spelling is the same company (BP-K-57): the CRM says so once, a second press makes it anyway.
+    if (name.startsWith('ACME')) { await expect(page.locator('.toast').last()).toContainText('already in the CRM'); await page.locator('[data-co-new] button[type="submit"]').click(); }
     await expect(page.locator('h1')).toHaveText(name);
     await page.locator('#co-pname').fill(`Person at ${name}`);
     await page.locator('[data-person-add] button[type="submit"]').click();
@@ -1473,7 +1475,7 @@ test('U2: typing @ in a team update lists the team and says who will be told', a
   await expect(page.locator('#qn-body-mentions li').first()).toContainText('Tom Reid');
   await page.locator('#qn-body').press('Enter');
   await expect(page.locator('#qn-body')).toHaveValue(/@Tom $/);
-  await expect(page.locator('.mention-who').first()).toContainText('Tom Reid');
+  await expect(page.locator('#qn-body-mentions + .mention-who')).toContainText('Tom Reid');
 });
 
 // ---------- UX audit 27.11.2026, stage U3 ----------
