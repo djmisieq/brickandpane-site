@@ -63,10 +63,23 @@ export const fallbackAttachments = (parsed: any) => ((parsed?.attachments ?? [])
   .map((att) => ({ name: displayName(att.filename ?? ''), type: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType! : 'application/octet-stream', size: (att.content as ArrayBuffer)?.byteLength ?? 0, part: null, path: null }))
   .slice(0, 50);
 
+// Only retain headers used by mail rules. Other headers can contain personal
+// routing details, signatures or long transport traces.
+const CLASSIFICATION_HEADERS = new Set([
+  'auto-submitted', 'x-autoreply', 'list-id', 'precedence',
+  'content-type', 'return-path', 'original-message-id',
+]);
+
 // What the CRM keeps of one mail.
 export async function toRow(raw: Uint8Array, account: Account, folder: string, uidvalidity: number, uid: number, tooLarge: boolean) {
   const m = await PostalMime.parse(raw);
   const from = flat(m.from as Addr)[0] ?? { address: '', name: '' };
+  const classificationHeaders: Record<string, string> = {};
+  for (const { key, value } of m.headers ?? []) {
+    if (CLASSIFICATION_HEADERS.has(key) && !Object.hasOwn(classificationHeaders, key)) {
+      classificationHeaders[key] = value.trim().slice(0, 1000);
+    }
+  }
   return {
     parsed: m,
     row: {
@@ -74,6 +87,7 @@ export async function toRow(raw: Uint8Array, account: Account, folder: string, u
       message_id: m.messageId?.trim().slice(0, 500) || null,
       in_reply_to: m.inReplyTo?.trim().slice(0, 500) || null,
       refs: (m.references ?? '').slice(0, 4000),
+      classification_headers: classificationHeaders,
       direction: directionOf(from.address, account.address, folder, [...flat(m.to as Addr[]), ...flat(m.cc as Addr[])].map((a) => a.address)),
       from_addr: from.address, from_name: from.name.slice(0, 200),
       to_addrs: flat(m.to as Addr[]).map((a) => a.address).slice(0, 100),
@@ -133,11 +147,15 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
       counts.accounts++;
       for (const folder of a.folders) {
         const uidvalidity = await imap.examine(folder);
-        const { data: st } = await supabase.from('mail_folder_state').select('*').eq('account_id', a.id).eq('folder', folder).maybeSingle();
+        const { data: st, error: stateError } = await supabase.from('mail_folder_state').select('*').eq('account_id', a.id).eq('folder', folder).maybeSingle();
+        if (stateError) throw new Error(`read cursor: ${stateError.message}`);
         const fresh = !st || Number(st.uidvalidity) !== uidvalidity;
         let last = fresh ? 0 : Number(st.last_uid);
         const uids = (fresh ? await imap.search(`SINCE ${imapDate(new Date(a.since))}`) : await imap.search(`UID ${last + 1}:*`)).filter((u) => u > last);
-        if (fresh) await supabase.from('mail_folder_state').upsert({ account_id: a.id, folder, uidvalidity, last_uid: 0 });
+        if (fresh) {
+          const { error } = await supabase.from('mail_folder_state').upsert({ account_id: a.id, folder, uidvalidity, last_uid: 0 });
+          if (error) throw new Error(`initialize cursor: ${error.message}`);
+        }
         let stop = false;
         for (let i = 0; i < uids.length && !stop; i += CHUNK) {
           const chunk = uids.slice(i, i + CHUNK);
@@ -146,20 +164,29 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
           for (const uid of chunk) {
             const h = byUid.get(uid);
             counts.scanned++;
-            let wanted = !!h;
-            if (h && a.mode === 'known') {
-              const hp = h.data ? await PostalMime.parse(h.data) : null;
-              wanted = !!hp && isKnown(known!, [...flat(hp.from as Addr), ...flat(hp.to as Addr[]), ...flat(hp.cc as Addr[])].map((x) => x.address));
+            if (!h || (a.mode === 'known' && !h.data)) {
+              if ((await imap.search(`UID ${uid}:*`)).includes(uid)) throw new Error(`Mail headers unavailable for UID ${uid}.`);
+              last = uid;
+              continue;
             }
-            if (!wanted) { counts.skipped++; last = uid; continue; }
+            if (a.mode === 'known') {
+              const hp = await PostalMime.parse(h.data!);
+              const addresses = [...flat(hp.from as Addr), ...flat(hp.to as Addr[]), ...flat(hp.cc as Addr[])].map((x) => x.address);
+              if (!isKnown(known!, addresses)) { counts.skipped++; last = uid; continue; }
+            }
             if (budget <= 0 || Date.now() - started > TIME_BUDGET) { stop = true; break; }
-            const big = h!.size > MAX_FETCH;
+            const big = h.size > MAX_FETCH;
             const [body] = await imap.fetch([uid], big ? 'BODY.PEEK[HEADER]' : 'BODY.PEEK[]');
             if (body?.data) {
               const { parsed, row } = await toRow(body.data, a, folder, uidvalidity, uid, big);
-              const dup = row.message_id ? (await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle()).data : null;
+              const byMessageId = async () => {
+                if (!row.message_id) return null;
+                const { data, error } = await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle();
+                if (error) throw new Error(`find mail: ${error.message}`);
+                return data;
+              };
+              let dup = await byMessageId();
               // Already in the CRM from another mailbox: this mailbox and folder hold it too (0066).
-              if (dup) await supabase.from('mail_message_boxes').upsert({ message_id: dup.id, account_id: a.id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
               if (!dup) {
                 // Where the attachments are, not their bytes: they stay in Zimbra (mail-attachment fetches one on demand).
                 const bs = await imap.bodystructure(uid).catch(() => null);
@@ -167,12 +194,27 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
                 const ins = await supabase.from('mail_messages').insert({ ...row, attachments });
                 if (ins.error && ins.error.code !== '23505') throw new Error(`save: ${ins.error.message}`);
                 if (!ins.error) counts.saved++;
+                else {
+                  dup = await byMessageId();
+                  if (!dup) {
+                    const { data: existing, error } = await supabase.from('mail_messages').select('id')
+                      .eq('account_id', a.id).eq('folder', folder).eq('uidvalidity', uidvalidity).eq('uid', uid).maybeSingle();
+                    if (error || !existing) throw new Error(`verify duplicate: ${error?.message ?? ins.error.message}`);
+                  }
+                }
+              }
+              if (dup) {
+                const { error } = await supabase.from('mail_message_boxes').upsert({ message_id: dup.id, account_id: a.id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
+                if (error) throw new Error(`save mailbox copy: ${error.message}`);
               }
               budget--;
+            } else if ((await imap.search(`UID ${uid}:*`)).includes(uid)) {
+              throw new Error(`Mail body unavailable for UID ${uid}.`);
             }
             last = uid;
           }
-          await supabase.from('mail_folder_state').update({ last_uid: last }).eq('account_id', a.id).eq('folder', folder);
+          const { error } = await supabase.from('mail_folder_state').update({ last_uid: last }).eq('account_id', a.id).eq('folder', folder);
+          if (error) throw new Error(`save cursor: ${error.message}`);
         }
         if (stop) break;
         // What Zimbra says about the mails the CRM already has here (0061): read or answered in the webmail, or no longer
