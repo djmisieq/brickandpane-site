@@ -38,11 +38,10 @@ test('architect and staff see each other’s changes live', async ({ page, conte
   // Staff gets notified, moves the stage and replies.
   await expect(staff.locator('.notif-count')).toBeVisible();
   await staff.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  // The acceptance moved the project by itself (0072, BP-R3-01): no stage to set by hand.
+  await expect(staff.locator('.project-card')).toContainText('Order confirmed');
   await staff.locator('[data-stage] button[type="submit"]').click();
   await expect(staff.locator('.toast')).toContainText('Choose the new stage');
-  await staff.selectOption('#ctl-stage', 'accepted');
-  await staff.fill('#ctl-note', 'Order confirmed.');
-  await staff.locator('[data-stage] button[type="submit"]').click();
   await staff.locator('[data-tab="messages"]').click();
   // Staff start on an internal note, so a call note never reaches the client by accident (audit K6).
   await expect(staff.locator('.composer-mode input[value="internal"]')).toBeChecked();
