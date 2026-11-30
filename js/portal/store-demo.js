@@ -309,6 +309,7 @@ export const store = {
     save(s);
   },
   async listOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ ...c, project: s.projects.find((p) => p.id === c.project_id) })).sort((a, b) => String(b.ordered_at).localeCompare(String(a.ordered_at))); },
+  async stageOf(pid) { return load().projects.find((p) => p.id === pid)?.stage || null; },
   async listPayments(pid) { const s = load(); return (s.payments || []).filter((x) => x.project_id === pid); },
   async paymentsMismatch() { return []; },
   async deleteCost(id) { const s = load(); needStaff(s); s.costs = (s.costs || []).filter((x) => x.id !== id); save(s); },

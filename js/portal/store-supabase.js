@@ -245,6 +245,7 @@ export const store = {
   async updateCostOrder(id, patch = {}) { const up = {}; ['confirmed_on', 'eta', 'sent_on', 'shipped_on', 'delivered_on'].forEach((k) => { if (k in patch) up[k] = patch[k] || null; }); ok(await sb.from('supplier_quotes').update(up).eq('id', id)); emit(); },
   // Every order placed, over all projects (the Purchases screen).
   async listOrders() { return ok(await sb.from('supplier_quotes').select('*, project:projects(id, ref, name, archived_at)').not('po_number', 'is', null).order('ordered_at', { ascending: false }).limit(1000)) || []; },
+  async stageOf(pid) { return ok(await sb.from('projects').select('stage').eq('id', pid).maybeSingle())?.stage || null; },
   async listPayments(pid) { return ok(await sb.from('payments').select('*').eq('project_id', pid).order('due_date')) || []; },
   async paymentsMismatch() { return ok(await sb.rpc('payments_mismatch')) || []; },
   async nextQuoteReference() { return ok(await sb.rpc('next_quote_reference')); },

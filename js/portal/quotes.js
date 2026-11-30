@@ -1406,7 +1406,7 @@ async function toProject(q, pid, file, tot) {
   await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Oferta' : 'Quotation'} ${q.reference}`, amount: tot.net, vat_rate: q.vatRate, approval: true, visible: true, quote_id: q.id });
   await store.updateInternal(pid, { value_gbp: tot.net });
   // Only the instalments are needed here, not the whole project (BP-R4-38: the send took 10–20 s).
-  const d = store.listPayments ? { payments: await store.listPayments(pid) } : await store.getProject(pid);
+  const d = store.listPayments && store.stageOf ? { payments: await store.listPayments(pid), project: { stage: await store.stageOf(pid) } } : await store.getProject(pid);
   // Payments only into an empty schedule: a revision must not double them. A revision re-prices the schedule while
   // nothing is paid and it has the quotation's stages (BP-K-43: rev 01 at £7,500 left instalments of £5,100).
   const base = q.paymentOnGross ? tot.gross : tot.net; // as the PDF reckons them

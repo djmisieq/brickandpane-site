@@ -2202,7 +2202,7 @@ const PL_R5 = {
 "Sent to the supplier": "Wysłane do dostawcy",
 "Confirmed": "Potwierdzone",
 "On its way": "W drodze",
-"Still to come": "W toku",
+"Still to come": "Jeszcze nie dotarło",
 "Mark delivered": "Oznacz: dostarczone",
 "Mark on its way": "Oznacz: w drodze",
 "Mark confirmed": "Oznacz: potwierdzone",
