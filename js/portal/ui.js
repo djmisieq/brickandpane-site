@@ -1,7 +1,7 @@
 // Shared UI for the client portal and the staff CRM.
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
   stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
@@ -32,7 +32,7 @@ export async function renderAppBar(el, user, area) {
         <a class="appbar-title" href="${home}">${area === 'admin' ? tr('Projects CRM') : tr(user.account_type === 'homeowner' ? 'Your orders' : 'Your projects')}</a>
         ${area === 'admin' ? `<form class="crm-gsearch" role="search" data-gsearch><label class="visually-hidden" for="crm-gq">${tr('Search the CRM')}</label><input id="crm-gq" name="q" type="search" placeholder="${tr('Search projects, enquiries, quotes')}" autocomplete="off"></form>` : ''}
         <div class="appbar-actions">
-          ${area === 'portal' ? `<a class="btn btn-sm" href="#/new">${tr(user.account_type === 'homeowner' ? 'Add your opening' : 'New project')}</a>` : ''}
+          ${area === 'portal' ? `<a class="btn btn-sm" href="#/new${route().name === 'p' && route().id ? `/${esc(route().id)}` : ''}">${tr(user.account_type === 'homeowner' ? 'Add your opening' : 'New project')}</a>` : ''}
           <div class="notif">
             <button type="button" class="notif-btn" aria-expanded="false" aria-controls="notif-panel" aria-label="${tr('Notifications')}${unread ? `, ${tr('{n} unread', { n: unread })}` : ''}">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
@@ -42,7 +42,7 @@ export async function renderAppBar(el, user, area) {
               <div class="notif-head"><strong>${tr('Notifications')}</strong>${unread ? `<button type="button" class="linkish" data-read-all>${tr('Mark all read')}</button>` : ''}</div>
               <ul class="notif-list">${notes.length ? notes.map((n) => `
                 <li class="${n.read_at ? '' : 'is-unread'}"><a href="${area === 'admin' ? 'admin.html' : 'portal.html'}#/${n.project_id ? `p/${esc(n.project_id)}` : area === 'admin' ? 'my' : ''}" data-note="${esc(n.id)}">
-                  <span class="notif-title">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${ic('bell')}<span>${tr('Nothing yet.')}</span></li>`}
+                  <span class="notif-title">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="notif-body">${esc(noteBody(n.body))}</span>` : ''}<span class="notif-time">${ago(n.created_at)}</span></a></li>`).join('') : `<li class="notif-empty">${ic('bell')}<span>${tr('Nothing yet.')}</span></li>`}
               </ul>
             </div>
           </div>
@@ -80,8 +80,12 @@ export async function renderAppBar(el, user, area) {
 export function pipeline(project, events, audience = 'trade') {
   const reached = {};
   events.forEach((e) => { if (!reached[e.to_stage]) reached[e.to_stage] = e.created_at; }); // first time each stage was reached
-  const cur = stageIndex(project.stage);
+  // A closed or completed project shows its road as walked (BP-K-35/BP-R3-09); a survey done ticks its step even
+  // before the stage moves on (BP-R3-13).
+  const ended = ['closed', 'completed'].includes(project.stage);
+  const cur = ended ? STAGES.length : stageIndex(project.stage);
   const side = cur < 0 ? stage(project.stage) : null;
+  const surveyed = project.survey_at && project.survey_at <= new Date().toISOString();
   return `
     <div class="pipeline" aria-label="${tr('Project pipeline')}">
       ${side ? `<p class="pipeline-side">${stageBadge(project.stage, audience)} ${esc(tr(side.client))}</p>` : ''}
@@ -89,7 +93,8 @@ export function pipeline(project, events, audience = 'trade') {
         <div class="pipeline-phase">
           <h3 class="pipeline-phase-title">${tr(ph)}</h3>
           <ol>${STAGES.map((s, i) => ({ s, i })).filter(({ s }) => s.phase === ph).map(({ s, i }) => {
-            const st = i < cur ? (reached[s.id] ? 'done' : 'skipped') : i === cur ? 'current' : 'todo';
+            const st = (ended && (reached[s.id] || s.id === 'completed')) || (s.id === 'survey' && surveyed) ? 'done' : ended ? 'skipped' : i < cur ? (reached[s.id] ? 'done' : 'skipped') : i === cur ? 'current' : 'todo';
+            if (s.id === 'survey' && surveyed && !reached[s.id]) reached[s.id] = project.survey_at;
             return `<li class="ps ps-${st}${s.court === 'you' ? ' ps-you' : ''}" ${st === 'current' ? 'aria-current="step"' : ''}>
               <span class="ps-dot" aria-hidden="true"></span>
               <span class="ps-label">${esc(stageLabel(s.id, audience))}</span>
@@ -106,6 +111,7 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
   const due = project.due_at && s.court === 'us'
     ? `<li><span>${tr('Next update by')}</span><span>${fmtDay(project.due_at)}</span></li>` : '';
   const dates = [
+    project.survey_at ? `<li><span>${tr('Survey')}</span><span>${fmtDay(project.survey_at)}</span></li>` : '',
     project.delivery_at ? `<li><span>${tr('Delivery')}</span><span>${fmtDay(project.delivery_at)}</span></li>` : '',
     project.install_at ? `<li><span>${tr('Fitting')}</span><span>${fmtDay(project.install_at)}</span></li>` : '',
   ].join('');
@@ -219,7 +225,7 @@ export function documentsPanel(d, viewer, user = null) {
           <span class="doc-kind">${esc(tr(DOC_KINDS[doc.kind] || 'Document'))}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
           <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(docTitle(doc.title))}</button>${amount}</span>
           <span class="doc-meta">${fmtDate(doc.created_at)} · ${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
-          ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.on_behalf ? ` ${tr('on the client’s behalf')}` : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
+          ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.actor?.role === 'staff' ? '' : ` ${tr('in the portal')}`}${last.on_behalf ? tr(', for their client') : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
         </div>
         <div class="doc-side">
           ${status}
@@ -297,7 +303,7 @@ export function messagesPanel(d, user) {
       </div>` : ''}
       <label for="msg-body" class="visually-hidden">${tr('Message')}</label>
       <textarea id="msg-body" name="body" rows="3" required enterkeyhint="send" placeholder="${tr(staff ? 'Write to the client…' : 'Write a message…')}"></textarea>
-      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : 'Brick & Pane gets an email.')}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
+      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : d.project.assignee?.full_name ? 'Goes to {who} (your contact at Brick & Pane), who gets an email.' : 'Brick & Pane gets an email.', { who: (d.project.assignee?.full_name || '').split(' ')[0] })}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
     </form>`;
 }
 
@@ -393,7 +399,7 @@ export function bindDetail(root, d, refresh) {
     $('button[type=submit]', composer).textContent = tr(internal ? 'Save internal note' : (radio ? 'Send to client' : 'Send'));
     // Who gets it, by name and address (BP-K-17): the client members of the project, or nobody yet.
     const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => [m.user.full_name, m.user.email].filter(Boolean).join(' · '));
-    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : tr('Brick & Pane gets an email.');
+    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : d.project.assignee?.full_name ? tr('Goes to {who} (your contact at Brick & Pane), who gets an email.', { who: d.project.assignee.full_name.split(' ')[0] }) : tr('Brick & Pane gets an email.');
     composer.body.placeholder = tr(internal ? 'Internal note — staff only…' : (radio ? 'Write to the client…' : 'Write a message…'));
   };
   if (composer) {

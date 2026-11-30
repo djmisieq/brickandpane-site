@@ -116,10 +116,15 @@ const openFolds = new Set(['companies']);
 
 // The client on the card: the portal owner, or who the project waits for.
 // The schedule against the quotation in force (BP-K-43): the instalments should add up to it, net or with VAT.
+// What a project holds, in words (project_footprint, 0072): "2 tasks, 1 instalment, 3 emails".
+const FOOT = { documents: 'document||documents', messages: 'message||messages', emails: 'email||emails', tasks: 'task||tasks', instalments: 'instalment||instalments', people: 'person||people', clients: 'client account||client accounts', openings: 'opening||openings', bookings: 'booking||bookings', supplier_quotes: 'supplier quote||supplier quotes', quotes: 'quotation||quotations' };
+export const footprintText = (h) => Object.entries(h || {}).map(([k, n]) => `${n} ${tr(FOOT[k] || k, { n })}`).join(', ');
 const quoteInForce = (d) => (d.documents || []).filter((x) => x.kind === 'quote' && x.amount && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
 function payWarn(d) {
   const q = quoteInForce(d), pays = d.payments || [];
-  if (!q || !pays.length) return '';
+  if (!pays.length) return '';
+  // Instalments with no quotation in force (it was withdrawn): the client would still be asked to pay (BP-K-43/BP-R3-08).
+  if (!q) { const due = pays.filter((x) => !x.paid_at); return due.length ? `<p class="pay-warn" role="alert">${esc(tr('{n} unpaid instalments ({sum}) but no quotation in force: delete them or send a quotation.', { n: due.length, sum: fmtMoney(due.reduce((t, x) => t + Number(x.amount || 0), 0)) }))}</p>` : ''; }
   const sum = pays.reduce((t, x) => t + Number(x.amount || 0), 0), net = Number(q.amount), gross = Math.round(net * (1 + (q.vat_rate == null ? 20 : Number(q.vat_rate)) / 100));
   if (Math.abs(sum - net) <= 1 || Math.abs(sum - gross) <= 1) return '';
   const unpaid = pays.some((x) => !x.paid_at);
@@ -134,7 +139,7 @@ export const crmClient = (pco) => {
 };
 const headClient = (p, invites = [], pco = null, members = []) => {
   // The portal account in the Client role counts too, not only the owner (BP-K-23).
-  const c = clientOf(p) || (members.find((m) => m.role === 'client' && m.user && m.user.role !== 'staff') || members.find((m) => m.role === 'owner' && m.user && m.user.role !== 'staff'))?.user || null;
+  const c = clientOf(p) || (members.find((m) => m.role === 'client' && m.user && m.user.role !== 'staff') || members.find((m) => m.role === 'owner' && m.user && m.user.role !== 'staff') || members.find((m) => m.user && m.user.role !== 'staff'))?.user || null; // any client account on the team (BP-K-23)
   if (c) return `${esc(c.full_name || '')}${c.company ? `, ${esc(c.company)}` : ''}${c.account_type ? ` · ${esc(tr(ACCOUNT_TYPES[c.account_type] || ''))}` : ''}`;
   const inv = invites.find((i) => i.make_owner) || invites[0];
   const crm = crmClient(pco);
@@ -284,7 +289,8 @@ export async function projectView(app, id, ctx) {
   const p = d.project, wait = d.internal || {};
   document.title = `${p.ref} · ${p.name} | CRM`;
   const nextIdx = STAGES.findIndex((s) => s.id === p.stage) + 1;
-  const suggested = STAGES[nextIdx]?.id || null;
+  // A closed or held project has no next stage (BP-R3-09: closed showed "Next stage: Received").
+  const suggested = nextIdx > 0 ? STAGES[nextIdx]?.id || null : null;
   const c = counts(d, 'staff', user);
   const tabCount = (tid) => (tid === 'documents' ? c.documents : tid === 'changes' ? c.changes : tid === 'messages' ? c.messages : tid === 'mail' ? mail?.length : tid === 'money' ? pq.length + (costs.costs?.length || 0) : 0);
   const tabLabel = (tid, label) => `<span>${tr(label)}</span>${tabCount(tid) ? ` <span class="tab-n">${tabCount(tid)}</span>` : ''}`;
@@ -314,7 +320,9 @@ export async function projectView(app, id, ctx) {
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
         <div class="ph-title"><h1 class="app-h1">${esc(p.name)}</h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
-          ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}</div>
+          ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}
+          ${p.merged_into ? `<p class="callout" data-merged>${tr('Merged into another project: everything on it moved there.')} <a href="#/p/${esc(p.merged_into)}">${tr('Open that project')}</a></p>` : p.archived_at ? `<p class="callout" data-archived>${tr('In the archive: off the board, still found by the search.')}</p>` : ''}
+          ${payWarn(d)}</div>
         <div class="ph-bar">
           <div class="head-acts" role="group" aria-label="${esc(tr('Contact and site'))}">
             ${phoneOf(pco, src) ? `<a class="ph-act" href="tel:${esc(phoneOf(pco, src).replace(/[^\d+]/g, ''))}"><span class="ph-ico">${PI.phone}</span><span class="ph-lab">${tr('Call now')}</span></a>` : ''}
@@ -363,6 +371,7 @@ export async function projectView(app, id, ctx) {
             <form data-dates>
               <p class="hint">${tr('What the client sees:')}</p>
               <div class="field-row">
+                <div class="field"><label for="ctl-sur">${tr('Survey')}</label><input id="ctl-sur" name="survey" type="date" value="${p.survey_at ? p.survey_at.slice(0, 10) : ''}"></div>
                 <div class="field"><label for="ctl-del">${tr('Delivery')}</label><input id="ctl-del" name="delivery" type="date" value="${p.delivery_at ? p.delivery_at.slice(0, 10) : ''}"></div>
                 <div class="field"><label for="ctl-ins">${tr('Fitting')}</label><input id="ctl-ins" name="install" type="date" value="${p.install_at ? p.install_at.slice(0, 10) : ''}"></div>
               </div>
@@ -496,9 +505,21 @@ export async function projectView(app, id, ctx) {
         const ref = (await askText(tr('Merge {ref} into which project? Type its reference (e.g. BP-2026-0027).', { ref: p.ref }), all.map((x) => `${x.ref} · ${x.name}`))) || '';
         const into = all.find((x) => x.ref.toUpperCase() === ref.trim().split(/\s/)[0].toUpperCase());
         if (!into) { if (ref) toast(tr('No project with that reference.'), { tone: 'error' }); return; }
-        await store.mergeProjects(p.id, into.id); toast(tr('Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.', { ref: into.ref }), { tone: 'ok' }); location.hash = `#/p/${into.id}`; return;
+        // Say what moves before it moves (BP-R3-06), then show the project it went into at once.
+        const held = store.projectFootprint ? await store.projectFootprint(p.id).catch(() => ({})) : {};
+        const ok = await askText(tr('Merge {from} into {into}?', { from: p.ref, into: into.ref }), [], { text: false, note: `${footprintText(held) || tr('Nothing on it yet.')} ${tr('It all moves to {ref}; {from} goes to the archive with a link to it.', { ref: into.ref, from: p.ref })}` });
+        if (!ok) return;
+        await store.mergeProjects(p.id, into.id); location.hash = `#/p/${into.id}`; toast(tr('Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.', { ref: into.ref }), { tone: 'ok' }); return;
       }
       if (k === 'delete') {
+        // Only an empty project goes for good (BP-R3-04): what it holds is named, and archiving is offered instead.
+        const held = store.projectFootprint ? await store.projectFootprint(p.id).catch(() => ({})) : {};
+        const keep = { ...held }; delete keep.openings;
+        if (Object.keys(keep).length) {
+          const ok = await askText(tr('{ref} is not empty: {what}. Archive it instead?', { ref: p.ref, what: footprintText(keep) }), [], { text: false, note: tr('An archived project is off the board, still found by the search, and can be restored.') });
+          if (ok) { await store.archiveProject(p.id, true); toast(tr('Archived: off the board, still found by the search.'), { tone: 'ok', undo: () => store.archiveProject(p.id, false) }); }
+          return;
+        }
         const typed = await askText(tr('Delete {ref} for good? Type the reference to confirm. A project with a quotation sent, a payment or emails is archived instead.', { ref: p.ref }));
         if (!typed) return;
         await store.deleteProject(p.id, typed); toast(tr('Project deleted.'), { tone: 'ok' }); location.hash = '#/board';
@@ -509,9 +530,20 @@ export async function projectView(app, id, ctx) {
   $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.updateDocument(c.dataset.docVis, { visible_to_client: c.checked }); toast(tr(c.checked ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' }); } catch (err) { c.checked = !c.checked; toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel))));
   $$('[data-doc-withdraw]', app).forEach((b) => b.addEventListener('click', async () => {
-    const why = await askText(tr('Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.'));
+    // What happens to the project and its unpaid instalments is asked with the reason (BP-R3-08).
+    const p = d.project, unpaid = (d.payments || []).filter((x) => !x.paid_at);
+    const otherPending = (d.documents || []).some((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at && x.id !== b.dataset.docWithdraw);
+    const choices = [];
+    if (['quote_issued', 'accepted'].includes(p.stage) && !otherPending) choices.push({ name: 'back', label: tr('The project goes to'), value: 'in_review', options: [['in_review', tr(stage('in_review').label)], ['clarification', tr(stage('clarification').label)], ['on_hold', tr(stage('on_hold').label)], ['closed', tr(stage('closed').label)], ['', tr('Stays at {stage}', { stage: tr(stage(p.stage).label) })]] });
+    if (unpaid.length) choices.push({ name: 'unpaid', label: tr('Unpaid instalments ({n})', { n: unpaid.length }), value: 'delete', options: [['delete', tr('Delete them')], ['keep', tr('Keep them')]] });
+    const a = await askText(tr('Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.'), [], choices.length ? { choices } : {});
+    const why = typeof a === 'string' ? a : a?.text;
     if (!why) return;
-    try { await store.withdrawQuoteDoc(b.dataset.docWithdraw, why); toast(tr('Quotation withdrawn.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try {
+      if (store.withdrawQuoteOffer && choices.length) await store.withdrawQuoteOffer(b.dataset.docWithdraw, why, a.back || null, a.unpaid || 'keep');
+      else await store.withdrawQuoteDoc(b.dataset.docWithdraw, why);
+      toast(tr('Quotation withdrawn.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-more-act]', app).forEach((b) => b.addEventListener('click', () => {
     more.open = false; const k = b.dataset.moreAct;
@@ -619,7 +651,7 @@ export async function projectView(app, id, ctx) {
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    try { await store.updateProject(id, { delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) }); closeSheet(); toast(tr('Dates saved. Client notified.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.updateProject(id, { survey_at: iso(f.survey.value), delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) }); closeSheet(); toast(tr('Dates saved. Client notified.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   const bf = $('[data-booking-add]', app);
   bf.starts_on.addEventListener('change', () => { if (!bf.ends_on.value || bf.ends_on.value < bf.starts_on.value) bf.ends_on.value = bf.starts_on.value; });
@@ -631,7 +663,8 @@ export async function projectView(app, id, ctx) {
     try {
       await store.saveBooking({ project_id: id, kind: f.kind.value, starts_on: f.starts_on.value, ends_on: f.ends_on.value || f.starts_on.value, crew_company_id: crew?.id || null, staff_id: f.staff_id.value || null, note: f.note.value.trim() });
       if (crew && store.linkCompany) await store.linkCompany(id, crew.id, 'contractor').catch(() => {});
-      if (f.client_date.checked && ['delivery', 'install'].includes(f.kind.value)) await store.updateProject(id, f.kind.value === 'delivery' ? { delivery_at: iso(f.starts_on.value) } : { install_at: iso(f.starts_on.value) });
+      // The client's date for a survey too (BP-R3-13: a survey visit never reached the portal).
+      if (f.client_date.checked && ['delivery', 'install', 'survey'].includes(f.kind.value)) await store.updateProject(id, f.kind.value === 'delivery' ? { delivery_at: iso(f.starts_on.value) } : f.kind.value === 'survey' ? { survey_at: iso(f.starts_on.value) } : { install_at: iso(f.starts_on.value) });
       closeSheet(); toast(tr('Added to the calendar.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
@@ -640,9 +673,11 @@ export async function projectView(app, id, ctx) {
   $$('[data-pay-due]', app).forEach((inp) => inp.addEventListener('change', async () => { try { await store.updatePayment(inp.closest('[data-pay]').dataset.pay, { due_date: inp.value ? new Date(`${inp.value}T09:00:00`).toISOString() : null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-pay-del]', app).forEach((b) => b.addEventListener('click', async () => {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Delete for good?'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tr('Delete'); } }, 5000); return; }
-    try { await store.deletePayment(b.closest('[data-pay]').dataset.pay); toast(tr('Instalment deleted.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    // A way back for a few seconds (BP-R3-07): Undo puts the same instalment back, with its amount and due date.
+    const x = (d.payments || []).find((y) => y.id === b.closest('[data-pay]').dataset.pay);
+    try { await store.deletePayment(x.id); toast(tr('Instalment deleted.'), { tone: 'ok', undo: () => store.addPayment(id, { label: x.label, amount: x.amount, due_date: x.due_date || null }) }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
-  $('[data-pay-match]', app)?.addEventListener('click', async (e) => {
+  $$('[data-pay-match]', app).forEach((pm) => pm.addEventListener('click', async (e) => {
     const target = Number(e.currentTarget.dataset.payMatch), pays = d.payments || [], paid = pays.filter((x) => x.paid_at).reduce((t, x) => t + Number(x.amount), 0);
     const open = pays.filter((x) => !x.paid_at), base = open.reduce((t, x) => t + Number(x.amount), 0), left = target - paid;
     if (!open.length || left < 0) { toast(tr('The paid instalments are already over the quotation: change it by hand.'), { tone: 'error' }); return; }
@@ -651,7 +686,7 @@ export async function projectView(app, id, ctx) {
       for (const [i, x] of open.entries()) { const a = i === open.length - 1 ? Math.round(left - given) : Math.round(base ? (Number(x.amount) / base) * left : left / open.length); given += a; await store.updatePayment(x.id, { amount: a }); }
       toast(tr('The instalments now add up to the quotation.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
-  });
+  }));
   $('[data-payment]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; clearForm(f);
     if (!f.label.value.trim()) return invalid(f.label, tr('Name the instalment, e.g. Deposit.'));

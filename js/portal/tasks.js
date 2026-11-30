@@ -17,7 +17,8 @@ const RULE_TITLES = [
   [/^Payment reminder: (.*)$/, (m) => tr('Payment reminder: {label}', { label: m[1] })],
 ];
 // A stage's own task (template_id, 0050) reads in the CRM's language (BP-K-14); one a person typed stays as typed.
-export const taskTitle = (t) => { if (t.template_id) return tr(t.title); if (!t.rule_id) return t.title; for (const [re, f] of RULE_TITLES) { const m = t.title.match(re); if (m) return f(m); } return t.title; };
+// A title the database wrote ("Confirm the order with the client", 0072) is in the catalogue too, so tr() covers it.
+export const taskTitle = (t) => { if (t.template_id || !t.rule_id) return tr(t.title); for (const [re, f] of RULE_TITLES) { const m = t.title.match(re); if (m) return f(m); } return tr(t.title); };
 const DAY = 86400000;
 export const isoDay = (offset = 0) => { const d = new Date(Date.now() + offset * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Next working day: the default due date (audit: a due date as its own field, with a default).
@@ -32,7 +33,7 @@ export function item(t, staff, opts = {}) {
   const who = staff.find((s) => s.id === t.assignee_id)?.full_name;
   const staffOpts = staff.map((s) => `<option value="${esc(s.id)}" ${s.id === t.assignee_id ? 'selected' : ''}>${esc(s.full_name || s.email)}</option>`).join('');
   const when = t.done_at ? tr('done {date}', { date: fmtDay(t.done_at) }) : t.due_on ? (taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Due {date}', { date: fmtDay(t.due_on) })) : '';
-  return `<li class="task${t.done_at ? ' is-done' : ''}${taskLate(t) ? ' is-late' : !t.done_at && t.due_on === isoDay(0) ? ' is-today' : ''}" data-task="${esc(t.id)}">
+  return `<li data-who="${esc(who || '')}" class="task${t.done_at ? ' is-done' : ''}${taskLate(t) ? ' is-late' : !t.done_at && t.due_on === isoDay(0) ? ' is-today' : ''}" data-task="${esc(t.id)}">
     <label class="task-check"><input type="checkbox" data-task-done ${t.done_at ? 'checked' : ''} aria-label="${esc(tr('Done: {task}', { task: t.title }))}"><span><strong>${esc(taskTitle(t))}</strong>${t.rule_id ? ` <span class="tag tag-auto" title="${esc(tr('Made by an automation rule'))}">${tr('auto')}</span>` : ''}
       <span class="note">${esc(tr(KINDS[t.kind] || 'Task'))}${when ? ` · ${esc(when)}` : ''}${who ? ` · ${esc(who)}` : ''}</span>
       ${opts.project ? `<a class="note task-proj" href="${esc(opts.href)}">${esc(opts.project)}</a>` : ''}
@@ -103,7 +104,20 @@ export function bindTaskEdits(root) {
     e.preventDefault(); const title = f.title.value.trim(); if (!title) return invalid(f.title, tr('Write what needs doing.'));
     const to = picked(f, 'project'), patch = { title, due_on: f.due_on.value || null, assignee_id: f.assignee_id.value || null };
     if (to) Object.assign(patch, { project_id: to.id, request_id: null });
-    try { await store.updateTask(f.closest('[data-task]').dataset.task, patch); toast(tr(to ? 'Task moved to the other project.' : 'Task saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    const li = f.closest('[data-task]'), btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
+    try {
+      await store.updateTask(li.dataset.task, patch);
+      // The row says the new person at once (BP-K-18: it showed the old one until a reload).
+      const was = li.dataset.who || '', now = patch.assignee_id ? f.assignee_id.selectedOptions[0]?.text || '' : '', note = $('.task-check .note', li);
+      if (note && was !== now) { const parts = note.textContent.split(' · ').filter((x) => x !== was); if (now) parts.push(now); note.textContent = parts.join(' · '); li.dataset.who = now; }
+      const t = $('.task-check strong', li); if (t) t.textContent = title;
+      f.closest('details')?.removeAttribute('open');
+      toast(tr(to ? 'Task moved to the other project.' : 'Task saved.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+  }); });
+  // A click on the title opens the task to change it; only the box ticks it off (BP-R3-11).
+  $$('.task-check strong', root).forEach((s) => { if (s.dataset.bound) return; s.dataset.bound = '1'; s.addEventListener('click', (e) => {
+    e.preventDefault(); const ed = s.closest('[data-task]')?.querySelector('details.task-edit'); if (!ed) return; ed.open = true; ed.querySelector('input[name="title"]')?.focus();
   }); });
 }
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1350,4 +1350,77 @@ test('lifecycle: archive and restore; merge moves everything; delete only an emp
   await db.exec('reset role');
   assert.equal((await db.query('select count(*)::int n from public.projects where id = $1', [A1.id])).rows[0].n, 0);
   for (const who of [A, C]) { await as(who); await fails('select public.archive_project($1)', [B1.id]); await fails('select public.merge_projects($1, $2)', [B1.id, B1.id]); }
+});
+
+// 0072 (30.11.2026, round 3: BP-R3-01/02/03/04/06/08, BP-K-06, BP-R3-05): acceptance moves the project and settles the
+// approval requests; only an empty project is deleted; a merge leaves a pointer; a client adds openings to their project.
+test('round 3: acceptance moves the project, settles "Approval needed", gives the assignee a task', async () => {
+  const { db, as } = await setup();
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) Kitchen', $1) returning id`, [C])).rows[0].id;
+  await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', '', false)");
+  await db.query(`update public.projects set assignee_id = $2 where id = $1`, [P, S]);
+  await as(S);
+  await db.query(`select public.set_stage($1, 'quote_issued', '', true, null, null)`, [P]);
+  const QID = '99999999-9999-9999-9999-999999999998';
+  await db.query(`insert into public.quotes (id, reference, data) values ($1, 'BP-2026-121', '{}')`, [QID]);
+  const r0 = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount, quote_id, visible_to_client) values ($1, 'quote', 'Oferta BP-2026-121', 'pending', $2, 1000, $3, true) returning id`, [P, S, QID])).rows[0].id;
+  await db.exec('reset role');
+  await db.query(`update public.notifications set created_at = now() - interval '10 minutes' where type = 'approval_request'`);
+  await db.query(`update public.documents set created_at = now() - interval '10 minutes' where id = $1`, [r0]);
+  await as(S);
+  const r1 = (await db.query(`insert into public.documents (project_id, kind, title, version, approval, uploaded_by, amount, quote_id, visible_to_client) values ($1, 'quote', 'Oferta BP-2026-121', 'rev 01', 'pending', $2, 1200, $3, true) returning id`, [P, S, QID])).rows[0].id;
+  await db.exec('reset role');
+  const open = async () => (await db.query(`select count(*)::int n from public.notifications where user_id = $1 and type = 'approval_request' and read_at is null`, [C])).rows[0].n;
+  assert.equal(await open(), 1); // rev 00's request is settled, rev 01's stays
+  await as(C);
+  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r1, P, C]);
+  await db.exec('reset role');
+  assert.equal(await open(), 0);
+  assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'accepted');
+  const t = (await db.query(`select assignee_id from public.tasks where project_id = $1 and title = 'Confirm the order with the client'`, [P])).rows;
+  assert.deepEqual(t.map((x) => x.assignee_id), [S]);
+});
+
+test('round 3: delete only an empty project; merge points to the target; withdrawing tidies; client openings; mail read', async () => {
+  const { db, as, fails } = await setup();
+  await as(S);
+  const A1 = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) D', $1) returning id, ref`, [S])).rows[0];
+  const B1 = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) E', $1) returning id, ref`, [S])).rows[0];
+  await db.query(`insert into public.payments (project_id, label, amount) values ($1, 'Deposit', 100)`, [A1.id]);
+  assert.deepEqual((await db.query('select public.project_footprint($1) f', [A1.id])).rows[0].f, { instalments: 1 });
+  await fails('select public.delete_project($1, $2)', [A1.id, A1.ref]);
+  await db.query('select public.merge_projects($1, $2)', [A1.id, B1.id]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select merged_into from public.projects where id = $1', [A1.id])).rows[0].merged_into, B1.id);
+  await as(S);
+  await db.query('select public.delete_project($1, $2)', [A1.id, A1.ref]); // now empty
+  await db.query(`select public.set_stage($1, 'quote_issued', '', false, null, null)`, [B1.id]);
+  const q = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount) values ($1, 'quote', 'Quotation BP-2026-122', 'pending', $2, 100) returning id`, [B1.id, S])).rows[0].id;
+  await db.query(`select public.withdraw_quote_offer($1, 'Wrong price', 'in_review', 'delete')`, [q]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select stage from public.projects where id = $1', [B1.id])).rows[0].stage, 'in_review');
+  assert.equal((await db.query('select count(*)::int n from public.payments where project_id = $1', [B1.id])).rows[0].n, 0);
+  // a client adds openings to their own project, not to someone else's
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Kitchen', $1) returning id`, [C])).rows[0].id;
+  assert.equal((await db.query(`select public.client_add_openings($1, '[{"ref":"D01","width_mm":2400,"height_mm":2100},{"ref":"W01","width_mm":1200,"height_mm":1400,"qty":2}]'::jsonb) n`, [P])).rows[0].n, 2);
+  await fails(`select public.client_add_openings($1, '[{"ref":"X"}]'::jsonb)`, [B1.id]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.openings where project_id = $1 and added_by = $2', [P, C])).rows[0].n, 2);
+  assert.equal((await db.query(`select count(*)::int n from public.notifications where user_id = $1 and type = 'openings'`, [S])).rows[0].n, 1);
+  // read per person, through the function; a personal mailbox is only its owner's
+  const acc = (await db.query(`select id from public.mail_accounts where address = 'contact@brickandpane.co.uk'`)).rows[0].id;
+  const M = (await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, body_text, sent_at)
+    values ($1, 'INBOX', 1, 9, 'r3@x', 'in', 'x@gmail.com', array['contact@brickandpane.co.uk'], 'Hi', 'Hi', now()) returning id`, [acc])).rows[0].id;
+  await as(S);
+  await db.query('select public.mark_mail_read($1::uuid[], true)', [[M]]);
+  await db.query('select public.mark_mail_read($1::uuid[], true)', [[M]]); // twice is fine
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.mail_reads where user_id = $1', [S])).rows[0].n, 1);
+  await as(S);
+  const boxes = (await db.query('select public.my_mail_boxes() b')).rows[0].b;
+  assert.ok(boxes.includes('contact@brickandpane.co.uk'));
+  await as(C);
+  await fails('select public.mark_mail_read($1::uuid[], true)', [[M]]);
 });

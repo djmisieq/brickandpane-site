@@ -151,6 +151,10 @@ export function bindMail(root, pid = null) {
 // conversations on the left, the open one on the right (on a phone: the list, then the conversation full screen).
 const vs = { account: '', folder: 'in', needs: false, loose: false, unread: false, mine: false, archive: false, q: '' };
 let me = null, team = []; // the signed-in person and the staff (who answers, who read it)
+let boxChosen = false; // the first visit opens my own mailbox (BP-R3-05), later the one picked
+// Mine: an email I wrote (from my address), not every email that went out of the company (BP-R3-05: "me" on Kate's mail at Chris's).
+const mineOut = (m) => m.direction === 'out' && !!me?.email && String(m.from_addr || '').toLowerCase() === me.email.toLowerCase();
+const whoOf = (m) => (mineOut(m) ? tr('me') : (m.from_name || m.from_addr || '').split(/\s+/)[0]);
 const nameOf = (id) => team.find((u) => u.id === id)?.full_name || '';
 // Newsletters and robots never wait for an answer (BP-K-06).
 const robot = (a) => /(^|[._-])(no-?reply|do-?not-?reply|newsletter|news|mailer|notifications?|marketing|bounce)([._-]|@)/i.test(String(a || ''));
@@ -169,7 +173,7 @@ function toThreads(list) {
   return threads(list).map((desc) => {
     const ms = [...desc].reverse(), last = desc[0];
     const projects = [...new Set(ms.flatMap((m) => m.projects || (m.project_id ? [m.project_id] : [])))];
-    const people = [...new Set(ms.map((m) => (m.direction === 'out' ? tr('me') : (m.from_name || m.from_addr || '').split(/\s+/)[0])))];
+    const people = [...new Set(ms.map(whoOf))];
     return {
       id: ms[0].id, ms, last, subject: ms[0].subject || last.subject || '', projects,
       // To answer (one definition for the list, the counters and Today): the newest email came in, from a person, and
@@ -214,7 +218,7 @@ function row(t, sel, projects) {
     <span class="mx-row-who">${t.unread ? `<span class="mx-dot" title="${esc(tr('Unread'))}"></span><span class="visually-hidden">${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
     <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
-    <span class="mx-row-snip">${t.last.direction === 'out' ? `<span class="mx-you">${tr('You:')}</span> ` : ''}${esc(snip)}</span>
+    <span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span>
     ${p || t.waiting || who || t.last.handled_at || t.answeredInBox ? `<span class="mx-row-tags">${t.waiting ? `<span class="mx-wait">${tr('To answer')}</span>` : ''}${p ? `<span class="mx-ptag">${esc(p.ref)}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span>${esc(who.split(/\s+/)[0])}</span></span>` : ''}${t.last.direction === 'in' && t.last.handled_at ? `<span class="mx-ok">${tr('dealt with')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span>` : ''}
   </a></li>`;
 }
@@ -327,6 +331,8 @@ export async function mailView(app, switcher) {
   ]);
   await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
+  // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
+  if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
   const all = toThreads(list);
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.

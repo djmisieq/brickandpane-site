@@ -5,7 +5,7 @@ import { store } from './store.js';
 import { esc, fmtDay, SYSTEMS, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
-import { item, bindChecklists, tickTask } from './tasks.js';
+import { item, bindChecklists, bindTaskEdits, tickTask } from './tasks.js';
 import { invalid, clearInvalid } from './flows.js';
 
 const KIND = { survey: 'Survey', delivery: 'Delivery', install: 'Fitting', service: 'Service visit', other: 'Visit' };
@@ -48,7 +48,7 @@ export async function siteView(app, user) {
     ${unbooked.length ? `<section class="today-sec"><h2 class="panel-h">${tr('On site, no visit booked')} <span class="today-n">${unbooked.length}</span></h2><ul class="today-list">${unbooked.map((p) => `<li><a class="today-row" href="#/p/${esc(p.id)}"><span class="today-t">${esc(p.ref)} · ${esc(p.name)}</span><span class="today-s">${esc(p.location || '')}</span></a> <a class="btn btn-sm btn-ghost" href="#/handover/${esc(p.id)}">${tr('Handover record')}</a></li>`).join('')}</ul></section>` : ''}
   </div>`;
   $$('[data-site-mine]', app).forEach((b) => b.addEventListener('click', () => { mineOnly = !!b.dataset.siteMine; siteView(app, user); }));
-  bindChecklists(app);
+  bindChecklists(app); bindTaskEdits(app); // "Change" on site saves through the app, not as a page submit (BP-R3-10)
   $$('[data-task-done]', app).forEach((c) => c.addEventListener('change', () => tickTask(c)));
 }
 

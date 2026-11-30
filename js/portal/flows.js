@@ -107,20 +107,30 @@ addEventListener('hashchange', () => closeSheet());
 
 // A short question with a typed answer, in a small dialog of the page (never window.prompt): resolves to the text or
 // null when closed. Optional suggestions fill a list under the field (a project's reference, for instance).
-export function askText(question, suggestions = []) {
+// opts.note: a line under the question; opts.choices: [{ name, label, options: [[value, label]], value }] asked too —
+// then the answer is { text, [name]: value } (round 3: what a merge moves, what a withdrawal does with the project).
+// opts.text === false: no text field, only the choices (or a plain confirmation).
+export function askText(question, suggestions = [], opts = {}) {
   return new Promise((done) => {
     const dlg = document.createElement('dialog'); dlg.className = 'mx-ask ask-text';
     const lid = `ask-${Date.now()}`;
     dlg.innerHTML = `<form method="dialog" novalidate><h2 id="${lid}-h">${esc(question)}</h2>
-      <input id="${lid}" name="v" autocomplete="off" ${suggestions.length ? `list="${lid}-l"` : ''} aria-labelledby="${lid}-h">
+      ${opts.note ? `<p class="note">${esc(opts.note)}</p>` : ''}
+      ${opts.text === false ? '' : `<input id="${lid}" name="v" autocomplete="off" ${suggestions.length ? `list="${lid}-l"` : ''} aria-labelledby="${lid}-h">`}
+      ${(opts.choices || []).map((c, i) => `<div class="field"><label for="${lid}-c${i}">${esc(c.label)}</label><select id="${lid}-c${i}" name="${esc(c.name)}">${c.options.map(([v, l]) => `<option value="${esc(v)}" ${v === c.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
       ${suggestions.length ? `<datalist id="${lid}-l">${suggestions.slice(0, 200).map((s) => `<option value="${esc(s)}">`).join('')}</datalist>` : ''}
       <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-no>${esc(tr('Cancel'))}</button><button type="submit" class="btn btn-sm" value="ok">${esc(tr('OK'))}</button></div></form>`;
     dlg.setAttribute('aria-labelledby', `${lid}-h`);
     document.body.append(dlg);
     let out = null;
     dlg.querySelector('[data-no]').addEventListener('click', () => dlg.close());
-    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); out = dlg.querySelector('input').value.trim() || null; dlg.close(); });
+    dlg.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = opts.text === false ? 'ok' : dlg.querySelector('input').value.trim() || null;
+      out = opts.choices || opts.text === false ? (text ? Object.fromEntries([['text', text], ...(opts.choices || []).map((c) => [c.name, dlg.querySelector(`[name="${c.name}"]`).value])]) : null) : text;
+      dlg.close();
+    });
     dlg.addEventListener('close', () => { dlg.remove(); done(out); });
-    dlg.showModal(); dlg.querySelector('input').focus();
+    dlg.showModal(); (dlg.querySelector('input') || dlg.querySelector('select') || dlg.querySelector('[type="submit"]')).focus();
   });
 }

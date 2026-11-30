@@ -33,7 +33,7 @@ test('architect and staff see each other’s changes live', async ({ page, conte
   await page.locator('[data-approve] input[name="confirm"]').check();
   await page.locator('[data-approve] button[value="approved"]').click();
   await expect(page.locator('.badge-ok', { hasText: 'Accepted' }).first()).toBeVisible();
-  await expect(page.locator('.doc-meta', { hasText: 'on the client’s behalf' })).toBeVisible();
+  await expect(page.locator('.doc-meta', { hasText: 'for their client' })).toBeVisible();
 
   // Staff gets notified, moves the stage and replies.
   await expect(staff.locator('.notif-count')).toBeVisible();
