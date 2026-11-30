@@ -38,7 +38,8 @@ const REQ_MATERIALS = { alu: 'Aluminium', timber: 'Timber', pvc: 'PVC', alutimbe
 // What happened to the client on conversion (convert_enquiry, migration 0024).
 const CONVERTED = {
   linked: () => 'Project created. The client’s account owns it.',
-  invited: (r) => r.emailed ? 'Project created. Invitation emailed to the client.' : 'Project created. The client becomes its owner when they sign up with the enquiry’s email.',
+  // Said as it is (BP-R3-17): with the box unticked nothing is emailed; the project waits for a sign-up with that address.
+  invited: (r) => r.emailed ? 'Project created. Invitation emailed to the client.' : 'Project created. No invitation was emailed; if the client signs up with the enquiry’s email, the project becomes theirs.',
   staff: () => 'Project created without a client: the enquiry’s email belongs to a staff account. Invite the client by hand in Team.',
 };
 // Until the client signs up, a converted enquiry's project is held by the staff member who converted it:
@@ -375,16 +376,20 @@ async function searchView(raw) {
   document.title = `${tr('Search')} | CRM`;
   const [all, reqs, qs, cos, ppl, deep] = await Promise.all([store.listProjects(), listRequests(), findQuotes(q).catch(() => []), store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : [], q && store.search ? store.search(raw.trim()).catch(() => []) : []]);
   const projName = (pid) => { const p = all.find((x) => x.id === pid); return p ? `${p.ref} · ${p.name}` : ''; };
-  const has = (...xs) => q && xs.filter(Boolean).join(' ').toLowerCase().includes(q);
-  const ps = all.filter((p) => has(p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name));
-  const rs = reqs.filter((r) => has(r.ref, r.name, r.email, r.company, r.location, r.phone, r.message));
+  // Every word, in any order, without Polish marks (BP-K-05: "Runda3 Firma" found nothing); a short number is a
+  // reference, not a phone number ("120" hit real companies by their phone).
+  const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+  const words = fold(q).split(/\s+/).filter(Boolean), shortNum = /^\d{1,5}$/.test(q);
+  const has = (...xs) => q && words.length && words.every((w) => fold(xs.filter(Boolean).join(' ')).includes(w));
+  const ps = all.filter((p) => has(p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name)).sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at));
+  const rs = reqs.filter((r) => has(r.ref, r.name, r.email, r.company, r.location, shortNum ? '' : r.phone, r.message));
   const li = (href, title, sub) => `<li><a class="today-row" href="${href}"><span class="today-t">${title}</span><span class="today-s">${sub}</span></a></li>`;
   const sec = (label, list, html) => `<section class="today-sec"><h2 class="panel-h">${tr(label)} <span class="tag">${list.length}</span></h2>${list.length ? `<ul class="today-list">${list.map(html).join('')}</ul>` : `<p class="hint">${tr('Nothing found.')}</p>`}</section>`;
   app.innerHTML = `<div class="container-wide section-tight" id="search-results">
     <h1 class="app-h1">${q ? tr('Search: {q}', { q: esc(raw.trim()) }) : tr('Search')}</h1>
-    ${q ? `${sec('Projects', ps, (p) => li(`#/p/${esc(p.id)}`, `${esc(p.ref)} · ${esc(p.name)}`, `${stageBadge(p.stage, 'staff')} ${esc(p.location || '')}`))}
+    ${q ? `${sec('Projects', ps, (p) => li(`#/p/${esc(p.id)}`, `${esc(p.ref)} · ${esc(p.name)}`, `${stageBadge(p.stage, 'staff')}${p.archived_at ? ` <span class="tag">${tr('archived')}</span>` : ''} ${esc(p.location || '')}`))}
     ${sec('Enquiries', rs, (r) => li(`#/enquiries/${esc(r.id)}`, esc(r.name || r.email || ''), `${esc(fmtDate(r.created_at))} · ${esc(r.location || r.email || '')}`))}
-    ${sec('Companies and people', [...cos.filter((c) => has(c.name, c.email, c.phone, c.website)).map((c) => ({ c })), ...ppl.filter((p) => has(p.full_name, p.email, p.phone, p.job_title)).map((p) => ({ p, c: cos.find((c) => c.id === p.company_id) }))], (x) => x.p ? li(x.c ? `#/company/${esc(x.c.id)}` : '#/companies', esc(x.p.full_name), esc([x.p.job_title, x.c?.name, x.p.email].filter(Boolean).join(' · '))) : li(`#/company/${esc(x.c.id)}`, esc(x.c.name), esc(tr(CO_KINDS[x.c.kind] || x.c.kind))))}
+    ${sec('Companies and people', [...cos.filter((c) => has(c.name, c.email, shortNum ? '' : c.phone, c.website)).map((c) => ({ c })), ...ppl.filter((p) => has(p.full_name, p.email, shortNum ? '' : p.phone, p.job_title)).map((p) => ({ p, c: cos.find((c) => c.id === p.company_id) }))], (x) => x.p ? li(x.c ? `#/company/${esc(x.c.id)}` : '#/companies', esc(x.p.full_name), esc([x.p.job_title, x.c?.name, x.p.email].filter(Boolean).join(' · '))) : li(`#/company/${esc(x.c.id)}`, esc(x.c.name), esc(tr(CO_KINDS[x.c.kind] || x.c.kind))))}
     ${sec('Quotes', qs, (x) => li(`#/quotes/${esc(x.id)}`, esc(x.reference), esc([x.customer, x.site].filter(Boolean).join(' · '))))}
     ${sec('Emails and their files', deep.filter((h) => h.kind === 'mail' || h.kind === 'attachment'), (h) => li(`#/mail/${esc(h.id)}`, `${h.kind === 'attachment' ? '📎 ' : ''}${esc(h.title || tr('(no subject)'))}`, esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 140))))}
     ${sec('Documents', deep.filter((h) => h.kind === 'document'), (h) => li(`#/p/${esc(h.project_id)}?tab=documents`, esc(h.title), esc(projName(h.project_id))))}
@@ -400,8 +405,8 @@ function bindSearch(typed) {
   // Results as you type (BP-K-08): the first hits under the box (projects, people, emails, files, documents…);
   // ↓ walks them, Enter on the box still opens the full page, Esc closes the list.
   let pop = null, timer = 0, asked = '';
-  const KINDS = { project: 'Project', company: 'Company', person: 'Person', mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
-  const hrefOf = (h) => (h.kind === 'project' ? `#/p/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'person' ? '#/companies' : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : '#/my');
+  const KINDS = { project: 'Project', enquiry: 'Enquiry', company: 'Company', person: 'Person', mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
+  const hrefOf = (h) => (h.kind === 'enquiry' ? `#/enquiries/${h.id}` : h.kind === 'project' ? `#/p/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'person' ? '#/companies' : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : '#/my');
   const close = () => { pop?.remove(); pop = null; f.q.setAttribute('aria-expanded', 'false'); };
   f.q.setAttribute('aria-autocomplete', 'list'); f.q.setAttribute('aria-controls', 'gs-pop'); f.q.setAttribute('aria-expanded', 'false');
   f.q.addEventListener('input', () => {

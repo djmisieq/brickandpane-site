@@ -86,6 +86,7 @@ export function newDialog(user, kind = 'project') {
         <div class="field"><label for="qe-tel">${tr('Phone')}</label><input id="qe-tel" name="phone" type="tel" maxlength="60"></div></div>
       <div class="field"><label for="qe-loc">${tr('Site / postcode')}</label><input id="qe-loc" name="location" maxlength="200"></div>
       <div class="field"><label for="qe-msg">${tr('What they want')}</label><textarea id="qe-msg" name="message" rows="3" maxlength="10000"></textarea></div>
+      <div class="field"><label for="qe-am">${tr('Who answers it')}</label><select id="qe-am" name="am"><option value="${esc(user.id)}">${esc(user.full_name || tr('me'))}</option></select><span class="hint">${tr('They get a task to answer it, due today.')}</span></div>
       <p class="hint">${tr('It joins Enquiries like one from the website; turn it into a project from there. Nothing is emailed to them.')}</p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Add the enquiry')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>
@@ -97,11 +98,15 @@ export function newDialog(user, kind = 'project') {
     </form>
     <p class="qd-more note">${tr('Also new:')} <a href="#/companies?new=company" data-close>${tr('Company')}</a> · <a href="#/companies?new=person" data-close>${tr('Person')}</a> · <a href="#/quotes?new=1" data-close>${tr('Quote')}</a></p>`);
   // Who looks after the new project: the team to choose from (BP-K-51).
-  if (store.listStaff) store.listStaff().then((staff) => { const sel = $('#qn-am', d); if (!sel) return; staff.filter((x) => x.id !== user.id).forEach((x) => sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.id)}">${esc(x.full_name || '')}</option>`)); }).catch(() => {});
+  if (store.listStaff) store.listStaff().then((staff) => { ['#qn-am', '#qe-am'].forEach((q) => { const sel = $(q, d); if (!sel) return; staff.filter((x) => x.id !== user.id).forEach((x) => sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.id)}">${esc(x.full_name || '')}</option>`)); }); }).catch(() => {});
   bindClose(d);
   const show = (k) => { $$('[data-new]', d).forEach((f) => { f.hidden = f.dataset.new !== k; }); $$('[data-new-kind]', d).forEach((b) => { const on = b.dataset.newKind === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); }); $(`[data-new="${k}"] input`, d).focus(); };
   $$('[data-new-kind]', d).forEach((b) => b.addEventListener('click', () => show(b.dataset.newKind)));
   show(kind);
+  // The dialog opens on the chosen kind, so Tab goes forward into its fields and the other kinds are one Tab back
+  // or the arrow keys away (BP-R3-19: the kinds could only be reached with Shift+Tab).
+  $(`[data-new-kind="${kind}"]`, d)?.focus();
+  $('.qd-tabs', d).addEventListener('keydown', (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const bs = $$('[data-new-kind]', d), i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus(); });
   $('[data-new="project"]', d).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.name.value.trim()) { f.name.setAttribute('aria-invalid', 'true'); f.name.focus(); toast(tr('Give the project a name.'), { tone: 'error' }); return; }
@@ -121,7 +126,10 @@ export function newDialog(user, kind = 'project') {
     if (!f.name.value.trim()) { f.name.focus(); toast(tr('Write their name.'), { tone: 'error' }); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.value.trim())) { f.email.focus(); toast(tr('Write their email address.'), { tone: 'error' }); return; }
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { const id = await store.addRequest({ name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), company: f.company.value.trim(), location: f.location.value.trim(), message: f.message.value.trim() }); d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
+    try { const id = await store.addRequest({ name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), company: f.company.value.trim(), location: f.location.value.trim(), message: f.message.value.trim() });
+      // Somebody owns it from the start (BP-R3-17): a task to answer it, for the person chosen.
+      if (store.addTask) await store.addTask({ title: tr('Answer the enquiry from {name}', { name: f.name.value.trim() }), kind: 'call', request_id: id, due_on: new Date().toISOString().slice(0, 10), assignee_id: f.am.value || user.id }).catch(() => {});
+      d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
     catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-new="task"]', d).addEventListener('submit', async (e) => {
@@ -162,7 +170,7 @@ export async function palette(user, { q: start = '' } = {}) {
   // on the server (crm_search, migration 0057) and listed under the names found here.
   let deep = [], asked = '', timer = 0;
   const KIND = { mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
-  const hrefOf = (h) => (h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : h.kind === 'task' ? '#/my' : '#/board');
+  const hrefOf = (h) => (h.kind === 'enquiry' ? `#/enquiries/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : h.kind === 'task' ? '#/my' : '#/board');
   const ask = () => {
     clearTimeout(timer);
     const text = q.value.trim();

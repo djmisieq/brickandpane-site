@@ -1802,3 +1802,9 @@ body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}
   body.crm .crm-new,body.crm .notif-btn,body.crm .um-av{width:44px;height:44px;min-height:44px}
   body.crm .mx-head-acts .btn{min-height:44px}
 }
+/* Round 3 (BP-R3-24): the settings panel closes from inside; its warnings read as their own line. */
+body.crm .mx-set-close{display:flex;justify-content:flex-end;margin-bottom:.5rem}
+body.crm .mail-accounts .mx-line{display:block;margin-top:.15rem}
+/* Round 3 (BP-K-21): at 400 px the "Also new" links wrap whole instead of being cut, and keep a 44 px target. */
+body.crm .qd-more{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;white-space:normal}
+body.crm .qd-more a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap}

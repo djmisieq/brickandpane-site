@@ -35,7 +35,7 @@ export async function projectSheet(host, projects, { staff, tasksOf }) {
     // The stage moves through its dialog: whether the client is told is a decision, never a cell edit.
     // Filtered by its id (a view works in both languages), shown and sorted in the order of the pipeline.
     { field: 'stage', label: tr('Stage'), type: 'action', width: 160, get: (p) => p.stage, fmt: (v) => tr(stage(v).staffLabel || stage(v).label), order: (v) => ALL_STAGES.findIndex((s) => s.id === v), render: (p) => stageBadge(p.stage, 'staff'), onActivate: (p) => stageDialog(p) },
-    { field: 'phase', label: tr('Phase'), editable: false, get: (p) => stage(p.stage).phase || '', render: (p) => esc(tr(stage(p.stage).phase || '—')), width: 110 },
+    { field: 'phase', label: tr('Phase'), editable: false, get: (p) => stage(p.stage).phase || '', fmt: (v) => (v ? tr(v) : ''), render: (p) => esc(tr(stage(p.stage).phase || '—')), width: 110 },
     { field: 'assignee_id', label: tr('Account manager'), type: 'select', options: people, width: 150 },
     { field: 'waiting_on', label: tr('Waiting on'), type: 'select', options: Object.entries(WAITING).map(([value, l]) => ({ value, label: tr(l) })), get: (p) => p.internal?.waiting_on ?? null, width: 140 },
     { field: 'chase_on', label: tr('Chase on'), type: 'date', get: (p) => p.internal?.chase_on ?? null, width: 130 },

@@ -90,6 +90,9 @@ async function pipelineSection(paid = '') {
   if (!store.stageHistory) return alone;
   let projects, events, pays;
   try { [projects, events, pays] = await Promise.all([store.listProjects(), store.stageHistory(), store.allPayments()]); } catch { return alone; }
+  // Test records stay out, as in owner_dashboard (is_test_name, 0064; BP-R3-26: the pipeline here still counted them).
+  const isTest = (n) => /(\(test\)|^\s*test\b)/i.test(String(n || ''));
+  projects = projects.filter((p) => !isTest(p.name)); { const ids = new Set(projects.map((p) => p.id)); events = events.filter((e) => ids.has(e.project_id)); pays = (pays || []).filter((x) => ids.has(x.project_id)); }
   const since = Date.now() - period * DAY, idx = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
   const byP = new Map(); events.forEach((e) => { if (!byP.has(e.project_id)) byP.set(e.project_id, []); byP.get(e.project_id).push(e); });
   const cohort = projects.filter((p) => new Date(p.created_at) >= since);

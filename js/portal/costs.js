@@ -9,7 +9,7 @@ import { esc, fmtMoney, fmtDate, fmtDay, $, $$, toast } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { netOf } from './cost-net.js';
 import { linker, bindLinkers, picked } from './linker.js';
-import { invalid, clearForm, openSheet, closeSheet } from './flows.js';
+import { invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 
 // What the supplier gave: a discount, a lead time. The team's own entries, kept out of i18n.js (audit.spec keeps those
 // words off client-facing text; quotes.js does the same).
@@ -148,6 +148,7 @@ export function costsPanel({ costs, margin }) {
         <div class="field"><label for="cost-valid">${tr('Valid until')}</label><input id="cost-valid" name="valid_until" type="date"></div>
       </div>
       <p class="hint" data-cost-net></p>
+      <label class="consent"><input type="checkbox" name="link_co" checked> <span>${tr('Also add the supplier’s company to this project (as supplier)')}</span></label>
       <div class="field"><label for="cost-pdf">${tr('Quote PDF')}</label><input id="cost-pdf" name="file" type="file" accept="application/pdf"></div>
       <div class="field"><label for="cost-note">${tr('Note')}</label><input id="cost-note" name="note" maxlength="2000" enterkeyhint="done"></div>
       <button class="btn btn-sm" type="submit">${tr('Add supplier quote')}</button>
@@ -197,7 +198,7 @@ export function bindCosts(root, pid) {
     try {
       if (form.from.value) await store.updateCost(form.from.value, pid, { ...data, status: 'received' });
       else await store.addCost(pid, data);
-      await linkSupplier(co);
+      if (form.link_co?.checked !== false) await linkSupplier(co);
       // Cleared, so the next supplier's quote never inherits this one's VAT, discount or delivery.
       form.reset(); form.from.value = ''; preview();
       closeSheet(); toast(tr('Supplier quote added.'), { tone: 'ok' });
@@ -227,7 +228,10 @@ export function bindCosts(root, pid) {
   // An order takes the next PO number for good, so the button asks once more (BP-K-30); then the order can go to the
   // supplier from the CRM, through the usual "Check and send" screen.
   $$('[data-cost-order]', box).forEach((b) => b.addEventListener('click', async () => {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; const was = b.textContent; b.textContent = tr('Place the order? It takes the next PO number'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = was; } }, 5000); return; }
+    // Asked in a dialog that stays until answered (BP-R3-22: the two-click button reset itself and the layout moved).
+    const li = b.closest('[data-cost]');
+    const ok = await askText(tr('Place the order with {supplier}?', { supplier: li.dataset.supplier || '' }), [], { text: false, note: tr('It takes the next PO number. You can email it to the supplier next.') });
+    if (!ok) return;
     try { const po = await store.placeOrder(b.closest('[data-cost]').dataset.cost); toast(tr('Order {po} placed. Email it to the supplier with the button next to it.', { po }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-cost-mail]', box).forEach((b) => b.addEventListener('click', async () => {

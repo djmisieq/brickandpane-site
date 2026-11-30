@@ -161,8 +161,10 @@ const robot = (a) => /(^|[._-])(no-?reply|do-?not-?reply|newsletter|news|mailer|
 const openMsgs = new Set(); let openFor = null; // emails unfolded in the open conversation
 
 // Every email with its text and files (mail_list); the threads are made here, by the same key as mail_thread_key() (0059).
+// How many of the newest emails the list holds; "Show older" adds 500 at a time, up to 3000 (0073, BP-K-11).
+let mailLim = 500;
 async function fetchMail() {
-  return store.listMail ? store.listMail({}) : [];
+  return store.listMail ? store.listMail({ lim: mailLim }) : [];
 }
 // The counters of the Email view for other screens (Today): conversations, by the same rules as the list (BP-K-05).
 export function mailCounts(list) {
@@ -302,8 +304,8 @@ function mineHtml(my) {
 }
 function settingsHtml(accounts, contacts, projects, my = { signature: '', templates: [] }) {
   const open = projects.filter((p) => !['closed'].includes(p.stage));
-  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? `${tr('known people and the team')} <span class="q-warn">${esc(tr('the first email from someone new is not read here: it comes in through contact@'))}</span>` : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
-  return `<section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2>
+  const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? `${tr('known people and the team')}.<span class="q-warn mx-line">${esc(tr('The first email from someone new is not read here: it comes in through contact@.'))}</span>` : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
+  return `<div class="mx-set-close"><button type="button" class="btn btn-sm btn-ghost" data-mx-settings-close>${tr('Close')}</button></div><section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2>
       <p class="hint">${tr('Read from Zimbra every few minutes. Nothing is deleted, moved or marked read there.')}</p>
       <ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
     ${mineHtml(my)}
@@ -365,7 +367,7 @@ export async function mailView(app, switcher) {
       </div>
       <div class="mx-body">
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
-          ${list.length >= 500 ? `<p class="hint mx-more-old">${tr('The newest 500 emails are listed. Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
+          ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
           ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
             : `<p class="mx-none">${esc(tr(vs.q ? 'Nothing found for “{q}”.' : vs.loose ? 'Every email is on a project.' : vs.needs ? 'Nothing waiting for an answer.' : vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.', { q: vs.q }))}</p>`}
         </nav>
@@ -378,7 +380,10 @@ export async function mailView(app, switcher) {
   const msgById = (id) => list.find((m) => m.id === id);
 
   // Filters, mailbox, folder, search.
-  $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; again(); }));
+  // Picking a mailbox closes the settings panel, so the list is back at the top (BP-R3-24).
+  $('[data-mx-older]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; mailLim = Math.min(mailLim + 500, 3000); again(); });
+  $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; settingsOpen = false; again(); }));
+  $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
   const q = $('#mx-q', app);
@@ -424,7 +429,7 @@ export async function mailView(app, switcher) {
         t.unread = false;
         const r = $(`.mx-row[data-thread="${CSS.escape(t.id)}"]`, app); r?.classList.remove('is-unread'); r?.querySelector('.mx-dot')?.remove();
         const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = Math.max(0, (+n.textContent || 0) - 1); if (v) n.textContent = v; else n.remove(); }
-      }).catch(() => {});
+      }).catch((err) => console.warn('mark read', err?.message || err)); // said, not swallowed (BP-K-06)
     }
     // Unpin, archive, print (BP-K-58/10); save a file in the project's Documents (BP-K-08).
     $('[data-mx-unpin]', read)?.addEventListener('click', async () => { try { await store.unpinMail(t.ms.map((m) => m.id)); toast(tr('Unpinned: on no project, and it will not be matched again.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } });
@@ -434,6 +439,9 @@ export async function mailView(app, switcher) {
       const m = msgById(b.closest('[data-mail]').dataset.mail), a = m?.attachments?.[+b.dataset.mxSave], pid = (m?.projects || [])[0] || m?.project_id;
       if (!a || !pid) return;
       b.disabled = true;
+      // Saved once (BP-R3-21): the same file name already in the project's Documents is not filed again.
+      const have = await store.getProject(pid).then((x) => (x.documents || []).some((d) => d.title === a.name)).catch(() => false);
+      if (have) { b.disabled = false; toast(tr('Already in the project’s Documents.'), { tone: 'ok' }); return; }
       try { const blob = await store.mailAttachment(m.id, +b.dataset.mxSave); const kind = /\.(dwg|dxf)$/i.test(a.name) ? 'drawing' : 'other'; await store.uploadFiles(pid, [new File([blob], a.name, { type: blob.type || a.type || 'application/octet-stream' })], { kind, visible: false }); toast(tr('Saved in the project’s Documents (team only).'), { tone: 'ok' }); }
       catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
     }));

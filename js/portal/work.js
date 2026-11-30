@@ -6,7 +6,7 @@
 //    crew or a person on the same day, and an .ics file to send to a crew.
 //  - Stage playbook: the tasks each stage starts, edited by the team.
 import { store } from './store.js';
-import { ALL_STAGES, STAGES, esc, fmtDay, stageBadge, stageLabel, $, $$, toast, softDelete } from './core.js';
+import { ALL_STAGES, STAGES, esc, fmtDay, fmtMoney, stageBadge, stageLabel, $, $$, toast, softDelete } from './core.js';
 import { tr } from './i18n.js';
 import { loadTasks, item as taskItem, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { names } from './linker.js';
@@ -132,6 +132,8 @@ export async function calendarView(app, nav, user) {
     ...(dueTasks || []).filter((x) => x.project_id && inRange(x.due_on)).map((x) => mark(`tk-${x.id}`, x.project_id, 'task', x.due_on, taskTitle(x))),
   ].filter((b) => !calKind || calKind === 'deadline').filter((b) => !calWho || pOf(b.project_id)?.assignee_id === calWho);
   const all = [...shown, ...client, ...deadlines];
+  // Instalments still to be paid with no due date: they cannot sit on a day, so they are listed (BP-K-14).
+  const undated = (pays || []).filter((x) => !x.paid_at && !x.due_date && pOf(x.project_id) && !pOf(x.project_id).archived_at && !['closed', 'completed'].includes(pOf(x.project_id).stage) && (!calWho || pOf(x.project_id).assignee_id === calWho));
   // A crew or a person on two jobs the same day.
   const clash = new Set();
   for (let i = 0; i < days; i++) {
@@ -169,6 +171,7 @@ export async function calendarView(app, nav, user) {
     <section class="today-sec cal-todo" aria-labelledby="cal-todo-h"><h2 class="panel-h" id="cal-todo-h">${tr('To schedule')} <span class="today-n">${toSchedule.length}</span></h2>
       ${toSchedule.length ? `<ul class="today-list">${toSchedule.map((p) => `<li><a class="today-row" href="#/p/${esc(p.id)}"><span class="today-t">${esc(p.ref)} · ${esc(p.name)}</span><span class="today-s">${esc(tr('needs a {what} date', { what: tr(NEEDS[p.stage] === 'install' ? 'fitting' : 'survey') }))}${p.location ? ` · ${esc(p.location)}` : ''}</span></a></li>`).join('')}</ul>` : `<p class="note">${tr('Every ordered project has its next date.')}</p>`}
     </section>
+    ${undated.length ? `<section class="today-sec" aria-labelledby="cal-pay-h"><h2 class="panel-h" id="cal-pay-h">${tr('Instalments without a due date')} <span class="today-n">${undated.length}</span></h2><ul class="today-list">${undated.map((x) => { const p = pOf(x.project_id); return `<li><a class="today-row" href="#/p/${esc(p.id)}?tab=money"><span class="today-t">${esc(tr(x.label))} · ${esc(fmtMoney(x.amount))}</span><span class="today-s">${esc(p.ref)} · ${esc(p.name)}</span></a></li>`; }).join('')}</ul></section>` : ''}
   </div>`;
   const again = () => calendarView(app, nav, user);
   $$('[data-cal]', app).forEach((b) => b.addEventListener('click', () => { const n = +b.dataset.cal; anchor = n === 0 ? today() : mode === 'week' ? plus(anchor, 7 * n) : (() => { const d = new Date(`${anchor.slice(0, 8)}15T12:00:00`); d.setMonth(d.getMonth() + n); return isoDay(d); })(); again(); }));
