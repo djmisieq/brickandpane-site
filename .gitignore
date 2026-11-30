@@ -1,6 +1,7 @@
 node_modules/
 test-results/
 playwright-report/
-tests/visual.spec.js-snapshots/
+tests/visual.spec.js-snapshots/*
+!tests/visual.spec.js-snapshots/*-linux.png
 _*.mjs
 supabase/.temp/
