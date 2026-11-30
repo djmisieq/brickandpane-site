@@ -710,6 +710,31 @@ export const store = {
   },
 
   async markProjectTest(pid, on = true) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === pid); if (p) p.is_test = !!on; save(s); },
+  async listProjectOwners(id) {
+    const s = load(); needStaff(s);
+    const project = s.projects.find((p) => p.id === id);
+    if (!project) throw new Error('Project not found.');
+    const ids = new Set([project.assignee_id, s.additionalProjectOwners?.[id]]);
+    return [...ids].filter((owner) => s.users.some((u) => u.id === owner && u.role === 'staff'));
+  },
+  async setMyProjectOwnership(id, assigned) {
+    const s = load(); const user = needStaff(s);
+    const project = s.projects.find((p) => p.id === id);
+    if (!project) throw new Error('Project not found.');
+    const owners = await this.listProjectOwners(id);
+    if (assigned && !owners.includes(user.id)) {
+      if (owners.length >= 2) throw new Error('A project can have at most two staff owners.');
+      owners.push(user.id);
+    } else if (!assigned && owners.includes(user.id)) {
+      owners.splice(owners.indexOf(user.id), 1);
+    }
+    project.assignee_id = owners[0] ?? null;
+    s.additionalProjectOwners ||= {};
+    if (owners[1]) s.additionalProjectOwners[id] = owners[1];
+    else delete s.additionalProjectOwners[id];
+    save(s);
+    return owners;
+  },
   async setMemberRole(pid, uid, role) { const s = load(); needStaff(s); const m = s.members.find((x) => x.project_id === pid && x.user_id === uid); if (!m) throw new Error('Not saved: you cannot change this project.'); m.role = role; save(s); },
   async removeMember(pid, uid) { const s = load(); needStaff(s); s.members = s.members.filter((x) => !(x.project_id === pid && x.user_id === uid)); save(s); },
   async cancelInvite(id) { const s = load(); needStaff(s); s.invites = (s.invites || []).filter((x) => x.id !== id); save(s); },

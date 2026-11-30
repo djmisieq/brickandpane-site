@@ -558,6 +558,18 @@ export const store = {
     return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites };
   },
 
+  async listProjectOwners(id) {
+    const result = await sb.from('project_owners').select('staff_id').eq('project_id', id).order('assigned_at').order('staff_id');
+    if (result.error?.code === 'PGRST205' || result.error?.code === '42P01') return null;
+    return ok(result).map((row) => row.staff_id);
+  },
+
+  async setMyProjectOwnership(id, assigned) {
+    const owners = ok(await sb.rpc('set_my_project_ownership', { p_project_id: id, p_assigned: assigned }));
+    emit();
+    return owners;
+  },
+
   async createProject(data, openings, files) {
     // Project and openings in one transaction (create_project, migration 0011): a rejected opening leaves nothing behind.
     const id = ok(await sb.rpc('create_project', { p: data, ops: openings }));

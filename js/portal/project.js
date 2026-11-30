@@ -269,18 +269,22 @@ function nextMove(openTasks, wait, staff) {
 }
 
 // ---------- the header ----------
-function headFacts(p, d, margin, staff, wait) {
+function headFacts(p, d, margin, staff, wait, owners, user) {
   const m = margin || {};
   const sale = m.sale_gbp ?? d.internal?.value_gbp;
   const inStage = daysSince(p.stage_changed_at);
   const due = isOverdue(p) ? `<strong class="kn-late">${esc(tr('Overdue {date}', { date: fmtDay(p.due_at) }))}</strong>` : p.due_at ? esc(fmtDay(p.due_at)) : '—';
   const item = (label, value, cls = '') => `<div class="${cls}"><dt>${tr(label)}</dt><dd>${value}</dd></div>`;
+  const legacyOwner = `<label class="visually-hidden" for="head-owner">${tr('Account manager')}</label><select id="head-owner" class="head-owner" data-head-assignee><option value="">${tr('Unassigned')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === p.assignee_id ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>`;
+  const assigned = owners?.includes(user.id);
+  const ownerControl = owners ? `<span>${esc(owners.map((id) => staff.find((s) => s.id === id)?.full_name).filter(Boolean).join(', ') || tr('Unassigned'))}</span>
+    <button class="btn btn-sm btn-ghost" type="button" data-head-my-owner="${assigned ? 'leave' : 'join'}" ${!assigned && owners.length >= 2 ? 'disabled' : ''}>${tr(assigned ? 'Leave project team' : 'Assign myself')}</button>` : legacyOwner;
   return `<dl class="key-numbers">
     ${item('Stage', `${stageBadge(p.stage, 'staff')} <span class="note">${esc(tr('{n} d', { n: inStage }))}</span>`)}
     ${item('Due', `<label class="visually-hidden" for="head-due">${tr('Due')}</label><input id="head-due" class="head-due${isOverdue(p) ? ' is-late' : ''}" type="date" data-head-due value="${p.due_at ? esc(isoDayOf(p.due_at)) : ''}">${isOverdue(p) ? ` <strong class="kn-late">${esc(tr('Overdue'))}</strong>` : ''}`)}
     ${item('Value', sale == null || sale === '' ? '—' : `${esc(fmtMoney(sale))} <span class="note">${tr('net')}</span>`)}
     ${item('Margin', m.margin_gbp == null ? '—' : !Number(m.cost_gbp) ? `<span class="note">${tr('no costs entered')}</span>` : `${esc(fmtMoney(m.margin_gbp))}${m.margin_pct == null ? '' : ` (${esc(String(m.margin_pct))}%)`}`)}
-    ${item('Account manager', `<label class="visually-hidden" for="head-owner">${tr('Account manager')}</label><select id="head-owner" class="head-owner" data-head-assignee><option value="">${tr('Unassigned')}</option>${staff.map((s) => `<option value="${esc(s.id)}" ${s.id === p.assignee_id ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>`)}
+    ${item(owners ? 'Project owners' : 'Account manager', ownerControl)}
     ${item('Waiting on', wait?.waiting_on ? `<span class="tag tag-wait">${esc(tr(WAITING[wait.waiting_on]))}</span> <span class="note">${esc(tr('{n} d', { n: daysSince(wait.waiting_since) }))}${wait.chase_on ? ` · ${esc(tr('chase {date}', { date: fmtDay(wait.chase_on) }))}` : ''}</span>` : '<span class="note">—</span>', wait?.waiting_on && wait.chase_on && wait.chase_on <= isoDay() ? 'kn-chase' : '')}
   </dl>`;
 }
@@ -299,6 +303,8 @@ export async function projectView(app, id, ctx) {
   const openTasks = (tasks || []).filter((t) => !t.done_at), lateTasks = openTasks.filter(taskLate).length;
   const src = (reqs || []).find((r) => r.project_id === id) || null;
   const p = d.project, wait = d.internal || {};
+  const previewOwners = store.mode !== 'demo' || sessionStorage.getItem('bp-mail-crm-preview') === '1';
+  const owners = previewOwners && store.listProjectOwners ? await store.listProjectOwners(id) : null;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
   const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
@@ -351,7 +357,7 @@ export async function projectView(app, id, ctx) {
           ${suggested ? `<button type="button" class="btn ph-next" data-next-stage="${esc(suggested)}"><span>${esc(tr('Next stage: {stage}', { stage: tr(stage(suggested).staffLabel || stage(suggested).label) }))}</span>${PI.next}</button>` : ''}
         </div>
       </div>
-      ${headFacts(p, d, costs.margin, staff, wait)}
+      ${headFacts(p, d, costs.margin, staff, wait, owners, user)}
       <div class="quick-bar" role="toolbar" aria-label="${tr('Quick actions')}">${QUICK.map(([k, v]) => `<button type="button" class="qa" data-quick="${k}">${QUICK_ICON[k] || ''}<span>${esc(tr(v).replace(/^\+\s*/, ''))}</span></button>`).join('')}</div>
       <div class="crm-grid">
         <div class="crm-main">
@@ -680,8 +686,15 @@ export async function projectView(app, id, ctx) {
       toast(tr('{n} photo(s) added for the team.', { n: files.length }), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
-  $('[data-head-assignee]', app).addEventListener('change', async (e) => {
+  $('[data-head-assignee]', app)?.addEventListener('change', async (e) => {
     try { await store.updateProject(id, { assignee_id: e.target.value || null }); toast(tr('Account manager saved.')); } catch (err) { toast(tr(err.message)); }
+  });
+  $('[data-head-my-owner]', app)?.addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try { await store.setMyProjectOwnership(id, button.dataset.headMyOwner === 'join'); }
+    catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { button.disabled = false; }
   });
   $('[data-waiting]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, on = f.waiting_on.value || null;
