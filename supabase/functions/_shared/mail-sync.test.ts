@@ -2,7 +2,7 @@
 // kate@ never downloaded, each mail kept once. Run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
 import { deepStrictEqual as eq, ok as assert } from 'node:assert/strict';
 import { Imap, imapDate, type Conn } from './imap.ts';
-import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail } from './mail-sync.ts';
+import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
 import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, qpDecode, safeResponseType } from './mime.ts';
 import { cleanRef, FileError, Loader } from './mail-files.ts';
 
@@ -10,9 +10,24 @@ const enc = new TextEncoder();
 const mail = (from: string, to: string, subject: string, id: string, body = 'Hello') =>
   `From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\nMessage-ID: <${id}>\r\nDate: Mon, 23 Nov 2026 10:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`;
 
+Deno.test('mail import retains only the headers needed to classify replies and reports', async () => {
+  const raw = 'From: customer@example.test\r\nTo: contact@brickandpane.co.uk\r\n' +
+    'Subject: (TEST) Out of office\r\nMessage-ID: <reply@example.test>\r\n' +
+    'In-Reply-To: <original@example.test>\r\nAuto-Submitted: auto-replied\r\n' +
+    'X-Autoreply: yes\r\nList-ID: <example.test>\r\nPrecedence: bulk\r\n' +
+    'Received: an unrelated transport trace\r\n\r\nBack tomorrow.';
+  const account = { id: 'a1', address: 'contact@brickandpane.co.uk', mode: 'all' as const, folders: ['INBOX'], since: '2026-11-30', enabled: true };
+  const { row } = await toRow(enc.encode(raw), account, 'INBOX', 1, 2, false);
+  eq(row.in_reply_to, '<original@example.test>');
+  eq(row.classification_headers, {
+    'auto-submitted': 'auto-replied', 'x-autoreply': 'yes',
+    'list-id': '<example.test>', precedence: 'bulk',
+  });
+});
+
 // A fake IMAP server: folders of {uid, raw}; answers in 7-byte pieces so literals cross chunk borders.
 // A message may carry its BODYSTRUCTURE (bs) and its encoded MIME parts by section (parts).
-type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string>; flags?: string };
+type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string>; flags?: string; bodyUnavailable?: boolean };
 function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity = 77) {
   let push!: (b: Uint8Array) => void;
   const readable = new ReadableStream<Uint8Array>({ start(c) { push = (b) => { for (let i = 0; i < b.length; i += 7) c.enqueue(b.slice(i, i + 7)); }; } });
@@ -60,7 +75,7 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
           if (!ids.includes(msg.uid)) continue;
           const head = msg.raw.split('\r\n\r\n')[0] + '\r\n\r\n';
           const part = /HEADER\.FIELDS/i.test(cmd) ? head.split('\r\n').filter((l) => new RegExp(`^(${cmd.match(/HEADER\.FIELDS \(([^)]*)\)/i)![1].split(' ').join('|')}):`, 'i').test(l)).join('\r\n') + '\r\n\r\n'
-            : /BODY\.PEEK\[HEADER\]/i.test(cmd) ? head : /BODY\.PEEK\[\]/i.test(cmd) ? msg.raw : null;
+            : /BODY\.PEEK\[HEADER\]/i.test(cmd) ? head : /BODY\.PEEK\[\]/i.test(cmd) && !msg.bodyUnavailable ? msg.raw : null;
           const bytes = part === null ? null : enc.encode(part);
           out += `* ${n + 1} FETCH (UID ${msg.uid} RFC822.SIZE ${msg.raw.length}${bytes ? ` BODY[] {${bytes.length}}\r\n${part}` : ''})\r\n`;
         }
@@ -201,6 +216,29 @@ Deno.test('sync: contact@ whole, kate@ only known people, read only, each mail o
     eq(m2.in_mailbox, false);
     assert(!logs.flat().some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT /i.test(c)), 'flags are only read');
   } finally { Deno.env.get = get; }
+});
+
+Deno.test('sync: a still-present message with an unavailable body is picked up on retry', async () => {
+  const db = fakeDb([]);
+  db.t.mail_accounts.splice(1);
+  const missing = { uid: 3, raw: mail('new@example.test', 'contact@brickandpane.co.uk', '(TEST) Missing body', 'missing@example.test'), bodyUnavailable: true };
+  const folders = { INBOX: [missing], Sent: [] };
+  const connect = async () => {
+    const server = fakeServer(folders, []);
+    const imap = new Imap(server.conn);
+    server.hello();
+    await imap.readResponse();
+    return imap;
+  };
+  const env = Deno.env.get;
+  Deno.env.get = (key) => key === 'MAIL_PASSWORD_CONTACT' ? 'test' : undefined;
+  try {
+    const first = await syncMail(db, connect) as Record<string, number>;
+    eq([first.failed, db.t.mail_folder_state[0].last_uid], [1, 0]);
+    missing.bodyUnavailable = false;
+    const second = await syncMail(db, connect) as Record<string, number>;
+    eq([second.saved, second.failed, db.t.mail_folder_state[0].last_uid], [1, 0, 3]);
+  } finally { Deno.env.get = env; }
 });
 
 Deno.test('header review: kate@ mail with unknown people, headers only, nothing else', async () => {
