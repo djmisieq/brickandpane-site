@@ -196,14 +196,8 @@ export const store = {
   async setQuoteStatus(id, status) {
     ok(await sb.from('quotes').update({ status, status_source: 'crm', status_at: new Date().toISOString() }).eq('id', id));
   },
-  async hubspot(action, body = {}) {
-    const { data, error } = await sb.functions.invoke('hubspot-quotes', { body: { action, ...body } });
-    if (error) throw new Error(error.message || 'HubSpot is not reachable.');
-    if (data?.error) throw Object.assign(new Error(data.error), { code: data.error });
-    return data;
-  },
-  // Stores the PDF, records the send (the trigger marks the quote sent) and asks HubSpot right away; if that call
-  // fails, the cron retries within 15 minutes.
+  async hubspot() { throw new Error('HubSpot integration is disabled.'); },
+  // Keep the PDF and local send history, including any historical deal reference.
   async sendQuote({ quoteId, dealId = null, projectId = null, reference, revision, kind, total, vatRate, file, sentOn, snapshot }) {
     // The row's id is the database's to give: staff may insert only the columns granted in migration 0026,
     // so the PDF gets a name of its own instead of borrowing the id.
@@ -211,13 +205,9 @@ export const store = {
     const name = file.name.slice(0, 200);
     ok(await sb.storage.from('quote-pdfs').upload(path, file, { contentType: 'application/pdf' }));
     const row = ok(await sb.from('quote_sends').insert({ quote_id: quoteId, hubspot_deal_id: dealId, project_id: projectId, reference, revision, kind, total, vat_rate: vatRate, pdf_path: path, pdf_name: name, snapshot, sent_on: sentOn }).select().single());
-    // Without a deal (0038) there is nothing to tell HubSpot.
-    if (!dealId) return { ...row, result: 'no deal' };
-    let hub;
-    try { hub = await this.hubspot('send', { send_id: row.id }); } catch (e) { hub = { result: 'error', hubspot_error: e.message }; }
-    return { ...row, ...hub };
+    return { ...row, result: 'no deal' };
   },
-  async retryQuoteSend(id) { return this.hubspot('send', { send_id: id }); },
+  async retryQuoteSend() { return this.hubspot(); },
   // Costs: supplier and subcontractor quotes on a project and the margin (migration 0031, staff only).
   async listCosts(pid) { return ok(await sb.from('supplier_quotes').select('*').eq('project_id', pid).order('created_at', { ascending: false })); },
   async projectMargin(pid) { return ok(await sb.rpc('project_margin', { pid })); },
