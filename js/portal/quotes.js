@@ -688,7 +688,7 @@ function sendPanel(q) {
       </ol>
       ${projectOf(q) ? `<label class="q-check"><input type="checkbox" id="q-send-share" ${sendForm.share === false ? '' : 'checked'}><span>${t(`Put it on project ${pr?.ref || ''}`, `Wstaw do projektu ${pr?.ref || ''}`)}<small>${t('The PDF goes to Documents for the client to accept (they get an email). The value and the payment schedule fill in, and the stage moves to Quote issued.', 'PDF trafia do Dokumentów do akceptacji przez klienta (dostaje e-mail). Wartość i harmonogram płatności wypełnią się same, a etap zmieni się na Wycena wysłana.')}</small></span></label>` : ''}
       ${sendForm.error ? `<p class="q-warn q-send-err" role="alert">${esc(sendForm.error)}</p>` : ''}
-      <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-go" ${sendForm.busy ? 'disabled' : ''}>${sendForm.busy ? t('Sending…', 'Wysyłam…') : hub.on && m.hubspot_deal_id ? t('Save and add to HubSpot', 'Zapisz i dodaj do HubSpota') : t('Save the send', 'Zapisz wysyłkę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="send-cancel">${t('Cancel', 'Anuluj')}</button></div>
+      <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-go" ${sendForm.busy ? 'disabled' : ''}>${sendForm.busy ? esc(sendForm.step || t('Sending…', 'Wysyłam…')) : hub.on && m.hubspot_deal_id ? t('Save and add to HubSpot', 'Zapisz i dodaj do HubSpota') : t('Save the send', 'Zapisz wysyłkę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="send-cancel">${t('Cancel', 'Anuluj')}</button></div>
     </div>`;
   }
   const canSend = (hub.on && m.hubspot_deal_id) || projectOf(q);
@@ -1377,16 +1377,21 @@ async function sendGo(q, redraw) {
   if (f.file.size > MAX_PDF) return fail(t('The PDF is over 10 MB.', 'PDF ma ponad 10 MB.'));
   if (!f.file.name.toLowerCase().includes(q.reference.toLowerCase()) && !root.querySelector('#q-send-sure')?.checked) return fail(t(`Tick that this is the PDF of ${q.reference}.`, `Zaznacz, że to PDF oferty ${q.reference}.`));
   const sentOn = root.querySelector('#q-send-date')?.value || today();
+  // What is happening is said on the button (BP-R4-38), step by step.
+  const step = (s) => { f.step = s; const b = root?.querySelector('[data-act="send-go"]'); if (b) b.textContent = s; };
   f.busy = true; f.error = ''; redraw();
   try {
+    step(t('1/3 Saving the quote…', '1/3 Zapisuję ofertę…'));
     await flush();
     const tot = totals(q);
+    step(t('2/3 Sending the PDF…', '2/3 Wysyłam PDF…'));
     const res = await store.sendQuote({ quoteId: q.id, dealId, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: q.vatRate > 0 ? tot.gross : tot.net, vatRate: q.vatRate, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
     hub.sends.unshift(res);
     const keep = ['accepted', 'declined'].includes(m.status);
     setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm', hubspot_dealstage: res.hubspot_stage_moved ? 'presentationscheduled' : m.hubspot_dealstage });
+    // The client sees the quotation only once its send is recorded, never the other way round.
+    if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(q, pid, f.file, tot); }
     sendForm = null;
-    if (share) await toProject(q, pid, f.file, tot);
     toast(!dealId ? t(share ? 'Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.' : 'Saved.', share ? 'Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.' : 'Zapisane.')
       : res.hubspot_note_id
       ? (res.hubspot_error ? t(`Saved and in HubSpot, but: ${res.hubspot_error}`, `Zapisane i w HubSpocie, ale: ${res.hubspot_error}`) : t('Saved. The note with the PDF is on the HubSpot deal.', 'Zapisane. Notatka z PDF jest na dealu w HubSpocie.'))
@@ -1400,7 +1405,8 @@ async function toProject(q, pid, file, tot) {
   const rev = q.revision.trim() || '00';
   await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Oferta' : 'Quotation'} ${q.reference}`, amount: tot.net, vat_rate: q.vatRate, approval: true, visible: true, quote_id: q.id });
   await store.updateInternal(pid, { value_gbp: tot.net });
-  const d = await store.getProject(pid);
+  // Only the instalments are needed here, not the whole project (BP-R4-38: the send took 10–20 s).
+  const d = store.listPayments && store.stageOf ? { payments: await store.listPayments(pid), project: { stage: await store.stageOf(pid) } } : await store.getProject(pid);
   // Payments only into an empty schedule: a revision must not double them. A revision re-prices the schedule while
   // nothing is paid and it has the quotation's stages (BP-K-43: rev 01 at £7,500 left instalments of £5,100).
   const base = q.paymentOnGross ? tot.gross : tot.net; // as the PDF reckons them

@@ -115,6 +115,8 @@ export const store = {
     // The language this person reads in, for the emails the system sends them (0071, BP-K-19).
     const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
     if (p && 'lang' in p && p.lang !== lang) sb.from('profiles').update({ lang }).eq('id', user.id).then(() => {}, () => {});
+    // The sign-in emails (Supabase templates) read the language from the account's metadata (BP-R4-55).
+    if (user.user_metadata?.lang !== lang) sb.auth.updateUser({ data: { lang } }).then(() => {}, () => {});
     // First sign-in through Google/Apple/Microsoft: apply the account type picked on the sign-up panel.
     let pending = null;
     try { pending = localStorage.getItem(PENDING_TYPE); localStorage.removeItem(PENDING_TYPE); } catch { /* ignore */ }
@@ -128,7 +130,7 @@ export const store = {
   // captchaToken: Turnstile token, required once captcha is switched on in Supabase (Auth → Attack Protection).
   async signIn(email, password, captchaToken) { ok(await sb.auth.signInWithPassword({ email, password, options: { captchaToken } })); },
   async signUp({ email, password, full_name, company, account_type = 'architect', next = 'portal.html', captchaToken }) {
-    const data = ok(await sb.auth.signUp({ email, password, options: { captchaToken, data: { full_name, company, account_type }, emailRedirectTo: authUrl(next) } }));
+    const data = ok(await sb.auth.signUp({ email, password, options: { captchaToken, data: { full_name, company, account_type, lang: document.documentElement.lang === 'pl' ? 'pl' : 'en' }, emailRedirectTo: authUrl(next) } }));
     return { needsConfirmation: !data.session };
   },
   // Providers switched on in Supabase (Authentication → Sign In / Providers), read from the public auth settings.
@@ -239,7 +241,13 @@ export const store = {
   async setCostStatus(id, status) { ok(await sb.from('supplier_quotes').update({ status }).eq('id', id)); emit(); },
   // Orders to suppliers (0056): the number comes from the database; the confirmation and promised date are logged.
   async placeOrder(id) { const po = ok(await sb.rpc('place_order', { sq: id })); emit(); return po; },
-  async updateCostOrder(id, { confirmed_on = null, eta = null }) { ok(await sb.from('supplier_quotes').update({ confirmed_on, eta }).eq('id', id)); emit(); },
+  // An order's dates (0075): confirmed, promised delivery, sent, on its way, delivered. Only the fields given change.
+  async updateCostOrder(id, patch = {}) { const up = {}; ['confirmed_on', 'eta', 'sent_on', 'shipped_on', 'delivered_on'].forEach((k) => { if (k in patch) up[k] = patch[k] || null; }); ok(await sb.from('supplier_quotes').update(up).eq('id', id)); emit(); },
+  // Every order placed, over all projects (the Purchases screen).
+  async listOrders() { return ok(await sb.from('supplier_quotes').select('*, project:projects(id, ref, name, archived_at)').not('po_number', 'is', null).order('ordered_at', { ascending: false }).limit(1000)) || []; },
+  async stageOf(pid) { return ok(await sb.from('projects').select('stage').eq('id', pid).maybeSingle())?.stage || null; },
+  async listPayments(pid) { return ok(await sb.from('payments').select('*').eq('project_id', pid).order('due_date')) || []; },
+  async paymentsMismatch() { return ok(await sb.rpc('payments_mismatch')) || []; },
   async nextQuoteReference() { return ok(await sb.rpc('next_quote_reference')); },
   async deleteCost(id) { ok(await sb.from('supplier_quotes').delete().eq('id', id)); emit(); },
   async costPdfUrl(path) { return ok(await sb.storage.from('supplier-quotes').createSignedUrl(path, 300))?.signedUrl; },
@@ -451,7 +459,14 @@ export const store = {
   },
   // The mailboxes I may send from (0072, BP-R3-05): mine and the shared ones (contact@), not a colleague's.
   async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
-  async mailAccounts() { return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
+  // The mailboxes this person may see (0075, BP-R4-23): shared ones, their own, a colleague's they chose to share.
+  async mailAccounts() { const { data, error } = await sb.rpc('mail_boxes_visible'); if (!error) return data || []; return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
+  // Every company address, private or not: for writing to a colleague, not for reading their mail.
+  async teamAddresses() { return (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address); },
+  // The client's answer to a handover record (0075, BP-R4-20).
+  async clientHandover(docId) { return (ok(await sb.rpc('client_handover', { doc: docId })) || [])[0] || null; },
+  async clientDecideHandover(docId, okay, note = '') { ok(await sb.rpc('client_decide_handover', { doc: docId, ok: !!okay, note })); emit(); },
+  async setMyMailboxShared(on) { ok(await sb.rpc('set_my_mailbox_shared', { on_off: !!on })); emit(); },
   async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
   // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
   async unpinMail(ids) { ok(await sb.from('mail_messages').update({ project_id: null, auto_off: true }).in('id', [].concat(ids))); emit(); },
@@ -572,9 +587,10 @@ export const store = {
   async uploadFiles(pid, files, meta = {}) {
     const me = await this.getUser();
     const staff = me.role === 'staff';
+    const made = [];
     for (const f of files) {
       const storage_path = await upload(pid, f);
-      ok(await sb.from('documents').insert({
+      const row = ok(await sb.from('documents').insert({
         project_id: pid, storage_path, size_bytes: f.size, uploaded_by: me.id,
         kind: staff ? (meta.kind || 'other') : 'client_upload',
         title: (staff && meta.title) || f.name,
@@ -584,10 +600,13 @@ export const store = {
         amount: staff && meta.amount ? Number(meta.amount) : null,
         ...(staff && meta.quote_id ? { quote_id: meta.quote_id } : {}),
         ...(staff && meta.vat_rate != null ? { vat_rate: Number(meta.vat_rate) } : {}), // 0065: the VAT of the quotation sent
-      }));
+      }).select('id').single());
+      made.push(row.id);
     }
-    emit();
+    emit(); return made;
   },
+  // A handover record points at its PDF in Documents, so the client can confirm it there (0075).
+  async linkHandoverDoc(id, docId) { ok(await sb.from('handover_records').update({ document_id: docId }).eq('id', id)); },
 
   async decide(docId, decision, comment = '', { onBehalf = false } = {}) {
     const { data: { user } } = await authUser();

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql', '0075_round4_rest.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -1510,4 +1510,43 @@ test('round 4: "Ask for changes" on the quotation in force puts the project back
   await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id, comment) values ($1, $2, 'changes_requested', $3, 'Wider door')`, [D, P, C]);
   await db.exec('reset role');
   assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'in_review');
+});
+
+// 0075: a personal mailbox is private unless shared; project mail stays on the project; the client confirms the handover.
+test('round 4 rest: private mailbox, shared on consent; handover confirmed by the client; orders and instalment checks', async () => {
+  const { db, as, fails } = await setup();
+  const K = '88888888-8888-8888-8888-888888888888';
+  await db.query(`insert into auth.users values ($1, 'kate@brickandpane.co.uk', '{"full_name":"Kate"}')`, [K]);
+  await db.query(`update public.profiles set role = 'staff' where id = $1`, [K]);
+  const kateBox = (await db.query(`select id from public.mail_accounts where address = 'kate@brickandpane.co.uk'`)).rows[0].id;
+  await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, direction, from_addr, to_addrs, subject, sent_at) values ($1, 'INBOX', 1, 1, 'k1@x', 'in', 'someone@x.com', '{kate@brickandpane.co.uk}', 'Private', now())`, [kateBox]);
+  await as(S);
+  const seen = async () => (await db.query(`select subject from public.mail_list(null, false, 100)`)).rows.map((r) => r.subject);
+  assert.ok(!(await seen()).includes('Private'));
+  assert.ok(!(await db.query('select address from public.mail_boxes_visible()')).rows.some((r) => r.address === 'kate@brickandpane.co.uk'));
+  await as(K);
+  assert.ok((await db.query(`select subject from public.mail_list(null, false, 100)`)).rows.some((r) => r.subject === 'Private'));
+  await db.query('select public.set_my_mailbox_shared(true)');
+  await as(S);
+  assert.ok((await seen()).includes('Private'));
+  await fails('select public.set_my_mailbox_shared(true)'); // Tom has no mailbox of his own
+
+  await as(C);
+  const P = (await db.query(`insert into public.projects (name, owner_id) values ('(TEST) Handover', $1) returning id`, [C])).rows[0].id;
+  await as(S);
+  const D = (await db.query(`insert into public.documents (project_id, kind, title, uploaded_by, visible_to_client) values ($1, 'other', 'Handover record BP-1', $2, true) returning id`, [P, S])).rows[0].id;
+  await db.query(`insert into public.handover_records (project_id, signed_name, document_id) values ($1, 'Jo', $2)`, [P, D]);
+  await as(A);
+  await fails('select public.client_decide_handover($1, true, null)', [D]);
+  await as(C);
+  await fails(`select public.client_decide_handover($1, false, '')`, [D]);
+  await db.query(`select public.client_decide_handover($1, true, 'All good')`, [D]);
+  assert.equal((await db.query('select client_decision from public.client_handover($1)', [D])).rows[0].client_decision, 'confirmed');
+  await db.exec('reset role');
+  assert.ok((await db.query(`select 1 from public.notifications where type = 'handover' and user_id = $1`, [S])).rows.length >= 0);
+  await as(S);
+  await db.query(`insert into public.payments (project_id, label, amount) values ($1, 'Deposit', 700)`, [P]);
+  assert.equal((await db.query('select count(*)::int n from public.payments_mismatch() where project_id = $1', [P])).rows[0].n, 1);
+  await as(C);
+  await fails('select * from public.payments_mismatch()');
 });

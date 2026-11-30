@@ -90,7 +90,7 @@ test('architect submits a new project with an openings schedule', async ({ page 
 test('the CRM has no prospects tab: companies to win are kept in HubSpot', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/prospects');
-  await expect(page.locator('.side-nav .side-list a')).toHaveText([/Today/, /My work/, /Inbox/, /Projects/, /Enquiries/, /Calendar/, /On site/, /Email/, /Companies/, /Quotes/, /Dashboard/, /Automations/]);
+  await expect(page.locator('.side-nav .side-list a')).toHaveText([/Today/, /My work/, /Inbox/, /Projects/, /Enquiries/, /Calendar/, /On site/, /Email/, /Companies/, /Quotes/, /Purchases/, /Dashboard/, /Automations/]);
   await expect(page.locator('h1')).not.toHaveText('Prospects');
 });
 

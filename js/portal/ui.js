@@ -284,6 +284,7 @@ export function documentsPanel(d, viewer, user = null) {
           <button type="button" class="btn btn-sm btn-ghost" data-download="${esc(doc.id)}">${tr('Download')}</button>
           ${viewer === 'staff' ? `<label class="doc-vis"><input type="checkbox" data-doc-vis="${esc(doc.id)}" ${doc.visible_to_client ? 'checked' : ''}> <span>${tr('Client sees it')}</span></label>${doc.kind === 'quote' ? (doc.approval === 'pending' && !replaced ? `<button type="button" class="btn btn-sm btn-ghost" data-doc-withdraw="${esc(doc.id)}">${tr('Withdraw')}</button>` : '') : `<button type="button" class="btn btn-sm btn-ghost" data-doc-del="${esc(doc.id)}">${tr('Delete')}</button>`}` : ''}
         </div>
+        ${/^(Handover record|Protokół odbioru)\b/.test(doc.title || '') ? `<div class="ho-decide" data-ho-doc="${esc(doc.id)}" data-viewer="${esc(viewer)}"></div>` : ''}
         ${doc.withdrawn_reason ? `<p class="doc-meta">${viewer === 'staff' ? `${esc(tr('Withdrawn: {why}', { why: doc.withdrawn_reason }))} <span class="note">${esc(tr('(the team only)'))}</span>` : esc(tr('This quotation was withdrawn.'))}</p>` : ''}
         ${rights.can ? `
           <form class="approve-form" data-approve="${esc(doc.id)}">
@@ -381,6 +382,24 @@ const composerDrafts = new Map();
 // Wires the shared panels. `refresh` re-renders after a change.
 export function bindDetail(root, d, refresh) {
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
+  // The handover record (BP-R4-20): the client confirms it or says what is wrong; the team sees the answer.
+  $$('[data-ho-doc]', root).forEach(async (box) => {
+    if (!store.clientHandover) return;
+    const h = await store.clientHandover(box.dataset.hoDoc).catch(() => null); if (!h || !box.isConnected) return;
+    const client = box.dataset.viewer !== 'staff';
+    const mine = (d.members || []).find((m) => m.user_id === store.me?.id)?.role;
+    if (h.client_decision) { box.innerHTML = `<p class="doc-meta"><span class="badge ${h.client_decision === 'confirmed' ? 'badge-ok' : 'badge-you'}">${esc(tr(h.client_decision === 'confirmed' ? 'Handover confirmed by the client' : 'The client reported issues'))}</span> ${esc(fmtDate(h.client_decided_at, true))}${h.client_note ? `: “${esc(h.client_note)}”` : ''}</p>`; return; }
+    if (!client) { box.innerHTML = `<p class="doc-meta note">${esc(tr('Waiting for the client to confirm the handover in the portal.'))}</p>`; return; }
+    if (mine && !['owner', 'client'].includes(mine)) return;
+    box.innerHTML = `<form class="approve-form" data-ho-form><p class="approve-title"><strong>${tr('Is everything as agreed?')}</strong></p>
+      <label class="visually-hidden" for="ho-n-${esc(box.dataset.hoDoc)}">${tr('Comment')}</label><textarea id="ho-n-${esc(box.dataset.hoDoc)}" name="note" rows="2" maxlength="2000" placeholder="${esc(tr('What is wrong (needed if you report issues)'))}"></textarea>
+      <div class="btn-row"><button class="btn btn-sm" type="submit" value="ok">${tr('I confirm the handover')}</button><button class="btn btn-sm btn-ghost" type="submit" value="issues">${tr('Report issues')}</button></div></form>`;
+    $('[data-ho-form]', box).addEventListener('submit', async (e) => {
+      e.preventDefault(); const ok = e.submitter?.value !== 'issues', note = e.currentTarget.note.value.trim();
+      if (!ok && note.length < 3) { toast(tr('Write what is wrong.'), { tone: 'error' }); e.currentTarget.note.focus(); return; }
+      try { await store.clientDecideHandover(box.dataset.hoDoc, ok, note); toast(tr(ok ? 'Thank you: the handover is confirmed.' : 'Sent: Brick & Pane will get back to you.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    });
+  });
   $$('[data-download]', root).forEach((b) => b.addEventListener('click', async () => {
     const doc = d.documents.find((x) => x.id === b.dataset.download);
     try { const url = await store.fileUrl(doc); url ? window.open(url, '_blank', 'noopener') : toast(tr('Demo mode: files are not stored, so there is nothing to download.')); } catch (e) { toast(tr(e.message)); }

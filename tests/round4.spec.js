@@ -67,3 +67,38 @@ test('paste: "£1,000" is a thousand pounds and "1,200" is 1200 mm, with a tab o
   expect(out[1].unitPrice).toBe(1250.5); expect(out[1].widthMm).toBe('2400');
   expect(out[2].unitPrice).toBe(1234.5);
 });
+
+test('purchases: the screen lists orders over all projects, with what is still to come', async ({ page }) => {
+  await page.goto('/admin.html#/purchases');
+  await page.locator('[data-demo-login="staff"]').click();
+  await expect(page.locator('h1')).toContainText('Purchases');
+  await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k));
+    const pr = s.projects.find((x) => /Hartley/.test(x.name));
+    s.costs = [...(s.costs || []), { id: 'po-r4', project_id: pr.id, supplier: '(TEST) Glass Co', amount: 800, status: 'accepted', po_number: 'PO-2026-0099', ordered_at: new Date().toISOString(), eta: '2020-01-01', created_at: new Date().toISOString() }];
+    localStorage.setItem(k, JSON.stringify(s));
+  }, KEY);
+  await page.reload();
+  const row = page.locator('[data-order="po-r4"]');
+  await expect(row).toContainText('PO-2026-0099');
+  await expect(row).toContainText('late');
+});
+
+test('handover: the client confirms the handover record in the portal', async ({ page }) => {
+  await page.goto('/portal.html');
+  await page.locator('[data-demo-login="client"]').click();
+  await expect(page.locator('.pcard').first()).toBeVisible();
+  await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k));
+    const pr = s.projects.find((x) => /Hartley/.test(x.name));
+    s.members = s.members.map((m) => (m.project_id === pr.id && m.user_id === 'u-anna' ? { ...m, role: 'client' } : m));
+    s.documents.push({ id: 'ho-doc', project_id: pr.id, kind: 'other', title: 'Handover record BP-TEST', visible_to_client: true, approval: 'none', uploaded_by: 'u-tom', created_at: new Date().toISOString() });
+    s.handovers = [...(s.handovers || []), { id: 'ho-1', project_id: pr.id, signed_name: 'Anna', document_id: 'ho-doc', created_at: new Date().toISOString() }];
+    localStorage.setItem(k, JSON.stringify(s));
+  }, KEY);
+  await page.reload();
+  await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
+  await page.locator('[data-tab="documents"]').click();
+  await page.locator('[data-ho-form] button[value="ok"]').click();
+  await expect(page.locator('[data-ho-doc]')).toContainText('Handover confirmed by the client');
+});

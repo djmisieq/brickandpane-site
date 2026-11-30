@@ -133,7 +133,7 @@ export async function handoverView(app, pid, user) {
       const rec = await store.saveHandover(pid, { checks, snags: snagList, notes: f.notes.value.trim(), signed_name: name, signature, signed_on: date });
       for (const s of snagList) await store.addTask({ title: `${tr('Snag')}: ${s.op ? `${s.op} · ` : ''}${s.t}`, kind: 'visit', project_id: pid, assignee_id: p.assignee_id || user.id });
       const file = await handoverPdf(app, p, rec, checks, snagList).catch(() => null);
-      if (file) await store.uploadFiles(pid, [file], { kind: 'other', title: `${tr('Handover record')} ${p.ref}`, visible: f.share.checked });
+      if (file) { const ids = await store.uploadFiles(pid, [file], { kind: 'other', title: `${tr('Handover record')} ${p.ref}`, visible: f.share.checked }); if (ids?.[0] && store.linkHandoverDoc) await store.linkHandoverDoc(rec.id, ids[0]).catch(() => {}); }
       toast(tr(file ? 'Handover record saved, with its PDF in Documents.' : 'Handover record saved. The PDF could not be made; try again from this page.'), { tone: file ? 'ok' : 'error' });
       location.hash = `#/p/${p.id}`;
     } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }

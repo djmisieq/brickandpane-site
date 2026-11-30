@@ -1839,3 +1839,25 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0;padding:0}
 /* BP-R4-36: the portal follows a reduced-motion setting and a forced-colours (high contrast) mode. */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media (forced-colors:active){.btn,.badge,.tag,input,select,textarea{border:1px solid CanvasText}.tracker-dot{border-color:CanvasText}:focus-visible{outline:2px solid Highlight!important}}
+
+/* ---------- The client portal in the system's dark mode (round 4, BP-R4-36) ---------- */
+/* Only the portal (body.app without .crm); the CRM keeps its own switch, the public site stays light. Accent in dark
+   is the light brick (#e08566, 7:1 on the dark ground), so text on accent fills turns dark. Documents and PDFs keep paper. */
+@media (prefers-color-scheme:dark){
+  body.app:not(.crm){color-scheme:dark;
+    --bg:#161616;--surface:#202020;--surface-2:#2a2927;--ink:#ece9e2;--ink-2:#c3beb5;--muted:#a8a39a;
+    --line:#3a3936;--line-strong:#55524c;--field-line:#85817a;--accent:#e08566;--accent-hover:#eaa088;--brick:#e08566;
+    --c-info-bg:#1d2a35;--c-info-fg:#a9c6e0;--c-info-line:#6f94b5;
+    --c-ok-bg:#1c2b1f;--c-ok-fg:#a7d0ae;--c-ok-line:#6ea178;
+    --c-warn-bg:#33270f;--c-warn-fg:#efc77a;--c-warn-line:#c99634;
+    --c-danger-bg:#3a1f1a;--c-danger-fg:#f0a495;--c-danger-line:#d0705e;
+    --c-neutral-bg:#2a2927;--c-neutral-fg:#d4cfc6;--c-neutral-line:#8a857b;
+    background:var(--bg);color:var(--ink)}
+  body.app:not(.crm) .btn,body.app:not(.crm) .btn:hover,body.app:not(.crm) .notif-count,body.app:not(.crm) .list-count,body.app:not(.crm) .cal-d.is-today .cal-n{color:#161616}
+  body.app:not(.crm) .btn-ghost,body.app:not(.crm) .btn-ghost:hover{color:var(--ink)}
+  body.app:not(.crm) .toast{background:var(--ink);color:#161616}
+  body.app:not(.crm) .toast-btn{border-color:rgba(0,0,0,.45);color:#161616}
+  body.app:not(.crm) .site-header,body.app:not(.crm) .appbar,body.app:not(.crm) .notif-panel,body.app:not(.crm) .usermenu-panel{background:var(--surface);color:var(--ink);border-color:var(--line)}
+  body.app:not(.crm) input,body.app:not(.crm) select,body.app:not(.crm) textarea{background:var(--surface);color:var(--ink)}
+  body.app:not(.crm) img{filter:none}
+}

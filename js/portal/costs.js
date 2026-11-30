@@ -6,7 +6,7 @@
 // and not answered yet sit in the list as "Requested" with the days we have waited.
 import { store } from './store.js';
 import { esc, fmtMoney, fmtDate, fmtDay, $, $$, toast } from './core.js';
-import { tr, LANG } from './i18n.js';
+import { tr, trIn, LANG } from './i18n.js';
 import { netOf } from './cost-net.js';
 import { linker, bindLinkers, picked } from './linker.js';
 import { invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
@@ -73,9 +73,11 @@ function row(c, best) {
   // ERP audit 28.11.2026: the order to the supplier, its number, the supplier's confirmation and the delivery date
   // they promised (each change of that date is in the project's history).
   const order = c.po_number ? `<form class="cost-po" data-cost-po novalidate>
-      <span class="tag tone-ok">${esc(c.po_number)}</span> <span class="note">${esc(tr('ordered {d}', { d: fmtDate(c.ordered_at) }))}</span>
+      <span class="tag tone-ok">${esc(c.po_number)}</span> ${orderBadge(c)} <span class="note">${esc(tr('placed {d}', { d: fmtDate(c.ordered_at) }))}${c.sent_on ? ` · ${esc(tr('sent {d}', { d: fmtDate(c.sent_on) }))}` : ` · ${esc(tr('not sent yet'))}`}</span>
       <label>${tr('Confirmed by the supplier on')} <input type="date" name="confirmed_on" value="${esc(c.confirmed_on || '')}"></label>
       <label>${tr('Delivery promised for')} <input type="date" name="eta" value="${esc(c.eta || '')}"></label>
+      <label>${tr('On its way since')} <input type="date" name="shipped_on" value="${esc(c.shipped_on || '')}"></label>
+      <label>${tr('Delivered on')} <input type="date" name="delivered_on" value="${esc(c.delivered_on || '')}"></label>
       <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
       <button class="btn btn-sm" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
       ${c.eta ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-client-date="${esc(c.eta)}">${tr('Make it the client’s delivery date')}</button>` : ''}
@@ -239,22 +241,26 @@ export function bindCosts(root, pid) {
     const [list, proj] = await Promise.all([store.listCosts(pid).catch(() => []), store.getProject(pid).catch(() => null)]);
     const c = (list || []).find((x) => x.id === li.dataset.cost); if (!c) return;
     const projectRef = proj?.project?.ref || '';
+    // The supplier's language, chosen for this order (BP-R4-30): the email and the PDF are wholly in it.
+    const pick = await askText(tr('Email order {po} to the supplier', { po: c.po_number }), [], { text: false, choices: [{ name: 'lang', label: tr('Language of the order'), value: LANG === 'pl' ? 'pl' : 'en', options: [['en', 'English'], ['pl', 'Polski']] }] });
+    if (!pick) return;
+    const T = (s, v) => trIn(pick.lang, s, v), lang = pick.lang;
     let to = '';
     if (c.company_id && store.getCompany) { try { const co = await store.getCompany(c.company_id); to = co?.company?.email || (co?.people || []).find((x) => x.email)?.email || co?.email || ''; } catch { /* no address: typed in the composer */ } }
     // The amounts said plainly (BP-R3-14): net, VAT and gross when the quote carried VAT, else net as quoted.
     const vat = Number(c.vat_in_pct) || 0, gross = Number(c.amount) || 0, net = vat ? Math.round((gross / (1 + vat / 100)) * 100) / 100 : gross;
-    const amountLines = vat ? [`${tr('Net')}: ${fmtMoney(net)}`, `${tr('VAT {n}%', { n: vat })}: ${fmtMoney(gross - net)}`, `${tr('Gross')}: ${fmtMoney(gross)}`] : [`${tr('Amount')}: ${fmtMoney(gross)} ${tr('(net, as in your quotation)')}`];
-    const lines = [tr('Hello,'), '', tr('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), ...amountLines, '', tr('The order is attached as a PDF.'), tr('Please confirm the order and the delivery date.'), '', tr('Kind regards,')];
+    const amountLines = vat ? [`${T('Net')}: ${fmtMoney(net)}`, `${T('VAT {n}%', { n: vat })}: ${fmtMoney(gross - net)}`, `${T('Gross')}: ${fmtMoney(gross)}`] : [`${T('Amount')}: ${fmtMoney(gross)} ${T('(net, as in your quotation)')}`];
+    const lines = [T('Hello,'), '', T('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), ...amountLines, '', T('The order is attached as a PDF.'), T('Please confirm the order and the delivery date.'), '', T('Kind regards,')];
     // The order as a PDF, filed in the project's Documents for the team and attached from there.
     let attach = [];
     b.disabled = true;
-    try { const file = await orderPdf(c, proj?.project, { net, vat, gross }); await store.uploadFiles(pid, [file], { kind: 'other', visible: false }); attach = [file.name]; }
+    try { const file = await orderPdf(c, proj?.project, { net, vat, gross }, lang); await store.uploadFiles(pid, [file], { kind: 'other', visible: false }); attach = [file.name]; }
     catch { toast(tr('The order PDF could not be made: attach it by hand.'), { tone: 'error' }); }
     finally { b.disabled = false; }
     if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
     const { compose } = await import('./mail-compose.js');
     // A supplier gets the order and supplier files only; the client's quotation stays out (BP-R4-16).
-    compose({ mode: 'new', to, pid, subject: `${tr('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true });
+    compose({ mode: 'new', to, pid, subject: `${T('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true, onSent: () => store.updateCostOrder(c.id, { sent_on: new Date().toISOString().slice(0, 10) }) });
   }));
   // The supplier's promised date becomes the client's delivery date in one click (BP-R3-13); the client is told.
   $$('[data-cost-client-date]', box).forEach((b) => b.addEventListener('click', async () => {
@@ -262,7 +268,7 @@ export function bindCosts(root, pid) {
   }));
   $$('[data-cost-po]', box).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await store.updateCostOrder(f.closest('[data-cost]').dataset.cost, { confirmed_on: f.confirmed_on.value || null, eta: f.eta.value || null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.updateCostOrder(f.closest('[data-cost]').dataset.cost, { confirmed_on: f.confirmed_on.value || null, eta: f.eta.value || null, shipped_on: f.shipped_on.value || null, delivered_on: f.delivered_on.value || null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   // File viewer (agent C): a supplier's PDF opens in place, with the other suppliers' PDFs of this project to switch to.
   const pdfs = $$('[data-cost-pdf]', box);
@@ -274,10 +280,41 @@ export function bindCosts(root, pid) {
   }));
 }
 
+// Where an order stands (0075): placed, sent, confirmed, on its way, delivered; late when the promised day has passed.
+export const orderState = (c) => (c.delivered_on ? 'delivered' : c.shipped_on ? 'shipped' : c.confirmed_on ? 'confirmed' : c.sent_on ? 'sent' : 'placed');
+const ORDER_STATES = { placed: 'Placed, not sent', sent: 'Sent to the supplier', confirmed: 'Confirmed', shipped: 'On its way', delivered: 'Delivered' };
+export const orderBadge = (c) => { const s = orderState(c), late = s !== 'delivered' && c.eta && c.eta < new Date().toISOString().slice(0, 10); return `<span class="badge ${s === 'delivered' ? 'badge-ok' : late ? 'badge-you' : 'badge-us'}">${esc(tr(ORDER_STATES[s]))}${late ? ` · ${esc(tr('late'))}` : ''}</span>`; };
+
+// Purchases (wytyczna 30): every order over all projects, what is still to come first.
+let ordersFilter = 'open';
+export async function purchasesView(app, nav = '') {
+  document.title = `${tr('Purchases')} | CRM`;
+  const all = await store.listOrders();
+  const today = new Date().toISOString().slice(0, 10);
+  const shown = all.filter((c) => (ordersFilter === 'all' ? true : ordersFilter === 'late' ? !c.delivered_on && c.eta && c.eta < today : !c.delivered_on));
+  const seg = [['open', 'Still to come'], ['late', 'Late'], ['all', 'All']];
+  app.innerHTML = `<div class="container-wide section-tight" id="purchases">
+    <div class="dash-head"><div><h1 class="app-h1">${tr('Purchases')}</h1><p class="note">${tr('Orders placed with suppliers, over all projects. A new order is placed on its project, under Quotes and costs.')}</p></div><div class="board-tools">${nav}</div></div>
+    <div class="board-tools"><div class="seg" role="group" aria-label="${tr('Show')}">${seg.map(([k, l]) => `<button type="button" data-of="${k}" aria-pressed="${ordersFilter === k}" class="${ordersFilter === k ? 'is-on' : ''}">${esc(tr(l))}</button>`).join('')}</div></div>
+    ${shown.length ? `<div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Order')}</th><th scope="col">${tr('Project')}</th><th scope="col">${tr('Supplier')}</th><th scope="col" class="num">${tr('Amount')}</th><th scope="col">${tr('Status')}</th><th scope="col">${tr('Delivery promised for')}</th><th scope="col"><span class="visually-hidden">${tr('Actions')}</span></th></tr></thead><tbody>
+      ${shown.map((c) => `<tr data-order="${esc(c.id)}"><th scope="row">${esc(c.po_number)}</th><td>${c.project ? `<a href="#/p/${esc(c.project.id)}?tab=money">${esc(c.project.ref)} · ${esc(c.project.name)}</a>` : '—'}</td><td>${esc(c.supplier || '')}</td><td class="num">${esc(fmtMoney(c.amount))}</td><td>${orderBadge(c)}</td><td>${c.eta ? esc(fmtDay(`${c.eta}T12:00:00`)) : '—'}</td>
+        <td>${c.delivered_on ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-order-step="${c.shipped_on ? 'delivered_on' : c.confirmed_on ? 'shipped_on' : 'confirmed_on'}">${esc(tr(c.shipped_on ? 'Mark delivered' : c.confirmed_on ? 'Mark on its way' : 'Mark confirmed'))}</button>`}</td></tr>`).join('')}
+    </tbody></table></div>` : `<p class="note">${tr(ordersFilter === 'late' ? 'No order is late.' : 'No orders here.')}</p>`}</div>`;
+  $$('[data-of]', app).forEach((b) => b.addEventListener('click', () => { ordersFilter = b.dataset.of; purchasesView(app, nav); }));
+  $$('[data-order-step]', app).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.closest('[data-order]').dataset.order, field = b.dataset.orderStep;
+    const day = await askText(tr('On which day?'), [], { note: tr('Type the date as YYYY-MM-DD, or leave today.') }).catch(() => null);
+    if (day === null) return;
+    const on = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '').trim()) ? String(day).trim() : today;
+    try { await store.updateCostOrder(id, { [field]: on }); toast(tr('Saved.'), { tone: 'ok' }); purchasesView(app, nav); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  }));
+}
+
 // A purchase order as a PDF (BP-R3-14), made in the browser with the html2pdf kept in js/vendor (as the quotation PDF).
 let pdfLib = null;
 const loadPdfLib = () => (pdfLib ||= new Promise((ok, fail) => { if (window.html2pdf) { ok(window.html2pdf); return; } const sc = document.createElement('script'); sc.src = new URL('../vendor/html2pdf.bundle.min.js', import.meta.url).href; sc.onload = () => ok(window.html2pdf); sc.onerror = () => { pdfLib = null; fail(new Error('pdf')); }; document.head.append(sc); }));
-async function orderPdf(c, p, { net, vat, gross }) {
+async function orderPdf(c, p, { net, vat, gross }, lang = LANG) {
+  const tr = (s, v) => trIn(lang, s, v), fmtDay = (iso) => new Date(iso).toLocaleDateString(lang === 'pl' ? 'pl-PL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const html2pdf = await loadPdfLib();
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;left:-10000px;top:0;width:186mm;background:#fff;color:#111;font:12px/1.5 Arial,sans-serif;padding:6mm';

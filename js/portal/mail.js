@@ -305,9 +305,12 @@ function mineHtml(my) {
 function settingsHtml(accounts, contacts, projects, my = { signature: '', templates: [] }) {
   const open = projects.filter((p) => !['closed'].includes(p.stage));
   const status = accounts.map((a) => `<li><strong>${esc(a.address)}</strong> <span class="note">${a.mode === 'known' ? `${tr('known people and the team')}.<span class="q-warn mx-line">${esc(tr('The first email from someone new is not read here: it comes in through contact@.'))}</span>` : tr('whole mailbox')} · ${a.last_error ? `<span class="q-warn">${esc(a.last_error)}</span>` : a.last_run_at ? tr('read {ago}', { ago: ago(a.last_run_at) }) : tr('not read yet')}</span></li>`).join('');
+  // A personal mailbox is private (BP-R4-23); its owner can share it with the team. Project emails stay on the project.
+  const mine = accounts.find((a) => a.mine);
   return `<div class="mx-set-close"><button type="button" class="btn btn-sm btn-ghost" data-mx-settings-close>${tr('Close')}</button></div><section class="ctl"><h2 class="panel-h">${tr('Mailboxes')}</h2>
       <p class="hint">${tr('Read from Zimbra every few minutes. Nothing is deleted, moved or marked read there.')}</p>
-      <ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul></section>
+      <ul class="mail-accounts">${status || `<li class="note">${tr('No mailbox connected.')}</li>`}</ul>
+      ${mine ? `<label class="consent"><input type="checkbox" data-mx-share ${mine.shared ? 'checked' : ''}> <span>${esc(tr('Colleagues may read my mailbox {box}', { box: mine.address }))}</span></label><p class="hint">${tr('Off: only you see it in Email. Emails that belong to a project are seen on that project either way.')}</p>` : ''}</section>
     ${mineHtml(my)}
     <form class="ctl" data-mail-contact>
       <h2 class="panel-h">${tr('Known contacts')}</h2>
@@ -383,6 +386,7 @@ export async function mailView(app, switcher) {
   // Picking a mailbox closes the settings panel, so the list is back at the top (BP-R3-24).
   $('[data-mx-older]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; mailLim = Math.min(mailLim + 500, 3000); again(); });
   $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; settingsOpen = false; again(); }));
+  $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const on = e.currentTarget.checked; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { e.currentTarget.checked = !on; toast(tr(err.message), { tone: 'error' }); } });
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));

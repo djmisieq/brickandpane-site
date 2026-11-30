@@ -29,11 +29,34 @@ jobs:
       - run: node --test tests/db/rls.test.mjs
       # The Edge Functions' own tests (mail sync and sending, attachments): a broken mail direction or IMAP rule fails the PR (BP-K-65).
       - run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
-      # Visual baselines are per OS and kept locally, so CI skips them.
       - run: npx playwright test --grep-invert @visual
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report
           path: test-results/
+          retention-days: 7
+
+  # Visual baselines (BP-R4-57): Linux screenshots are kept in the repo next to the Windows ones (*-linux.png) and
+  # compared on every PR, so a change of look fails until the baseline is refreshed on purpose. A failed run uploads
+  # the screenshots (visual-baselines); a new baseline: run once with --update-snapshots=missing and commit the artifact.
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: timeout 180 npx playwright install --with-deps chromium || npx playwright install chromium
+      - run: npx playwright test --grep @visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-baselines
+          path: |
+            tests/visual.spec.js-snapshots/*-linux.png
+            test-results/
           retention-days: 7
