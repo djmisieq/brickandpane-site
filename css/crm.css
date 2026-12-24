@@ -1916,3 +1916,9 @@ body.crm .ph-waits:hover span{text-decoration:underline}
 body.crm .kcard-mail{display:inline-block;margin:6px 0 0;padding:1px 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
 body.crm .kcard-mail.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-portal-a .mx-row-tags{grid-area:auto;margin-top:2px}
+/* ===== Remind me if there is no answer, a project from one email (0089) ===== */
+body.crm .mx-later-h{margin:0;padding:4px 10px 6px;font-size:.75rem;font-weight:400;max-width:260px}
+body.crm .mx-thread:has(.mx-later[open]){min-height:480px} /* a short conversation does not cut the menu off */
+body.crm .mx-one{margin:10px 0 0}
+body.crm .mx-one .ico{width:18px;height:18px}
+@media print{body.crm.mx-printing .mx-one{display:none!important}}

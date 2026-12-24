@@ -2383,3 +2383,23 @@ Object.assign(PL, {
   "We know this sender or have written to them, so their emails do not go to Spam.": "Znamy tego nadawcę albo już do niego pisaliśmy, więc jego maile nie trafią do spamu.",
   "This email is on a project, so it does not go to Spam.": "Ten mail jest przypisany do projektu, więc nie trafi do spamu.",
 });
+// ---------- a reminder about a silent client, a project from one email (0089) ----------
+Object.assign(PL, {
+  "Remind me if there is no answer…": "Przypomnij, jeśli brak odpowiedzi…",
+  "After 1 day": "Po 1 dniu",
+  "After {n} days": "Po {n} dniach",
+  "Weekends and bank holidays are not counted. No email goes out.": "Bez weekendów i świąt. Żaden mail nie wychodzi.",
+  "Reminder: {date}": "Przypomnienie: {date}",
+  "reminder on {date} if there is no answer": "przypomnienie {date}, jeśli brak odpowiedzi",
+  "Reminder set for {date}": "Przypomnienie ustawione na {date}",
+  "Cancel the reminder": "Anuluj przypomnienie",
+  "Reminder cancelled": "Przypomnienie anulowane",
+  "Reminder over: the client wrote": "Koniec przypomnienia: klient napisał",
+  "Reminder over: we wrote again": "Koniec przypomnienia: napisaliśmy ponownie",
+  "no answer from the client": "brak odpowiedzi klienta",
+  "The client has not answered by {date}: write to them again or close it": "Klient nie odpisał do {date}: napisz ponownie albo zamknij",
+  "A reminder is for a conversation that waits for the client.": "Przypomnienie działa tylko dla wątku, który czeka na klienta.",
+  "Start a project from this email": "Załóż projekt z tego maila",
+  "This email has already started a project.": "Z tego maila założono już projekt.",
+  "This email is in Spam or hidden, so no project starts from it.": "Ten mail jest w spamie albo ukryty, więc nie można z niego założyć projektu.",
+});
