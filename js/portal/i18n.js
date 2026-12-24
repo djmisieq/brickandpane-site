@@ -2279,4 +2279,18 @@ Object.assign(PL, {
   "That conversation is not on your list.": "Tego wątku nie ma na Twojej liście.",
   "Choose a day in the next 12 months.": "Wybierz dzień w ciągu 12 miesięcy.",
   "Only an email we sent can be the full answer.": "Pełną odpowiedzią może być tylko nasz mail.",
+  // Spam (0081)
+  "Not spam": "To nie spam",
+  "Moved to Spam": "Przeniesione do spamu",
+  "Spam since {date}: every email from {who} goes here": "Spam od {date}: trafiają tu wszystkie maile od {who}",
+  "Spam: this email and every other one from {who}": "Spam: ten mail i wszystkie inne od {who}",
+  "Moved to Spam, with every other email from {who}.": "Przeniesione do spamu razem z innymi mailami od {who}.",
+  "Not spam: every email from {who} is back.": "To nie spam: wszystkie maile od {who} wróciły.",
+  "No spam from the last 30 days.": "Brak spamu z ostatnich 30 dni.",
+  "Shown here for 30 days. Nothing is deleted, here or in Zimbra.": "Widoczne tutaj przez 30 dni. Nic nie jest usuwane, ani tu, ani w Zimbrze.",
+  "Spam senders": "Nadawcy spamu",
+  "Their emails go straight to Spam. Taking a sender off the list brings all their emails back.": "Ich maile trafiają od razu do spamu. Zdjęcie nadawcy z listy przywraca wszystkie jego maile.",
+  "emails: {n}": "maile: {n}",
+  "We know this sender or have written to them, so their emails do not go to Spam.": "Znamy tego nadawcę albo już do niego pisaliśmy, więc jego maile nie trafią do spamu.",
+  "This email is on a project, so it does not go to Spam.": "Ten mail jest przypisany do projektu, więc nie trafi do spamu.",
 });

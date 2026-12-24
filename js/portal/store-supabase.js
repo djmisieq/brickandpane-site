@@ -357,6 +357,8 @@ export const store = {
     // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
     const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
     const { data: { user } } = await authUser();
+    // What is in Spam (0081). Asked apart: without the migration only this answer is empty, the newest 1000 are enough.
+    const spam = new Map(pid ? [] : ((await sb.from('mail_messages').select('id, spam_at').not('spam_at', 'is', null).order('spam_at', { ascending: false }).limit(1000)).data || []).map((m) => [m.id, m.spam_at]));
     for (let i = 0; i < ids.length; i += 100) {
       const part = ids.slice(i, i + 100);
       const [x, r, b] = await Promise.all([
@@ -381,7 +383,7 @@ export const store = {
       return {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: states.get(m.id)?.thread_id || null, queue: states.get(m.id) || null,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
-        archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        spam_at: spam.get(m.id) || null, archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
         readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
@@ -479,6 +481,10 @@ export const store = {
   async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
   async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
+  // Spam is a sender's (0081): by one of their emails; back by the address.
+  async markSpam(id) { const a = ok(await sb.rpc('mail_mark_spam', { mid: id })); emit(); return a; },
+  async notSpam(addr) { ok(await sb.rpc('mail_not_spam', { sender: addr })); emit(); },
+  async listSpamSenders() { const { data, error } = await sb.rpc('mail_spam_list'); return error ? [] : data || []; },
   async listMailContacts() { return ok(await sb.from('mail_contacts').select('*').order('match')); },
   async addMailContact({ match, kind, label, project_id }) { ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id })); emit(); },
   async deleteMailContact(id) { ok(await sb.from('mail_contacts').delete().eq('id', id)); emit(); },
