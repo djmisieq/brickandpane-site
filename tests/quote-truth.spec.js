@@ -19,7 +19,7 @@ const seed = (page, { stage = null } = {}) => page.evaluate(([k, stage]) => {
   return p.id;
 }, [KEY, stage]);
 
-test('quotation: the client accepts only the revision in force, with its own amount; the old one says it was replaced', async ({ page }) => {
+test('quotation: the client is asked about the revision in force only, with its own amount; the old one says it was replaced', async ({ page }) => {
   await page.goto('/portal.html');
   await page.locator('[data-demo-login="client"]').click();
   await expect(page.locator('.pcard').first()).toBeVisible();
@@ -27,9 +27,10 @@ test('quotation: the client accepts only the revision in force, with its own amo
   await page.reload();
   await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve]')).toHaveCount(1);
-  await expect(page.locator('[data-approve]')).toContainText('rev 01');
-  await expect(page.locator('[data-approve]')).toContainText('£6,250 net · £7,500 inc. VAT');
+  const live = page.locator('.doc', { hasText: 'Tell us by email or phone if you accept it' });
+  await expect(live).toHaveCount(1);
+  await expect(live).toContainText('rev 01');
+  await expect(live).toContainText('£6,250 net · £7,500 inc. VAT');
   const old = page.locator('.doc', { hasText: '(no VAT)' });
   await expect(old).toContainText('£5,000 (no VAT)');
   await expect(old).toContainText('Replaced by a newer revision');
@@ -43,7 +44,7 @@ test('quotation: a closed project asks the client for nothing', async ({ page })
   await page.reload();
   await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve]')).toHaveCount(0);
+  await expect(page.locator('#panel-documents')).not.toContainText('Tell us by email or phone');
   await expect(page.locator('.doc', { hasText: 'rev 01' })).toContainText('Not needed: the project is closed');
 });
 

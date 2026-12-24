@@ -232,6 +232,7 @@ function portalHtml(items, projects) {
         <span class="mx-row-tags"><span class="mx-wait${late ? ' is-late' : ''}">${esc(late ? `${tr('Overdue')} · ${fmtDay(x.due_at)}` : tr('Answer by {date}', { date: fmtDate(x.due_at, true) }))}</span>${p ? `<span class="mx-ptag">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}</span></a>
       <button type="button" class="btn btn-sm btn-ghost" data-portal-done="${esc(x.project_id)}">${tr('No reply needed')}</button></li>`; }).join('')}</ul></section>`;
 }
+const JUNK = /^(junk|spam)$/i;
 function toThreads(list) {
   return threads(list).map((desc) => {
     const ms = [...desc].reverse(), last = desc[0];
@@ -241,9 +242,11 @@ function toThreads(list) {
     const q = desc.find((m) => m.queue)?.queue || null, closed = q ? q.closed : last.direction === 'in' && !!last.handled_at;
     // Spam goes by the sender (0081): every email that came in from outside is theirs.
     const got = ms.filter((m) => m.direction === 'in' && !m.internal), spam = got.length > 0 && got.every((m) => m.spam_at);
+    // From the Junk folder in Zimbra (0092). A reply of somebody we know can be there too, inside a normal conversation.
+    const junk = got.filter((m) => m.spam_at && JUNK.test(m.folder || ''));
     const ball = q ? q.ball : closed ? null : last.direction === 'out' || last.answered_in_mailbox ? 'client' : robot(last.from_addr) ? null : 'us';
     return {
-      spam, spamAt: spam ? got.map((m) => m.spam_at).sort().pop() : null, sender: got[got.length - 1] || null,
+      junk, spam, spamAt: spam ? got.map((m) => m.spam_at).sort().pop() : null, sender: got[got.length - 1] || null,
       tid: q?.thread_id || null, ball, closed, reason: q?.reason || '', since: q?.ball_since || last.sent_at || '', due: q?.due_at || null, snoozed: q?.snooze_until || null,
       late: !!q?.due_at && Date.parse(q.due_at) < Date.now(),
       remind: q && !closed && ball !== 'us' ? q.remind_at || null : null, // "remind me if there is no answer" (0089), still to come
@@ -274,6 +277,7 @@ const inMailbox = (t) => (vs.account ? t.ms.some((m) => boxesOf(m, vs.folder).ha
 const SPAM_DAYS = 30;
 function inQueue(t, q) {
   if (t.spam) return q === 'spam' && Date.parse(t.spamAt) > Date.now() - SPAM_DAYS * 864e5;
+  if (q === 'spam') return t.junk.some((m) => Date.parse(m.spam_at) > Date.now() - SPAM_DAYS * 864e5);
   if (t.dismissed || t.archived) return false;
   if (q === 'later') return !!t.snoozed;
   if (q === 'loose') return t.hasIn && !t.projects.length;
@@ -368,7 +372,7 @@ const eventText = (e) => (e.kind === 'state' && e.data.project ? tr('Project {re
   : e.kind === 'remind_off' ? tr(e.data.by === 'email' ? 'Reminder over: the client wrote' : e.data.by === 'ours' ? 'Reminder over: we wrote again' : 'Reminder cancelled') : tr(e.data.on === false ? 'Not the full answer' : 'Marked as the full answer'));
 function stateHtml(t) {
   const since = fmtDate(t.since, true), due = t.due ? fmtDate(t.due, true) : '';
-  const say = t.spam ? tr('Spam since {date}: every email from {who} goes here', { date: fmtDay(t.spamAt), who: t.sender.from_addr }) : t.snoozed ? tr('Put off until {date}', { date: fmtDay(t.snoozed) })
+  const say = t.junk.length ? tr('Zimbra put an email from {who} in the Junk folder', { who: t.junk[t.junk.length - 1].from_addr }) : t.spam ? tr('Spam since {date}: every email from {who} goes here', { date: fmtDay(t.spamAt), who: t.sender.from_addr }) : t.snoozed ? tr('Put off until {date}', { date: fmtDay(t.snoozed) })
     : t.closed ? tr('No reply needed')
       : t.reason === 'supplier_silent' ? `${tr('The supplier has not replied by {date}: chase them', { date: since })}${t.late ? ` · ${tr('Overdue')}` : ''}`
       : t.reason === 'client_silent' ? `${tr('The client has not answered by {date}: write to them again or close it', { date: since })}${t.late ? ` · ${tr('Overdue')}` : ''}`
@@ -379,7 +383,7 @@ function stateHtml(t) {
   if (!say && !start) return '';
   return `<div class="mx-state${t.waiting && t.late ? ' is-late' : ''}" data-mx-state><p>${esc((say || tr('Not on a project')) + wait)}</p>
       ${start ? `<button type="button" class="btn btn-sm" data-mx-project>${tr('Start a project')}</button>` : ''}
-      ${t.spam ? `<button type="button" class="btn btn-sm" data-mx-not-spam>${tr('Not spam')}</button>` : ''}
+      ${t.spam || t.junk.length ? `<button type="button" class="btn btn-sm" data-mx-not-spam>${tr('Not spam')}</button>` : ''}
       ${t.waiting && t.reason === 'promised' ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-full>${tr('That was the full answer')}</button>` : ''}
       ${t.tid && t.snoozed ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-wake>${tr('Bring it back now')}</button>` : ''}
       ${t.tid && t.waiting ? `<details class="mx-later"><summary class="btn btn-sm btn-ghost">${tr('Put off…')}</summary><div class="mx-more-m">
@@ -555,7 +559,7 @@ export async function mailView(app, switcher) {
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
         ${!vs.q && vs.queue === 'us' ? `${seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose'))}${nLate ? `<span class="mx-late-n">${esc(tr('{n} overdue', { n: nLate }))}</span>` : ''}` : ''}
-        ${!vs.q && vs.queue === 'spam' ? `<p class="hint mx-spam-hint">${tr('Shown here for 30 days. Nothing is deleted, here or in Zimbra.')}</p>` : ''}
+        ${!vs.q && vs.queue === 'spam' ? `<p class="hint mx-spam-hint">${tr('Senders marked as spam and the Junk folder of contact@. Shown here for 30 days. Nothing is deleted, here or in Zimbra.')}</p>` : ''}
         ${vs.queue !== 'all' && !vs.q ? '' : `${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
         ${seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
         <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${toggle('archive', tr('Archive'), 0)}</div>`}
@@ -667,7 +671,7 @@ export async function mailView(app, switcher) {
       const b = e.currentTarget, who = t.sender.from_addr; b.disabled = true;
       try { await store.markSpam(t.sender.id); toast(tr('Moved to Spam, with every other email from {who}.', { who }), { tone: 'ok', undo: () => notSpam(who) }); location.hash = '#/mail'; } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); }
     });
-    $('[data-mx-not-spam]', read)?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await notSpam(t.sender.from_addr); await again(); });
+    $('[data-mx-not-spam]', read)?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await notSpam(t.junk.length ? t.junk[t.junk.length - 1].from_addr : t.sender.from_addr); await again(); });
     // A project from this email (0082), with the client's files in its Documents (team only, as when saved one by one).
     // Photos put in the text of an email are files too; a logo in a signature is small and stays out. An answer that quotes
     // the photo carries it again: saved once.

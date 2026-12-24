@@ -6,12 +6,12 @@ export const STAGES = [
   { id: 'submitted', staff: 'New project. Assign an owner and confirm receipt to the client.', homeLabel: 'Request received', home: 'We have your request and will be in touch.', label: 'Received', phase: 'Quotation', court: 'us', client: 'We have your project and will review it.' },
   { id: 'in_review', staff: 'Check sizes, panel weights, compliance and interfaces, then price it.', homeLabel: 'Preparing your price', home: "We're checking your sizes and preparing your price.", label: 'Technical review', phase: 'Quotation', court: 'us', client: "We're checking sizes, panel weights, compliance and interfaces." },
   { id: 'clarification', staff: 'Waiting for the client to answer our questions in Messages.', homeLabel: 'A question for you', home: 'We need a quick answer before we can finish your price. See Messages.', label: 'Questions for you', staffLabel: 'Questions to client', phase: 'Quotation', court: 'you', client: 'We need a few answers before we can price accurately. See Messages.' },
-  { id: 'quote_issued', staff: 'Quotation issued. Waiting for the client to accept or ask for changes.', homeLabel: 'Your quote is ready', home: 'Your quote is in Documents. Accept it there or ask us to change something.', label: 'Quote issued', phase: 'Quotation', court: 'you', client: 'Your quotation is in Documents. Accept it or ask for changes there.' },
+  { id: 'quote_issued', staff: 'Quotation issued. When the client answers, record it in Documents.', homeLabel: 'Your quote is ready', home: 'Your quote is in Documents. Tell us by email or phone if you accept it or want something changed.', label: 'Quote issued', phase: 'Quotation', court: 'you', client: 'Your quotation is in Documents. Tell us by email or phone if you accept it or want changes.' },
   { id: 'accepted', staff: 'Order confirmed. Book the site survey.', homeLabel: 'Order confirmed', home: "Thank you for your order. We'll book a survey at your home.", label: 'Order confirmed', phase: 'Design', court: 'us', client: 'Thank you. We are booking your site survey.' },
   { id: 'survey', staff: 'Survey the openings and delivery route, then prepare shop drawings.', homeLabel: 'Home survey', home: "We measure the openings and check how we'll get the glass in.", label: 'Site survey', phase: 'Design', court: 'us', client: 'We survey the openings and the delivery route, then draw the shop drawings.' },
-  { id: 'drawings', staff: 'Shop drawings issued. Waiting for client review and sign-off.', homeLabel: 'Approve your drawings', home: 'Your final drawings are ready. Please approve them in Documents.', label: 'Drawings for approval', phase: 'Design', court: 'you', client: 'Shop drawings are ready. Approve them or request changes in Documents.' },
+  { id: 'drawings', staff: 'Shop drawings issued. When the client answers, record it in Documents.', homeLabel: 'Check your drawings', home: 'Your final drawings are in Documents. Tell us by email or phone if you approve them or want something changed.', label: 'Drawings for approval', phase: 'Design', court: 'you', client: 'Shop drawings are in Documents. Tell us by email or phone if you approve them or want changes.' },
   { id: 'production', staff: 'In production to the signed drawings. Confirm delivery and fitting dates.', homeLabel: 'Being made', home: 'Your doors and windows are being made to your approved drawings.', label: 'In production', phase: 'Delivery', court: 'us', client: 'Your doors and windows are being made to the signed drawings.' },
-  { id: 'delivery', staff: 'Delivery booked. Confirm the lifting plan and access.', homeLabel: 'Delivery booked', home: 'Your delivery date is confirmed.', label: 'Delivery scheduled', phase: 'Delivery', court: 'us', client: 'Delivery date and lifting plan are confirmed.' },
+  { id: 'delivery', staff: 'Delivery booked. Confirm the lifting plan and access.', homeLabel: 'Delivery booked', home: 'Your delivery is booked. We give you the date by email or phone.', label: 'Delivery scheduled', phase: 'Delivery', court: 'us', client: 'Delivery and the lifting plan are arranged. We give you the date by email or phone.' },
   { id: 'installation', staff: 'Installation is under way on site.', homeLabel: 'Installation', home: 'Your doors and windows are being fitted.', label: 'Installation', phase: 'Delivery', court: 'us', client: 'Installation is under way on site.' },
   { id: 'handover', staff: 'Upload the O&M manual, declarations of performance and guarantee.', homeLabel: 'Finished — your documents', home: 'Your guarantee, certificates and care guide are in Documents.', label: 'Handover', phase: 'Delivery', court: 'us', client: 'O&M manual, declarations of performance and the guarantee are in Documents.' },
   { id: 'completed', staff: 'Complete. Schedule the first-season check-in.', homeLabel: 'Completed', home: "All done. We'll check in after the first season.", label: 'Completed', phase: 'Delivery', court: 'none', client: 'Project complete. We will check in after the first season.' },
@@ -42,7 +42,7 @@ export const stageText = (id, audience = 'trade') => { const s = stage(id); retu
 // A title the system wrote ("Quotation BP-2026-118") in the reader's language; a title a person typed stays (BP-K-03).
 // A notification the database wrote in English, read in the reader's language (BP-K-19): its fixed opening is translated,
 // the name after it stays as it is.
-const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'Approved: ', 'Changes requested: ', 'New message: ', 'New document: ', 'Approval needed: ', 'Task for you: ', 'You now look after: ', 'An email for you to answer: ', 'New email: ', 'You were mentioned: ', 'Payment received: ', 'Client added openings: '];
+const NOTE_HEADS = ['New project: ', 'Client uploaded: ', 'Client message: ', 'Approved: ', 'Changes requested: ', 'New message: ', 'New document: ', 'Proposed change: ', 'Approval needed: ', 'Task for you: ', 'You now look after: ', 'An email for you to answer: ', 'New email: ', 'You were mentioned: ', 'Payment received: ', 'Client added openings: '];
 // Also "You've been added to <project>" and "<project>: <stage label>" (the client's bell in Polish, BP-K-36).
 export const noteTitle = (t) => {
   const s = String(t || ''); const h = NOTE_HEADS.find((x) => s.startsWith(x));
@@ -177,27 +177,10 @@ export const progressBar = (id) => {
 // ---------- project team & decision rights ----------
 export const MEMBER_ROLES = { owner: 'Owner', architect: 'Architect', client: 'Client', contractor: 'Contractor', engineer: 'Engineer' };
 
-// Who may decide on a document. Quotations bind the client, so an architect who owns the project
-// may only accept on the client's behalf when no client is on the team (and must say so).
-export function decisionRights(doc, user, members) {
-  if (!user || user.role === 'staff') return { can: false, reason: 'staff' };
-  const mine = members.find((m) => m.user_id === user.id);
-  if (!mine) return { can: false, reason: 'not a member' };
-  if (doc.kind === 'quote') {
-    if (mine.role === 'client') return { can: true, onBehalf: false };
-    if (mine.role === 'owner' && user.account_type !== 'architect') return { can: true, onBehalf: false };
-    if (mine.role === 'owner' || mine.role === 'architect') {
-      const client = members.find((m) => m.role === 'client');
-      return client ? { can: false, reason: 'client', waitingFor: client } : { can: true, onBehalf: true };
-    }
-    return { can: false, reason: 'role' };
-  }
-  return ['owner', 'architect', 'client', 'engineer'].includes(mine.role) ? { can: true, onBehalf: false } : { can: false, reason: 'role' };
-}
+// The client decides by phone, by email or with a signed contract, and the team records it (0092, decide.js).
 export const DECISION_LABELS = {
-  quote: { approved: 'Accept quotation', changes_requested: 'Ask for changes', doneYes: 'Accepted', doneNo: 'Changes requested' },
-  drawing: { approved: 'Reviewed — no comments', changes_requested: 'Reviewed — with comments', doneYes: 'Reviewed — no comments', doneNo: 'Reviewed — with comments' },
-  default: { approved: 'Approve', changes_requested: 'Request changes', doneYes: 'Approved', doneNo: 'Changes requested' },
+  quote: { doneYes: 'Accepted', doneNo: 'Changes requested' },
+  default: { doneYes: 'Approved', doneNo: 'Changes requested' },
 };
 export const decisionLabels = (kind) => DECISION_LABELS[kind] || DECISION_LABELS.default;
 export const CHANGE_STATUS = { proposed: 'Awaiting decision', approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn' };

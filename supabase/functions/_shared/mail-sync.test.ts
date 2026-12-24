@@ -42,6 +42,7 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
       if (/^LOGIN/i.test(cmd)) return send(`${tag} OK logged in\r\n`);
       if (/^EXAMINE/i.test(cmd)) {
         const name = cmd.match(/"(.*)"/)![1];
+        if (name === 'Junk' && !folders.Junk) return send(`${tag} NO no such mailbox\r\n`);
         current = folders[name] ?? [];
         return send(`* ${current.length} EXISTS\r\n* OK [UIDVALIDITY ${uidvalidity}] ok\r\n${tag} OK [READ-ONLY] done\r\n`);
       }
@@ -555,4 +556,16 @@ Deno.test('mail-attachment: an email filed away in Zimbra is found by its Messag
   rows.mail_message_boxes = []; moved.raw = mail('a@b.c', ours, 'x', 'other@x');
   const L3 = open();
   await L3.mailPart(M, 0).then(() => assert(false), (e) => eq((e as FileError).status, 404)); await L3.close();
+});
+
+Deno.test('sync: contact@ reads the Junk folder last; somebody writing as us is left there; a missing Junk never stops the inbox', async () => {
+  const spoof = mail('contact@brickandpane.co.uk', ours, 'Your password', 'spoof@example.test'), real = mail('new@example.test', ours, 'Quote please', 'real@example.test');
+  const folders: Record<string, Msg[]> = { INBOX: [{ uid: 1, raw: mail('a@example.test', ours, 'One', 'one@example.test') }], Junk: [{ uid: 5, raw: spoof }, { uid: 6, raw: real }] };
+  const m = await oneBox(ours, folders); m.db.t.mail_accounts[0].folders = ['INBOX', 'Junk'];
+  await m.run();
+  eq(m.db.t.mail_messages.map((x) => [x.folder, x.direction, x.subject]), [['INBOX', 'in', 'One'], ['Junk', 'in', 'Quote please']]);
+  eq(m.db.t.mail_accounts[0].last_error, null);
+  delete folders.Junk; folders.INBOX.push({ uid: 2, raw: mail('b@example.test', ours, 'Two', 'two@example.test') });
+  const again = await m.run(); eq(again.failed, 0);
+  eq(m.subjects(), ['One', 'Quote please', 'Two']); eq(String(m.db.t.mail_accounts[0].last_error).startsWith('Junk: '), true);
 });

@@ -91,8 +91,7 @@ test.describe('Polish client portal', () => {
     await expect(page.locator('.now-card')).toContainText('Oferta wysłana');
     await expect(page.locator('[data-tab="documents"]')).toContainText('Dokumenty');
     await page.locator('[data-tab="documents"]').click();
-    await page.locator('[data-approve] button[value="approved"]').click();
-    await expect(page.locator('.toast')).toHaveText('Najpierw zaznacz potwierdzenie.');
+    await expect(page.locator('#panel-documents')).toContainText('Daj nam znać mailem lub telefonicznie, czy to akceptujesz');
   });
 
   test('homeowner demo gets Polish order tracking and price form', async ({ page }) => {

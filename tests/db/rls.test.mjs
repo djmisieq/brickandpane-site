@@ -14,6 +14,9 @@ const O = '55555555-5555-5555-5555-555555555555'; // unrelated client
 
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0077_mail_classification_headers.sql', import.meta.url), 'utf8'));
 
+// The client's decision as the team writes it down (0092): who, how and on what day.
+const REC = (what, decision = 'approved', note = '') => `select public.record_client_decision('${what}', $1, '${decision}', 'Jo Client', 'phone', current_date, '${note}')`;
+
 async function setup() {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
@@ -136,14 +139,15 @@ test('quotation decision rights and change register', async () => {
 
   await as(A);
   await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [Q, P, A]); // architect without authority
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [D, P, A]); // drawings: review is fine
+  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [D, P, A]); // nor drawings (0092): the team records it
   const ch = (await db.query(`select id from public.changes`)).rows[0].id;
-  await db.query(`select public.decide_change($1, 'approved', 'ok')`, [ch]);
+  await fails(`select public.decide_change($1, 'approved', 'ok')`, [ch]);
   assert.equal((await db.query(`select public.invite_member($1, 'client@x.com', 'client') r`, [P])).rows[0].r, 'added');
   await fails(`insert into public.approvals (document_id, project_id, decision, actor_id, on_behalf) values ($1, $2, 'approved', $3, true)`, [Q, P, A]); // client exists now
 
   await as(C);
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [Q, P, C]);
+  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [Q, P, C]);
+  await fails(REC('document'), [Q]);
   await db.query(`insert into public.changes (project_id, title, raised_by) values ($1, 'Add a panel', $2)`, [P, C]);
   const ch2 = (await db.query(`select id from public.changes where title = 'Add a panel'`)).rows[0].id;
   await fails(`select public.decide_change($1, 'approved', '')`, [ch2]);
@@ -152,6 +156,9 @@ test('quotation decision rights and change register', async () => {
 
   await as(S);
   await db.query(`select public.decide_change($1, 'rejected', 'Too heavy')`, [ch2]);
+  await fails(`select public.decide_change($1, 'approved', '')`, [ch]); // our own proposal needs who, how and when
+  await db.query(REC('change'), [ch]); await db.query(REC('document'), [Q]);
+  assert.equal((await db.query(`select status from public.changes where id = $1`, [ch])).rows[0].status, 'approved');
   assert.equal((await db.query(`select approval from public.documents where id = $1`, [Q])).rows[0].approval, 'approved');
 });
 
@@ -455,9 +462,7 @@ test('payments, changes, openings and team queue HubSpot events', async () => {
   await as(S);
   // Paying and deciding are separate events from recording and raising.
   await db.query("select public.mark_paid($1, current_date, '')", [pay]); // 0055: paid with a date, through mark_paid
-  await as(A); // the architect decides a change the team raised, through decide_change (no direct updates allowed)
-  await db.query(`select public.decide_change($1, 'approved', '')`, [chg]);
-  await as(S);
+  await db.query(REC('change'), [chg]); // the client's decision on a change the team raised, recorded by the team (0092)
   assert.deepEqual(await kinds(), ['change_decided', 'change_raised', 'openings', 'payment_due', 'payment_paid', 'team_invite']);
   // An edit after the note was written reopens that one event rather than adding another.
   await db.exec('reset role');
@@ -1159,9 +1164,7 @@ test('quote flow: acceptance sets the contract and freezes the quotation; orders
   const Q = '77777777-7777-7777-7777-777777777777';
   await db.query(`insert into public.quotes (id, reference, data, project_id, status) values ($1, $2, '{"a":1}', $3, 'sent')`, [Q, ref1, P]);
   const D = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount, visible_to_client, quote_id) values ($1, 'quote', 'Q', 'pending', $2, 24000, true, $3) returning id`, [P, S, Q])).rows[0].id;
-  await as(A);
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id, on_behalf) values ($1, $2, 'approved', $3, true)`, [D, P, A]);
-  await as(S);
+  await db.query(REC('document'), [D]);
   const pi = (await db.query('select contract_gbp, contract_doc from public.project_internal where project_id = $1', [P])).rows[0];
   assert.equal(Number(pi.contract_gbp), 24000); assert.equal(pi.contract_doc, D);
   assert.equal((await db.query('select status from public.quotes where id = $1', [Q])).rows[0].status, 'accepted');
@@ -1366,12 +1369,10 @@ test('quotation truth: rev 01 replaces rev 00 for the client; nobody can accept 
   assert.equal(rows.find((x) => x.id === r0).superseded_by, r1);
   assert.equal(rows.find((x) => x.id === r1).superseded_by, null);
   assert.equal(Number(rows.find((x) => x.id === r0).vat_rate), 0);
-  await as(C);
-  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r0, P, C]); // the old price
   await as(S);
+  await assert.rejects(db.query(REC('document'), [r0]), /not waiting for a decision/); // the old price
   await db.query(`select public.set_stage($1, 'closed', '', false, null, null)`, [P]);
-  await as(C);
-  await fails(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r1, P, C]); // closed project
+  await assert.rejects(db.query(REC('document'), [r1]), /project is closed/);
 });
 
 // 0067 (BP-K-33): a client's message reaches the whole team of the project, not only the account manager.
@@ -1448,9 +1449,8 @@ test('round 3: acceptance moves the project, settles "Approval needed", gives th
   const r1 = (await db.query(`insert into public.documents (project_id, kind, title, version, approval, uploaded_by, amount, quote_id, visible_to_client) values ($1, 'quote', 'Oferta BP-2026-121', 'rev 01', 'pending', $2, 1200, $3, true) returning id`, [P, S, QID])).rows[0].id;
   await db.exec('reset role');
   const open = async () => (await db.query(`select count(*)::int n from public.notifications where user_id = $1 and type = 'approval_request' and read_at is null`, [C])).rows[0].n;
-  assert.equal(await open(), 1); // rev 00's request is settled, rev 01's stays
-  await as(C);
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [r1, P, C]);
+  assert.equal(await open(), 0); // the client is not asked to approve anything in the portal (0092)
+  await as(S); await db.query(REC('document'), [r1]);
   await db.exec('reset role');
   assert.equal(await open(), 0);
   assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'accepted');
@@ -1582,8 +1582,7 @@ test('round 4: "Ask for changes" on the quotation in force puts the project back
   await as(S);
   await db.query(`select public.set_stage($1, 'quote_issued', '', true, null, null)`, [P]);
   const D = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount, visible_to_client) values ($1, 'quote', 'Q9', 'pending', $2, 500, true) returning id`, [P, S])).rows[0].id;
-  await as(C);
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id, comment) values ($1, $2, 'changes_requested', $3, 'Wider door')`, [D, P, C]);
+  await db.query(REC('document', 'refused', 'Wider door'), [D]);
   await db.exec('reset role');
   assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'in_review');
 });
@@ -1612,11 +1611,13 @@ test('round 4 rest: private mailbox, shared on consent; handover confirmed by th
   await as(S);
   const D = (await db.query(`insert into public.documents (project_id, kind, title, uploaded_by, visible_to_client) values ($1, 'other', 'Handover record BP-1', $2, true) returning id`, [P, S])).rows[0].id;
   await db.query(`insert into public.handover_records (project_id, signed_name, document_id) values ($1, 'Jo', $2)`, [P, D]);
-  await as(A);
-  await fails('select public.client_decide_handover($1, true, null)', [D]);
   await as(C);
-  await fails(`select public.client_decide_handover($1, false, '')`, [D]);
-  await db.query(`select public.client_decide_handover($1, true, 'All good')`, [D]);
+  await fails(`select public.client_decide_handover($1, true, 'All good')`, [D]); // the team records it (0092)
+  await fails(REC('handover'), [D]);
+  await as(S);
+  await fails(REC('handover', 'refused'), [D]); // what is wrong has to be written
+  await db.query(REC('handover', 'approved', 'All good'), [D]);
+  await as(C);
   assert.equal((await db.query('select client_decision from public.client_handover($1)', [D])).rows[0].client_decision, 'confirmed');
   await db.exec('reset role');
   assert.ok((await db.query(`select 1 from public.notifications where type = 'handover' and user_id = $1`, [S])).rows.length >= 0);
@@ -2240,7 +2241,7 @@ test('portal queue: "Chase the client" is not made while the client waits for ou
 test('portal queue: changes asked for on a quotation and issues at the handover are tasks for the team', async () => {
   const { db, as, p, doc, stage } = await portalProject();
   const d = await doc(p); await db.exec('reset role'); await db.query("update public.documents set approval = 'pending' where id = $1", [d]);
-  await as(C); await db.query("insert into public.approvals (document_id, project_id, decision, comment, actor_id) values ($1, $2, 'changes_requested', 'Black, please', $3)", [d, p, C]);
+  await as(S); await db.query(REC('document', 'refused', 'Black, please'), [d]);
   assert.equal(await stage(p), 'in_review');
   await db.exec('reset role');
   await db.query("insert into public.handover_records (id, project_id, created_by) values ('77777777-7777-4777-8777-777777777777', $1, $2)", [p, S]);
@@ -2753,4 +2754,57 @@ test('mail stats: working time from the first unanswered email to the full answe
   // The 30 days before are there once the queue has run that long.
   await start(70); s = await stats(); assert.equal(typeof s.before.answers, 'number');
   assert.ok(!JSON.stringify(s).includes('@'));
+});
+
+// ---------- the client approves nothing in the portal; nothing is emailed by itself; Junk goes to Spam (0092) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0092_portal_decisions.sql', import.meta.url), 'utf8'));
+
+test('portal decisions: the team records who agreed, how and when; a client can not, by any road', async () => {
+  const { db, as, fails, p, doc, stage } = await portalProject();
+  const d = await doc(p); await db.exec('reset role'); await db.query("update public.documents set approval = 'pending' where id = $1", [d]);
+  const rec = (o = {}) => { const v = { what: 'document', item: d, decision: 'approved', by: ' Jo Client ', how: 'contract', on: '2026-06-01', note: '', ...o }; return db.query('select public.record_client_decision($1, $2, $3, $4, $5, $6, $7)', [v.what, v.item, v.decision, v.by, v.how, v.on, v.note]); };
+  await as(C);
+  await assert.rejects(rec(), /staff only/);
+  await fails("insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)", [d, p, C]);
+  await as(S);
+  await fails("insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)", [d, p, S]); // only with who, how and when
+  await assert.rejects(rec({ by: ' ' }), /who answered/); await assert.rejects(rec({ how: 'telepathy' }), /how they answered/); await assert.rejects(rec({ on: '2999-01-01' }), /day of the decision/);
+  await assert.rejects(rec({ how: 'other' }), /in the note/); await assert.rejects(rec({ decision: 'refused' }), /in the note/);
+  await rec();
+  const a = (await db.query('select decision, agreed_by, agreed_how, agreed_on::text d, actor_id from public.approvals where document_id = $1', [d])).rows;
+  assert.deepEqual(a, [{ decision: 'approved', agreed_by: 'Jo Client', agreed_how: 'contract', d: '2026-06-01', actor_id: S }]);
+  assert.equal(await stage(p), 'accepted');
+  await assert.rejects(rec(), /not waiting for a decision/);
+  await db.exec('set role anon'); await assert.rejects(rec(), /permission denied/); await assert.rejects(db.query('select * from public.client_untold()'), /permission denied/);
+});
+
+test('portal emails: what the client was not told is listed for the team until an email goes or a person says none is needed; dates write nothing', async () => {
+  const { db, as, p, email, mail, now } = await portalProject();
+  await db.exec('reset role'); await db.exec('delete from public.notifications');
+  const untold = async () => { await as(S); return (await db.query('select kind, title, to_addrs, lang from public.client_untold() where project_id = $1', [p])).rows; };
+  const say = async (body) => { await as(S); await db.query("insert into public.messages (project_id, author_id, body) values ($1, $2, $3)", [p, S, body]); };
+  await as(S); await db.query("update public.projects set delivery_at = now(), survey_at = now(), install_at = now() where id = $1", [p]);
+  assert.deepEqual(await untold(), []);
+  await say('The survey went well');
+  const one = await untold(); assert.equal(one.length, 1); assert.equal(one[0].kind, 'message'); assert.ok(one[0].to_addrs.includes(email)); assert.equal(one[0].lang, 'en');
+  await as(C); await assert.rejects(db.query('select * from public.client_untold()'), /staff only/); await assert.rejects(db.query('select public.client_told($1)', [p]), /staff only/);
+  await as(S); await db.query('select public.client_told($1)', [p]); assert.deepEqual(await untold(), []);
+  await db.exec('reset role'); await db.exec("update public.project_internal set client_told_at = now() - interval '1 day'"); assert.equal((await untold()).length, 1);
+  await mail({ at: new Date(Date.now() + 6e4).toISOString(), out: true, to: ['someone@else.test'], subject: 'Not to the client' }); assert.equal((await untold()).length, 1);
+  await mail({ at: new Date(Date.now() + 6e4).toISOString(), out: true, to: [email], subject: 'News' }); assert.deepEqual(await untold(), []);
+});
+
+test('mail Junk: goes to Spam whoever wrote it, is not waiting for us, and comes back by a click or when it is moved in Zimbra', async () => {
+  const { db, as, mail } = await queue();
+  const one = async (id) => { await db.exec('reset role'); return (await db.query('select m.dismissed, m.spam_at is not null spam, t.ball from public.mail_messages m left join public.mail_thread_messages x on x.message_id = m.id left join public.mail_threads t on t.id = x.thread_id where m.id = $1', [id])).rows[0]; };
+  const at = '2026-06-08T09:00:00Z';
+  const a = await mail({ at, folder: 'Junk', from: 'new@client.test', subject: 'Quote please' });
+  assert.deepEqual(await one(a.id), { dismissed: true, spam: true, ball: null });
+  await as(S); assert.ok((await db.query('select id from public.mail_waiting()')).rows.some((r) => r.id === a.id)); // it is on the list, under Spam
+  await db.query("select public.mail_not_spam('new@client.test')");
+  assert.deepEqual(await one(a.id), { dismissed: false, spam: false, ball: 'us' });
+  const b = await mail({ at, folder: 'Junk', from: 'two@client.test', subject: 'Doors' }); assert.equal((await one(b.id)).spam, true);
+  const acc = (await db.query('select account_id from public.mail_messages where id = $1', [b.id])).rows[0].account_id;
+  await db.query("insert into public.mail_message_boxes (message_id, account_id, folder, uidvalidity, uid) values ($1, $2, 'INBOX', 9, 9)", [b.id, acc]);
+  assert.deepEqual(await one(b.id), { dismissed: false, spam: false, ball: 'us' });
 });

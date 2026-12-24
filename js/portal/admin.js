@@ -2,12 +2,13 @@
 import { store } from './store.js';
 import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
-const TODAY_TONE = { fresh: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
+const TODAY_TONE = { fresh: 'info', tell: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
 const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral', spam: 'neutral' };
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
 import { mailView, mailCounts, waitingNow, waitingThreads, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
+import { untoldFor, untoldText } from './tell.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -277,7 +278,7 @@ async function today() {
   document.title = `${tr('Today')} | CRM`;
   const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), tomorrow = iso(new Date(Date.now() + DAY));
   let mailFailed = false;
-  const [all, requests, mail, sent, openT, books, mailDown, portal] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => []) : []]);
+  const [all, requests, mail, sent, openT, books, mailDown, portal, untoldAll] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => []) : [], untoldFor()]);
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
@@ -291,6 +292,8 @@ async function today() {
   // portal (0086). "Mine": given to me, or on a project I look after.
   const ours = (pids, who) => !todayMine || who === user.id || pids.some((id) => looksAfter(pOf(id), user.id));
   const answer = [...waitingThreads(mail).filter((t) => ours(t.projects, t.assignee)).map((t) => ({ t, at: t.since })), ...portal.filter((x) => pOf(x.project_id) && ours([x.project_id])).map((x) => ({ x, at: x.at }))].sort(oldest((a) => a.at));
+  // What clients got in the portal and no email about (0092), a line per project.
+  const tell = [...new Set(untoldAll.map((x) => x.project_id))].filter((id) => pOf(id) && ours([id])).map((id) => { const of = untoldAll.filter((x) => x.project_id === id); return { p: pOf(id), of, at: of[0].at }; }).sort(oldest((x) => x.at));
   const waiting = mine.filter((p) => stage(p.stage).court === 'you' && !p.internal?.waiting_on && daysSince(p.stage_changed_at) >= WAIT_DAYS).sort(oldest((p) => p.stage_changed_at));
   // "Waiting on" with a chase date (migration 0049): today's and the missed ones.
   const chaseToday = mine.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= new Date().toISOString().slice(0, 10)).sort(oldest((p) => p.internal.chase_on));
@@ -309,6 +312,7 @@ async function today() {
         : row({ href: esc(portalHref(x)), title: esc(`${x.who}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 90)}`), sub: `${where} · ${esc(portalKind(x))}`, age: days(at), late: portalLate(x) });
     }, 'Nobody is waiting for our answer.'],
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
+    ['tell', 'The client has had no email about this', tell, ({ p, of, at }) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: esc(`${untoldText(of[of.length - 1])}${of.length > 1 ? ` (+${of.length - 1})` : ''}`), age: days(at) }), 'Clients know everything that is in their portal.'],
     ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General')), age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
     ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
     ['quotes', 'Quotes sent, no answer: chase', chase, (x) => {
@@ -361,9 +365,11 @@ async function today() {
 // UX audit 27.11.2026: the menu lives in one fixed side bar (a bottom bar on a phone), not inside each view, so it
 // never moves and stays on project, company and quote cards. Views still call viewSwitch(): it draws nothing now.
 const viewSwitch = () => '';
+// The owner's order (24.12.2026): Email first; the first five stay in the bar of a phone, the rest are under "More".
+// Notifications (#/inbox) are under the bell only.
 const NAV = [
-  ['today', '#/today', 'Today', 1], ['my', '#/my', 'My work', 1], ['inbox', '#/inbox', 'Inbox', 0], ['board', '#/board', 'Projects', 1], ['enquiries', '#/enquiries', 'Enquiries', 0],
-  ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 1], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
+  ['mail', '#/mail', 'Email', 1], ['today', '#/today', 'Today', 1], ['board', '#/board', 'Projects', 1], ['calendar', '#/calendar', 'Calendar', 1], ['my', '#/my', 'My work', 1],
+  ['enquiries', '#/enquiries', 'Enquiries', 0], ['site', '#/site', 'On site', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
 const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
 let side = null, navWaits = null;
@@ -372,10 +378,15 @@ async function sideNav(r) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
     document.querySelector('main').prepend(side);
     // CRM UI 2: "More" says whether it is open; Escape and a tap outside close it.
-    const more = (on) => { side.classList.toggle('is-more', on); $('[data-more]', side)?.setAttribute('aria-expanded', String(on)); };
-    side.addEventListener('click', (e) => { if (e.target.closest('[data-more]')) more(!side.classList.contains('is-more')); else if (e.target.closest('a')) more(false); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && side.classList.contains('is-more')) { more(false); $('[data-more]', side)?.focus(); } });
-    document.addEventListener('click', (e) => { if (side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
+    // On a computer the rest of the menu stays as the person left it; on a phone it is a sheet that closes.
+    const sheet = () => matchMedia('(max-width:767px)').matches, more = (on) => { side.classList.toggle('is-more', on); $('[data-more]', side)?.setAttribute('aria-expanded', String(on)); };
+    try { if (!sheet() && localStorage.getItem('bp-menu-more') === '1') side.classList.add('is-more'); } catch { /* private mode */ }
+    side.addEventListener('click', (e) => {
+      if (e.target.closest('[data-more]')) { const on = !side.classList.contains('is-more'); more(on); if (!sheet()) try { localStorage.setItem('bp-menu-more', on ? '1' : ''); } catch { /* private mode */ } }
+      else if (sheet() && e.target.closest('a')) more(false);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet() && side.classList.contains('is-more')) { more(false); $('[data-more]', side)?.focus(); } });
+    document.addEventListener('click', (e) => { if (sheet() && side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
   }
   const on = NAV_OF[r.name] ?? r.name;
   // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.

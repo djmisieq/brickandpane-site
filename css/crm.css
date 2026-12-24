@@ -1913,6 +1913,9 @@ body.crm .mx-portal-b{font-size:.8125rem;overflow-wrap:anywhere}
 body.crm .ph-waits{display:block;margin:0 0 12px;padding:10px 14px;border:1px solid var(--ctrl-line);border-left:4px solid var(--c-warn-fg);border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 body.crm .ph-waits.is-late{border-left-color:var(--c-danger-fg,#a1261b);background:var(--c-danger-bg,#fbe9e7)}
 body.crm .ph-waits:hover span{text-decoration:underline}
+body.crm .ph-untold{margin:0 0 12px}
+body.crm .ph-untold .panel-h{margin:0 0 6px}
+body.crm .ph-untold ul{margin:0 0 10px;padding-left:18px;overflow-wrap:anywhere}
 body.crm .kcard-mail{display:inline-block;margin:6px 0 0;padding:1px 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
 body.crm .kcard-mail.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-portal-a .mx-row-tags{grid-area:auto;margin-top:2px}
@@ -1931,6 +1934,11 @@ body.crm .dash-mail .dash-tiles{margin:0}
 body.crm .dash-mail .dash-table td .note{font-size:.6875rem}
 body.crm .dash-mail .dash-table tbody th{font-weight:600;text-align:left}
 body.crm .ask-text label+input[type=date]{margin-top:6px}
+body.crm [data-record-form] .field{margin:0 0 12px}
+body.crm dialog.ask-text [data-record-form] .field :is(input,select,textarea){width:100%;margin:0}
+body.crm .doc{grid-template-columns:minmax(220px,1fr) minmax(0,auto)}
+body.crm .doc-side{max-width:420px}
+@media (max-width:767px){body.crm .doc{grid-template-columns:minmax(0,1fr)}body.crm .doc-side{max-width:none;justify-content:flex-start}}
 /* Several email drafts at once (0090): the list, the mark on a conversation, the line at the top of an email. */
 body.crm dialog.mx-drafts{width:min(560px,calc(100vw - 32px));max-width:min(560px,calc(100vw - 32px));max-height:min(80vh,calc(100dvh - 32px));overflow:hidden}
 body.crm dialog.mx-drafts[open]{display:flex;flex-direction:column}
