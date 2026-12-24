@@ -203,7 +203,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
     // Someone waits for our answer here: the check screen asks whether this is the full one (0078). A supplier needs no tick.
-    asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && m.queue.reason !== 'supplier_replied', full: false,
+    asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && !m.queue.reason.startsWith('supplier_'), full: false,
     thread: thread || (m ? m.id : null), threadIds: threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
   sentHook = onSent;

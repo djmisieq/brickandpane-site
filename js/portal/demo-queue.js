@@ -28,8 +28,12 @@ export function demoStates(s) {
     if (hit) Object.assign(st, { ball: 'us', ball_since: hit.at, due_at: dueAfter(hit.at, 1), reason: hit.side === 'supplier' ? 'supplier_replied' : later(hit, (y) => y.o) ? 'promised' : 'new' });
     else {
       const last = [...f].reverse().find((x) => (x.o ? x.full || x.side === 'supplier' : x.m.handled_at)) || [...f].reverse().find((x) => x.o);
-      if (last && !last.o) st.closed = true;
-      else if (last) Object.assign(st, { ball: last.side, ball_since: last.at, due_at: last.side === 'supplier' ? dueAfter(last.at, 3) : null });
+      if (last && (last.side === 'supplier' || !last.o) && last.m.handled_at) st.closed = true;
+      else if (last) {
+        Object.assign(st, { ball: last.side, ball_since: last.at, due_at: last.side === 'supplier' ? dueAfter(last.at, 3) : null });
+        // The supplier's time is up (0079): ours again since then.
+        if (last.side === 'supplier' && last.at >= (s.mailQueueFrom || '') && st.due_at <= new Date().toISOString()) Object.assign(st, { ball: 'us', reason: 'supplier_silent', ball_since: st.due_at, due_at: dueAfter(st.due_at, 1) });
+      }
     }
     if (put && put.until > new Date().toISOString() && !f.some((x) => !x.o && x.at > put.at)) st.snooze_until = put.until;
     desc.forEach((m) => out.set(m.id, st));

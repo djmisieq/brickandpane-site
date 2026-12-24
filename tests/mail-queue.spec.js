@@ -30,7 +30,7 @@ test('mail queue: opens on who waits for us, the longest first, across mailboxes
     { h: 1, who: 'new@example.com', subject: 'Fresh question' },
     { h: 24 * 9, who: 'old@example.com', subject: 'Old question', account: 'kate@brickandpane.co.uk' },
     { h: 24 * 10, who: 'done@example.com', subject: 'Answered' }, { h: 24 * 9, out: true, who: 'done@example.com', subject: 'Re: Answered', full_reply: true },
-    { h: 24 * 20, who: 'jan@okna.example', subject: 'Order 7', out: true },
+    { h: 24 * 70, who: 'jan@okna.example', subject: 'Order 7', out: true }, // from before the queue: it stays with the supplier
     { h: 3, who: 'news@shop.example', subject: 'Sale' },
   ], { contacts: [{ id: 'c1', match: '@okna.example', kind: 'supplier', label: 'Okna', project_id: null }] });
   await expect(q(page, 'us')).toHaveAttribute('aria-pressed', 'true');
@@ -154,4 +154,44 @@ test('mail queue: a refresh while I am pressing a button does not swallow the cl
   await page.mouse.up();
   await expect(page.locator('[data-mx-log]')).toHaveAttribute('open', '');
   await expect(page.locator('[data-mx-log] li').first()).toBeVisible();
+});
+
+test('mail queue: a silent supplier comes back to us; the reminder goes to them, "no reply needed" closes it', async ({ page }) => {
+  await start(page, [
+    { h: 24 * 12, who: 'jan@okna.example', subject: 'Order 8', out: true },
+    { h: 24 * 12, who: 'eva@okna.example', subject: 'Thank you', out: true },
+    { h: 1, who: 'ola@okna.example', subject: 'Order 9', out: true },
+  ], { contacts: [{ id: 'c1', match: '@okna.example', kind: 'supplier', label: 'Okna', project_id: null }] });
+  await expect(page.locator('.mx-row')).toHaveCount(2);
+  await expect(row(page, 'Order 8')).toContainText('the supplier is silent');
+  await expect(row(page, 'Order 8').locator('.mx-wait')).toHaveClass(/is-late/);
+  await q(page, 'supplier').click();
+  await expect(page.locator('.mx-row-subj')).toHaveText(['Order 9']);
+  await expect(row(page, 'Order 9').locator('.mx-wait')).toContainText('Expected by');
+  // Nothing to come back: closed while it still waits for the supplier.
+  await row(page, 'Order 9').click();
+  await page.locator('[data-mx-handled]').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('No reply needed');
+  await back(page);
+  await expect(page.locator('.mx-none')).toHaveText('We are not waiting for any supplier.');
+  await q(page, 'us').click();
+  await row(page, 'Thank you').click();
+  await page.locator('[data-mx-handled]').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('No reply needed');
+  await page.locator('[data-mx-handled]').click(); // a slip: back where it was
+  await expect(page.locator('[data-mx-state]')).toContainText('has not replied by');
+  await page.locator('[data-mx-handled]').click();
+  await back(page);
+  // The reminder is a reply to our own email, addressed to the supplier; the 3 days start again.
+  await row(page, 'Order 8').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('The supplier has not replied by');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/silent-${page.viewportSize().width}.png` });
+  await page.locator('.mx-acts [data-mx-act="reply"]').click();
+  await expect(page.locator('[data-mx-compose]')).toContainText('jan@okna.example');
+  await page.locator('#mx-c-text').press('Control+Home');
+  await page.locator('#mx-c-text').pressSequentially('Any news?');
+  await page.locator('[data-mx-review]').click();
+  await expect(page.locator('[data-mx-fullreply]')).toHaveCount(0);
+  await page.locator('[data-mx-send]').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('Waiting for the supplier');
 });
