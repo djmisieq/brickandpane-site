@@ -151,6 +151,11 @@ const nameOf = (id) => team.find((u) => u.id === id)?.full_name || '';
 const robot = (a) => /(^|[._-])(no-?reply|do-?not-?reply|newsletter|news|mailer|notifications?|marketing|bounce)([._-]|@)/i.test(String(a || ''));
 const openMsgs = new Set(); let openFor = null; // emails unfolded in the open conversation
 let drawnFor = null; // the conversation on the screen now
+// A refresh waits until the button under my finger is let go: replacing it in between would swallow the click.
+let pressed = false;
+addEventListener('pointerdown', () => { pressed = true; }, true);
+['pointerup', 'pointercancel', 'blur'].forEach((e) => addEventListener(e, (ev) => { if (e !== 'blur' || ev.target === window) setTimeout(() => { pressed = false; }); }, true));
+const released = async () => { for (let i = 0; pressed && i < 40; i += 1) await new Promise((go) => { setTimeout(go, 50); }); };
 
 // Every email with its text and files (mail_list); the threads are made here, by the same key as mail_thread_key() (0059).
 // How many of the newest emails the list holds; "Show older" adds 500 at a time, up to 3000 (0073, BP-K-11).
@@ -289,7 +294,7 @@ function stateHtml(t) {
       ${t.waiting && t.reason === 'promised' ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-full>${tr('That was the full answer')}</button>` : ''}
       ${t.tid && t.snoozed ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-wake>${tr('Bring it back now')}</button>` : ''}
       ${t.tid && t.waiting ? `<details class="mx-later"><summary class="btn btn-sm btn-ghost">${tr('Put off…')}</summary><div class="mx-more-m">
-          <button type="button" class="linkish" data-mx-later="1">${tr('Next working day')}</button><button type="button" class="linkish" data-mx-later="3">${tr('In 3 working days')}</button><button type="button" class="linkish" data-mx-later="5">${tr('In a week')}</button>
+          <button type="button" class="linkish" data-mx-later="1">${esc(fmtDay(addWorkingDays(new Date(), 1)))}</button><button type="button" class="linkish" data-mx-later="3">${esc(fmtDay(addWorkingDays(new Date(), 3)))}</button><button type="button" class="linkish" data-mx-later="5">${tr('In a week')}</button>
           <label class="mx-later-d"><span>${tr('Or on')}</span><input type="date" data-mx-later-on min="${addWorkingDays(new Date(), 1).slice(0, 10)}"></label></div></details>` : ''}
       ${t.tid ? `<details class="mx-log" data-mx-log><summary>${tr('History')}</summary><ul></ul></details>` : ''}</div>`;
 }
@@ -389,6 +394,7 @@ export async function mailView(app, switcher) {
   projectsNow = projects; writing = pens;
   await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
+  await released();
   // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
   if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
   const all = toThreads(list);

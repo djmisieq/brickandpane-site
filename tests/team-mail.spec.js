@@ -63,12 +63,13 @@ test('team inbox: the mailboxes add up to All; Today counts conversations the sa
   await staffOn(page);
   const loose = page.locator('[data-mx-queue="loose"] .mx-tn'), nLoose = (await loose.count()) ? +(await loose.textContent()) : 0;
   await page.locator('[data-mx-queue="all"]').click();
+  await expect(page.locator('[data-mx-queue="all"]')).toHaveAttribute('aria-pressed', 'true');
   const n = () => page.locator('.mx-row').count();
   const all = await n();
   let sum = 0;
   for (const b of await page.locator('[data-mx-account]').all()) {
     if (!(await b.getAttribute('data-mx-account'))) continue;
-    await b.click(); sum += await n();
+    await b.click(); await expect(b).toHaveAttribute('aria-pressed', 'true'); sum += await n(); // the list is drawn with the button
   }
   expect(sum).toBe(all);
   await page.locator('[data-mx-account=""]').click();

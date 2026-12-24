@@ -140,3 +140,18 @@ test('mail queue: Polish labels, no sideways scroll', async ({ page }) => {
   expect(await over()).toBeLessThanOrEqual(0);
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/queue-open-${page.viewportSize().width}.png` });
 });
+
+test('mail queue: a refresh while I am pressing a button does not swallow the click', async ({ page }) => {
+  await start(page, [{ h: 2, who: 'jo@example.com', subject: 'Doors' }], { hash: '#/mail/q-0' });
+  const log = page.locator('[data-mx-log] summary');
+  await log.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600); // the redraws of opening the email are over
+  const b = await log.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.evaluate((k) => dispatchEvent(new StorageEvent('storage', { key: k })), KEY); // a colleague changed something
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(page.locator('[data-mx-log]')).toHaveAttribute('open', '');
+  await expect(page.locator('[data-mx-log] li').first()).toBeVisible();
+});

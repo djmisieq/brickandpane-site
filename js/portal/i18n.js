@@ -2260,8 +2260,6 @@ Object.assign(PL, {
   "That was the full answer": "To była pełna odpowiedź",
   "Bring it back now": "Przywróć teraz",
   "Put off…": "Odłóż…",
-  "Next working day": "Następny dzień roboczy",
-  "In 3 working days": "Za 3 dni robocze",
   "In a week": "Za tydzień",
   "Or on": "Albo dnia",
   "Now waiting for the client.": "Teraz czeka na klienta.",
