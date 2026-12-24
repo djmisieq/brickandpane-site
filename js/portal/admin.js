@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView, mailCounts, waitingByProject, mailDownHtml, mailFailedHtml } from './mail.js';
+import { mailView, mailCounts, waitingNow, waitingThreads, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -225,6 +225,11 @@ async function board(asList) {
           return `<section class="col st-${stageTone(s.id)} ${s.court === 'you' ? 'col-you' : ''} ${items.length ? '' : 'col-empty'}" data-stage="${esc(s.id)}" aria-label="${esc(name)}"${items.length ? '' : ` title="${esc(tr('{stage}: no projects', { stage: name }))}"`}><h2 class="col-h"><span class="col-dot" aria-hidden="true"></span><span class="col-t">${esc(name)}</span>${s.court === 'you' ? ` <span class="col-wait" title="${esc(tr('Waiting on client'))}">⏳</span>` : ''} <span class="col-n">${items.length}</span>${val || late ? `<span class="col-sum">${val ? `<span class="col-val">${esc(fmtMoney(val))}</span>` : ''}${late ? `<span class="col-late">${esc(tr('{n} overdue', { n: late }))}</span>` : ''}</span>` : ''}</h2>${items.map(card).join('')}</section>`;
         }).join('')}</div>`}
     </div>`;
+  // The stage knows only whose move the stage is; an email or a portal message we owe an answer to is said on the card.
+  waitingNow().then(({ threads, portal }) => {
+    const since = new Map(); [...threads.flatMap((t) => t.projects.map((id) => [id, t.since, t.late])), ...portal.map((x) => [x.project_id, x.at, portalLate(x)])].forEach(([id, at, late]) => { const o = since.get(id); since.set(id, { at: !o || at < o.at ? at : o.at, late: late || !!o?.late }); });
+    $$('.kcard[data-pid]', app).forEach((c) => { const w = since.get(c.dataset.pid); if (w && !$('.kcard-mail', c)) $('.kcard-foot', c)?.insertAdjacentHTML('beforebegin', `<span class="kcard-mail${w.late ? ' is-late' : ''}">${esc(tr('Email waiting since {date}', { date: fmtDay(w.at) }))}</span>`); });
+  }).catch(() => {});
   // UX audit U1: a card dragged to another column opens the stage dialog (the client hears only when ticked).
   const byId = (id) => all.find((p) => p.id === id);
   $$('.kcard[draggable]', app).forEach((c) => {
@@ -272,7 +277,7 @@ async function today() {
   document.title = `${tr('Today')} | CRM`;
   const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), tomorrow = iso(new Date(Date.now() + DAY));
   let mailFailed = false;
-  const [all, requests, mail, sent, openT, books, mailDown] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml()]);
+  const [all, requests, mail, sent, openT, books, mailDown, portal] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => []) : []]);
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
@@ -282,9 +287,10 @@ async function today() {
   const fresh = requests.filter((r) => r.status === 'new').sort(oldest((r) => r.created_at));
   const overdue = mine.filter(isOverdue).sort(oldest((p) => p.due_at));
   const soon = mine.filter((p) => !isOverdue(p) && p.due_at && stage(p.stage).court === 'us' && new Date(p.due_at) - Date.now() < 3 * DAY).sort(oldest((p) => p.due_at));
-  // The same queue as Email (0078): a project with someone waiting for our answer, since when.
-  const waitingMail = waitingByProject(mail);
-  const answer = mine.filter((p) => waitingMail.has(p.id)).map((p) => ({ p, m: waitingMail.get(p.id) })).sort(oldest((x) => x.m.sent_at));
+  // The same queue as Email (0078): everybody waiting for our answer, on a project or not, and what came through the
+  // portal (0086). "Mine": given to me, or on a project I look after.
+  const ours = (pids, who) => !todayMine || who === user.id || pids.some((id) => looksAfter(pOf(id), user.id));
+  const answer = [...waitingThreads(mail).filter((t) => ours(t.projects, t.assignee)).map((t) => ({ t, at: t.since })), ...portal.filter((x) => pOf(x.project_id) && ours([x.project_id])).map((x) => ({ x, at: x.at }))].sort(oldest((a) => a.at));
   const waiting = mine.filter((p) => stage(p.stage).court === 'you' && !p.internal?.waiting_on && daysSince(p.stage_changed_at) >= WAIT_DAYS).sort(oldest((p) => p.stage_changed_at));
   // "Waiting on" with a chase date (migration 0049): today's and the missed ones.
   const chaseToday = mine.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= new Date().toISOString().slice(0, 10)).sort(oldest((p) => p.internal.chase_on));
@@ -297,10 +303,14 @@ async function today() {
   const days = (iso) => (daysSince(iso) < 1 ? esc(ago(iso)) : tr('{n} d', { n: daysSince(iso) }));
   const row = ({ href, title, sub, age, late }) => `<li><a class="today-row${late ? ' is-late' : ''}" href="${href}"><span class="today-t">${title}</span><span class="today-s">${sub}</span><span class="today-age">${age}</span></a></li>`;
   const SECTIONS = [
+    ['answer', 'Waiting for our answer', answer, ({ t, x, at }) => {
+      const ps = (t ? t.projects : [x.project_id]).map(pOf).filter(Boolean), where = ps.length > 1 ? esc(tr('Fits {n} projects', { n: ps.length })) : ps[0] ? pname(ps[0]) : esc(tr('Not on a project'));
+      return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : ''}`, age: days(at), late: t.late })
+        : row({ href: esc(portalHref(x)), title: esc(`${x.who}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 90)}`), sub: `${where} · ${esc(portalKind(x))}`, age: days(at), late: portalLate(x) });
+    }, 'Nobody is waiting for our answer.'],
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
     ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General')), age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
     ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
-    ['answer', 'Email came in, our move', answer, ({ p, m }) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: esc(`${m.silent ? tr('the supplier is silent') : m.from_name || m.from_addr}: ${m.subject || tr('(no subject)')}`), age: days(m.sent_at), late: daysSince(m.sent_at) >= 2 }), 'No email waiting for a reply.'],
     ['quotes', 'Quotes sent, no answer: chase', chase, (x) => {
       const lapse = x.validUntil ? Math.floor((new Date(`${x.validUntil}T23:59:59`) - Date.now()) / DAY) : null; // whole days left after today
       return row({ href: `#/quotes/${esc(x.id)}`, title: esc(`${x.reference}${x.customer ? ` · ${x.customer}` : ''}`), sub: `${esc(x.project)}${lapse != null && lapse <= 5 ? ` · <strong>${esc(lapse < 0 ? tr('expired') : tr('valid {n} more days', { n: lapse }))}</strong>` : ''}`, age: days(x.sentAt), late: daysSince(x.sentAt) >= 7 || (lapse != null && lapse <= 5) });
@@ -356,7 +366,7 @@ const NAV = [
   ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 1], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
 const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
-let side = null;
+let side = null, navWaits = null;
 async function sideNav(r) {
   if (!side) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
@@ -368,6 +378,9 @@ async function sideNav(r) {
     document.addEventListener('click', (e) => { if (side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
   }
   const on = NAV_OF[r.name] ?? r.name;
+  // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.
+  const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
+  waitingNow().then(({ threads, portal }) => { navWaits = { n: threads.length + portal.length, late: threads.some((t) => t.late) || portal.some(portalLate) }; badge(); }).catch(() => {});
   const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
   const lang = document.querySelector('.site-header .lang-switch')?.outerHTML || '';
   const brand = document.querySelector('.site-header .brand-mark')?.outerHTML || '';
@@ -375,6 +388,7 @@ async function sideNav(r) {
     <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span>${id === 'enquiries' && fresh ? `<span class="seg-count">${fresh}</span>` : ''}</a></li>`).join('')}
       <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
     <div class="side-foot">${lang}</div>`;
+  badge();
 }
 
 // One search for the whole CRM in the app bar (audit, phase 1): projects, enquiries and quotes at once.

@@ -1892,3 +1892,19 @@ body.crm .mx-askp legend{font-weight:600;font-size:.875rem;padding:0 4px}
 body.crm .mx-askp.is-invalid{border-color:var(--c-danger-line)}
 body.crm .mx-offer-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 body.crm .mx-offer-pick p{margin:0;flex-basis:100%}
+/* What came through the client portal, above the conversations; the same on the project page and the board (0086). */
+body.crm .mx-portal{border-bottom:1px solid var(--card-line);background:var(--paper-2,transparent)}
+body.crm .mx-portal-h{margin:0;padding:10px 16px 4px;font-size:.8125rem;font-weight:700}
+body.crm .mx-portal ul{list-style:none;margin:0;padding:0}
+body.crm .mx-portal li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 16px 12px}
+body.crm .mx-portal li+li{border-top:1px solid var(--card-line)}
+body.crm .mx-portal-a{flex:1 1 220px;min-width:0;display:grid;gap:2px;color:inherit;text-decoration:none}
+body.crm .mx-portal-a:hover .mx-portal-w{text-decoration:underline}
+body.crm .mx-portal-w{font-weight:700;font-size:.875rem}
+body.crm .mx-portal-b{font-size:.8125rem;overflow-wrap:anywhere}
+body.crm .ph-waits{display:block;margin:0 0 12px;padding:10px 14px;border:1px solid var(--ctrl-line);border-left:4px solid var(--c-warn-fg);border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+body.crm .ph-waits.is-late{border-left-color:var(--c-danger-fg,#a1261b);background:var(--c-danger-bg,#fbe9e7)}
+body.crm .ph-waits:hover span{text-decoration:underline}
+body.crm .kcard-mail{display:inline-block;margin:6px 0 0;padding:1px 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
+body.crm .kcard-mail.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
+body.crm .mx-portal-a .mx-row-tags{grid-area:auto;margin-top:2px}

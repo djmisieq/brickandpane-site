@@ -2185,3 +2185,78 @@ test('mail gaps: who kate@ may bring in, how each mailbox is doing, and one numb
   const id = '11111111-2222-4333-8444-555555555555', put = () => db.query("insert into public.mail_outbox (account, to_addrs, status, send_state, send_id) values ('contact@brickandpane.co.uk', '{a@b.c}', 'failed', 'sending', $1) on conflict (send_id) do nothing returning id", [id]);
   assert.deepEqual([(await put()).rows.length, (await put()).rows.length], [1, 0]);
 });
+
+// ---------- projects around the email and the portal (0086) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0086_projects_portal_queue.sql', import.meta.url), 'utf8'));
+
+async function portalProject() {
+  const x = await offers(); const { db, as } = x;
+  const p = await x.project('quote_issued');
+  await db.exec('reset role');
+  const email = (await db.query('select email from auth.users where id = $1', [C])).rows[0].email.toLowerCase();
+  await db.query("insert into public.project_members (project_id, user_id, role) values ($1, $2, 'client') on conflict do nothing", [p, C]);
+  const waits = async () => { await as(S); return (await db.query('select * from public.portal_waiting()')).rows.filter((r) => r.project_id === p); };
+  const say = async (who, body, internal = false) => { await as(who); await db.query('insert into public.messages (project_id, author_id, body, internal) values ($1, $2, $3, $4)', [p, who, body, internal]); };
+  return { ...x, p, email, waits, say };
+}
+
+test('portal queue: what the client writes in the portal waits for us until we answer there, by email, or say no reply is needed', async () => {
+  const { db, as, fails, p, email, waits, say, mail } = await portalProject();
+  assert.equal((await waits()).length, 0);
+  await say(C, 'Can the frames be black?'); await say(C, 'And the sill?');
+  let w = await waits();
+  assert.deepEqual([w.length, w[0].n, w[0].kind, w[0].body], [1, 2, 'message', 'Can the frames be black?']);
+  assert.ok(w[0].due_at > w[0].at);
+  await say(S, 'Ask the factory', true); assert.equal((await waits()).length, 1); // an internal note answers nobody
+  await say(S, 'Yes, RAL 9005.'); assert.equal((await waits()).length, 0);
+  await say(C, 'Thank you!'); assert.equal((await waits()).length, 1);
+  await as(S); await db.query('select public.portal_done($1)', [p]); assert.equal((await waits()).length, 0);
+  // A change asked for, a file added; an email to the client settles them too, one to somebody else does not.
+  await as(C); await db.query("insert into public.changes (project_id, title, raised_by) values ($1, 'Wider door', $2)", [p, C]);
+  assert.equal((await waits())[0].kind, 'change');
+  const later = new Date(Date.now() + 60e3).toISOString();
+  await mail({ at: later, out: true, to: ['jan@okna.test'], subject: 'Wider door' }); assert.equal((await waits()).length, 1);
+  await mail({ at: later, out: true, to: [email], subject: 'Wider door' }); assert.equal((await waits()).length, 0);
+  for (const who of [A, C, O]) { await as(who); await fails('select * from public.portal_waiting()'); await fails(`select public.portal_done('${p}')`); }
+  await db.exec('reset role; set role anon'); await fails('select * from public.portal_waiting()');
+});
+
+test('portal queue: "Chase the client" is not made while the client waits for our answer', async () => {
+  const { db, as, p, say } = await portalProject();
+  const chases = async () => { await as(S); await db.query('select public.run_rules()'); return (await db.query("select count(*)::int n from public.tasks where project_id = $1 and rule_id = 'client_silent'", [p])).rows[0].n; };
+  await db.exec("reset role; update public.automation_rules set active = true, days = 5 where id = 'client_silent'; alter table public.projects disable trigger user");
+  await db.query("update public.projects set stage_changed_at = now() - interval '10 days' where id = $1", [p]);
+  await db.query('update public.project_internal set waiting_on = null where project_id = $1', [p]);
+  await db.exec('alter table public.projects enable trigger user');
+  await say(C, 'What about the colour?');
+  assert.equal(await chases(), 0);
+  await as(S); await db.query('select public.portal_done($1)', [p]);
+  assert.equal(await chases(), 1); assert.equal(await chases(), 1);
+});
+
+test('portal queue: changes asked for on a quotation and issues at the handover are tasks for the team', async () => {
+  const { db, as, p, doc, stage } = await portalProject();
+  const d = await doc(p); await db.exec('reset role'); await db.query("update public.documents set approval = 'pending' where id = $1", [d]);
+  await as(C); await db.query("insert into public.approvals (document_id, project_id, decision, comment, actor_id) values ($1, $2, 'changes_requested', 'Black, please', $3)", [d, p, C]);
+  assert.equal(await stage(p), 'in_review');
+  await db.exec('reset role');
+  await db.query("insert into public.handover_records (id, project_id, created_by) values ('77777777-7777-4777-8777-777777777777', $1, $2)", [p, S]);
+  await db.exec("update public.handover_records set client_decision = 'confirmed'; update public.handover_records set client_decision = 'issues'; update public.handover_records set client_decision = 'issues'");
+  const t = (await db.query("select title from public.tasks where project_id = $1 and title like 'Answer the client%' order by title", [p])).rows.map((r) => r.title);
+  assert.deepEqual(t, ['Answer the client: changes to the quotation', 'Answer the client: issues at the handover']);
+});
+
+test('portal queue: an acceptance by email is recorded by a person, once, with the client’s email named', async () => {
+  const { db, as, fails, p, email, doc, stage, mail, now } = await portalProject();
+  const d = await doc(p); await db.exec('reset role'); await db.query("update public.documents set approval = 'pending' where id = $1", [d]);
+  const yes = await mail({ at: now, from: email, subject: 'Re: Quotation' }), ours = await mail({ at: now, out: true, to: [email], subject: 'Quotation' });
+  await as(S);
+  await assert.rejects(db.query('select public.record_quote_acceptance($1, $2)', [d, ours.id]), /client’s email/);
+  await assert.rejects(db.query("select public.record_quote_acceptance($1, $2, current_date + 2)", [d, yes.id]), /day of the acceptance/);
+  await db.query('select public.record_quote_acceptance($1, $2)', [d, yes.id]);
+  await assert.rejects(db.query('select public.record_quote_acceptance($1, $2)', [d, yes.id]), /not waiting for an answer/);
+  assert.equal(await stage(p), 'accepted');
+  const a = (await db.query('select decision, comment, actor_id from public.approvals where document_id = $1', [d])).rows;
+  assert.equal(a.length, 1); assert.equal(a[0].actor_id, S); assert.match(a[0].comment, new RegExp(`^Accepted by email on .* \\(${email.replace(/[.]/g, '\\.')}\\)$`));
+  await as(C); await fails(`select public.record_quote_acceptance('${d}', '${yes.id}')`);
+});

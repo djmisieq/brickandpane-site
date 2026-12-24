@@ -8,6 +8,7 @@ import { esc, fmtDate, fmtDay, ago, stageLabel, looksAfter, addWorkingDays, $, $
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
+import { askText } from './flows.js';
 import { threads } from './mail-threads.js';
 import { compose, currentOffer, offerText, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
 
@@ -186,6 +187,30 @@ export function waitingByProject(list) {
   }));
   return out;
 }
+// Everybody waiting for our answer, the longest first: conversations and what came through the portal. One count for
+// Email, Today, the menu, the board and the project page. Kept for a moment, so moving about the CRM does not read it again.
+let nowAt = 0, nowP = null;
+export function waitingNow({ fresh = false } = {}) {
+  if (!fresh && nowP && Date.now() - nowAt < 20e3) return nowP;
+  nowAt = Date.now();
+  nowP = Promise.all([store.listMail ? store.listMail({ lim: mailLim }) : [], store.portalWaiting ? store.portalWaiting().catch(() => []) : []])
+    .then(([list, portal]) => ({ list, portal, threads: waitingThreads(list) }));
+  nowP.catch(() => { nowP = null; });
+  return nowP;
+}
+store.onChange(() => { nowP = null; });
+export const waitingThreads = (list) => toThreads(list || []).filter((t) => inQueue(t, 'us')).sort(ORDER.us);
+const PORTAL_KIND = { message: ['Message in the portal', 'messages'], change: ['Change asked for in the portal', 'changes'], file: ['File added in the portal', 'documents'] };
+export const portalHref = (x) => `#/p/${encodeURIComponent(x.project_id)}?tab=${PORTAL_KIND[x.kind]?.[1] || 'messages'}${x.kind === 'message' ? '&reply=1' : ''}`;
+export const portalLate = (x) => !!x.due_at && Date.parse(x.due_at) < Date.now();
+export const portalKind = (x) => tr(PORTAL_KIND[x.kind]?.[0] || 'Message in the portal');
+function portalHtml(items, projects) {
+  if (!items.length) return '';
+  return `<section class="mx-portal" aria-labelledby="mx-portal-h"><h2 class="mx-portal-h" id="mx-portal-h">${tr('From the portal')} <span class="mx-tn">${items.length}</span></h2><ul>${items.map((x) => { const p = projects.find((y) => y.id === x.project_id), late = portalLate(x); return `<li data-portal="${esc(x.project_id)}">
+      <a class="mx-portal-a" href="${esc(portalHref(x))}"><span class="mx-portal-w">${esc(x.who)}${x.n > 1 ? ` <span class="mx-n">${x.n}</span>` : ''}</span><span class="mx-portal-b">${esc(portalKind(x))}: ${esc(String(x.body || '').replace(/\s+/g, ' ').slice(0, 140))}</span>
+        <span class="mx-row-tags"><span class="mx-wait${late ? ' is-late' : ''}">${esc(late ? `${tr('Overdue')} · ${fmtDay(x.due_at)}` : tr('Answer by {date}', { date: fmtDate(x.due_at, true) }))}</span>${p ? `<span class="mx-ptag">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}</span></a>
+      <button type="button" class="btn btn-sm btn-ghost" data-portal-done="${esc(x.project_id)}">${tr('No reply needed')}</button></li>`; }).join('')}</ul></section>`;
+}
 function toThreads(list) {
   return threads(list).map((desc) => {
     const ms = [...desc].reverse(), last = desc[0];
@@ -356,7 +381,7 @@ function pane(t, projects) {
         <div class="mx-more-m">
           ${lastIn ? `<button type="button" class="linkish" data-mx-unread>${MI.undo}<span>${tr('Mark as unread')}</span></button>` : ''}
           ${ps.length && canProject(t) ? `<button type="button" class="linkish" data-mx-project>${MI.pen}<span>${tr('Start a new project')}</span></button>` : ''}
-          ${ps.length && lastIn && !ofSupplier(t) ? `<button type="button" class="linkish" data-mx-offer-reply>${MI.clip}<span>${tr('Reply with the quotation')}</span></button>` : ''}
+          ${ps.length && lastIn && !ofSupplier(t) ? `<button type="button" class="linkish" data-mx-offer-reply>${MI.clip}<span>${tr('Reply with the quotation')}</span></button>${store.recordAcceptance ? `<button type="button" class="linkish" data-mx-accept>${MI.done}<span>${tr('The client accepts the quotation')}</span></button>` : ''}` : ''}
           ${ps.length ? `<button type="button" class="linkish" data-mx-unpin>${MI.hide}<span>${tr('Unpin from the project')}</span></button>` : ''}
           <button type="button" class="linkish" data-mx-archive="${t.archived ? '' : '1'}">${MI.done}<span>${tr(t.archived ? 'Back from the archive' : 'Archive')}</span></button>
           <button type="button" class="linkish" data-mx-print>${MI.pen}<span>${tr('Print')}</span></button>
@@ -431,6 +456,7 @@ export async function mailView(app, switcher) {
     store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [], store.listMailReplying ? store.listMailReplying().catch(() => []) : [],
     store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(),
   ]);
+  const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => []) : [];
   let list = loaded;
   projectsNow = projects; writing = pens;
   await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
@@ -453,7 +479,9 @@ export async function mailView(app, switcher) {
   const nUnread = count('unread', (t) => t.unread), nMine = count('mine', (t) => t.assignee === me?.id);
   const lastRun = accounts.map((a) => a.last_run_at).filter(Boolean).sort().pop() || null;
   const shown = all.filter((t) => matches(t)); if (!vs.q && ORDER[vs.queue]) shown.sort(ORDER[vs.queue]);
-  const nLate = queued.us.filter((t) => t.late).length;
+  const portal = portalAll.filter((x) => { const p = projects.find((y) => y.id === x.project_id); return p && (vs.who === 'all' || (vs.who === 'mine' ? looksAfter(p, me?.id) : !p.assignee_id && !(p.owners || []).length)); }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const nWait = (k) => queued[k].length + (k === 'us' ? portalAll.length : 0);
+  const nLate = queued.us.filter((t) => t.late).length + portalAll.filter(portalLate).length;
   const none = failed && !list.length ? 'The emails could not be loaded.' : vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
   const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}</button>`).join('')}</div>`;
   const toggle = (key, l, n) => `<button type="button" class="mx-toggle${vs[key] ? ' is-on' : ''}" data-mx-toggle="${key}" aria-pressed="${vs[key]}">${esc(l)}${n ? ` <span class="mx-tn">${n}</span>` : ''}</button>`;
@@ -473,7 +501,7 @@ export async function mailView(app, switcher) {
       ${switcher}
       <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
       ${failed ? mailFailedHtml() : ''}${downHtml}${heldHtml(held)}
-      <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${queued[k].length ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${queued[k].length}</span>` : ''}</button>`).join('')}</div>
+      <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${nWait(k) ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${nWait(k)}</span>` : ''}</button>`).join('')}</div>
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
         ${!vs.q && vs.queue === 'us' ? `${seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose'))}${nLate ? `<span class="mx-late-n">${esc(tr('{n} overdue', { n: nLate }))}</span>` : ''}` : ''}
@@ -485,8 +513,9 @@ export async function mailView(app, switcher) {
       <div class="mx-body">
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
           ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
+          ${!vs.q && vs.queue === 'us' ? portalHtml(portal, projects) : ''}
           ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
-            : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
+            : !vs.q && vs.queue === 'us' && portal.length && !failed ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
         </nav>
         <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
       </div>
@@ -495,6 +524,7 @@ export async function mailView(app, switcher) {
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
   $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; again(); });
+  $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
   const msgById = (id) => list.find((m) => m.id === id);
   // A colleague opens or closes a reply: the conversation says so at once, the list when it changes who is where.
@@ -601,6 +631,18 @@ export async function mailView(app, switcher) {
       try { if (name !== made.name) await store.updateProject(made.id, { name }); made = null; toast(tr('Project name saved.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     });
     // The quotation in force, attached to our answer (0083).
+    // The yes came in this email (0086): a person says which quotation, the server keeps the email's date and address.
+    $('[data-mx-accept]', read)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget, from = [...t.ms].reverse().find((m) => m.direction === 'in'); b.disabled = true;
+      try {
+        const offers = (await Promise.all(t.projects.map(async (pid) => ({ pid, d: await currentOffer(pid) })))).filter((x) => x.d?.approval === 'pending');
+        b.closest('details')?.removeAttribute('open');
+        if (!offers.length) { toast(tr('No quotation on this project is waiting for the client’s answer.'), { tone: 'error' }); return; }
+        const pick = await askText(tr('Record that {who} accepts the quotation?', { who: from.from_name || from.from_addr }), [], { text: false, note: tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.'), choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
+        if (!pick) return;
+        await store.recordAcceptance(pick.doc, from.id); toast(tr('Acceptance recorded.'), { tone: 'ok' });
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
+    });
     $('[data-mx-offer-reply]', read)?.addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true;
       try {

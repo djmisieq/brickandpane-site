@@ -479,6 +479,11 @@ export const store = {
   async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
   // The mailboxes this person may see (0075, BP-R4-23): shared ones, their own, a colleague's they chose to share.
   async mailAccounts() { const { data, error } = await sb.rpc('mail_boxes_visible'); if (!error) return data || []; return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
+  // What clients wrote, asked to change or added in the portal and nobody has answered (0086), a line per project.
+  async portalWaiting() { return ok(await sb.rpc('portal_waiting')) || []; },
+  async portalDone(pid) { ok(await sb.rpc('portal_done', { pid })); emit(); },
+  // The client said yes by email: recorded by a person, with that email named (0086).
+  async recordAcceptance(docId, mailId) { ok(await sb.rpc('record_quote_acceptance', { doc: docId, mid: mailId })); emit(); },
   // Whether each mailbox is being read (0085): { address, last_ok_at, failing }, for everybody on the team.
   async mailHealth() { return ok(await sb.rpc('mail_health')) || []; },
   // Emails the mailbox server would not hand over (0077). Without the migration there is no list.
