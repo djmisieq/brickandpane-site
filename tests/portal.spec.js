@@ -809,7 +809,7 @@ test('mail: the client’s email shows on the project, the rest waits in Email; 
 
   // The supplier matches no project: it waits in Email until the team adds its domain to the project.
   await page.goto('/admin.html#/mail');
-  await page.locator('[data-mx-toggle="loose"]').click();
+  await page.locator('[data-mx-queue="loose"]').click();
   const list = page.locator('.mx-list');
   await expect(list).toContainText('Offer for frames');
   await expect(list).not.toContainText('threshold detail');

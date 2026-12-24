@@ -28,7 +28,7 @@ const subscribe = () => {
   channel = sb.channel('portal');
   // The CRM tables too (migrations 0049/0050), so a second person sees links, tasks, bookings and notes change.
   // approvals too (0074, BP-R4-11: a client's "Ask for changes" reached the quote page only after a reload).
-  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals', 'project_owners'].forEach((table) =>
+  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals', 'project_owners', 'mail_threads'].forEach((table) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
@@ -348,6 +348,12 @@ export const store = {
   // Mail marked as dealt with (0053) comes from the table itself, so mail_list keeps its shape.
   async listMail({ pid = null, unassigned = false, lim = 500 } = {}) {
     const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: Math.min(Math.max(lim, 1), 3000) }).then(ok)) || [];
+    // Whoever waits for us stays on the list however old the email is (0078): the list itself holds the newest ones.
+    if (!pid && !unassigned && rows.length >= lim) { const have = new Set(rows.map((m) => m.id)); const { data } = await sb.rpc('mail_waiting'); (data || []).forEach((m) => { if (!have.has(m.id)) rows.push(m); }); }
+    // Whose move each conversation is (0078). Before the migration there is no answer and the screen goes by who wrote last.
+    // Asked in parts: one answer of the server holds 1000 rows at most.
+    const parts = Array.from({ length: Math.ceil(rows.length / 800) }, (_, i) => rows.slice(i * 800, (i + 1) * 800).map((m) => m.id));
+    const states = new Map((await Promise.all(parts.map((ids) => sb.rpc('mail_states', { ids })))).flatMap((r) => r.data || []).map((s) => [s.message_id, s]));
     // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
     const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
     const { data: { user } } = await authUser();
@@ -373,7 +379,7 @@ export const store = {
       const out = from === box || m.folder === 'CRM' || /sent|wys[lł]ane/i.test(m.folder || '') || (colleague && external);
       const e = extra.get(m.id) || {}, rd = reads.get(m.id) || [];
       return {
-        ...m, direction: out ? 'out' : 'in', internal: !out && colleague,
+        ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: states.get(m.id)?.thread_id || null, queue: states.get(m.id) || null,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
         archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
         readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
@@ -431,6 +437,10 @@ export const store = {
   },
   async deleteOpening(id) { ok(await sb.from('openings').delete().eq('id', id)); emit(); },
   async markMailHandled(id, on = true) { const { data: { user } } = await authUser(); ok(await sb.from('mail_messages').update({ handled_at: on ? new Date().toISOString() : null, handled_by: on ? user.id : null }).eq('id', id)); emit(); },
+  // The queue "Waiting for us" (0078): put a conversation off until a day (null brings it back), say an email of ours was the full answer.
+  async snoozeMail(threadId, until) { ok(await sb.rpc('mail_thread_snooze', { tid: threadId, until })); emit(); },
+  async markFullReply(id, on = true) { ok(await sb.rpc('mail_full_reply', { mid: id, on_off: on })); emit(); },
+  async mailThreadLog(threadId) { return ok(await sb.rpc('mail_thread_log', { tid: threadId })) || []; },
   // Notifications put off until later (0053).
   async snoozeNote(id, until) { ok(await sb.from('notifications').update({ snooze_until: until }).eq('id', id)); emit(); },
   // The team's own project fields (0053).

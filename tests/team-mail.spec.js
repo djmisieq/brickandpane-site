@@ -11,6 +11,7 @@ const staffOn = async (page, hash = '#/mail') => {
 
 test('team inbox: a new email is unread until I open it; I can mark it unread again', async ({ page }) => {
   await staffOn(page);
+  await page.locator('[data-mx-queue="all"]').click();
   const row = page.locator('.mx-row', { hasText: 'Offer for frames' });
   await expect(row).toHaveClass(/is-unread/);
   await expect(page.locator('[data-mx-toggle="unread"] .mx-tn')).toHaveText('1');
@@ -41,7 +42,7 @@ test('team inbox: who answers a conversation; the colleague is told; "Mine" list
   expect(notes).toEqual(['u-kate']);
   await page.locator('[data-mx-owner]').selectOption({ label: 'Tom Reid (me)' });
   await page.goto('/admin.html#/mail'); // on a phone the conversation covers the list
-  await page.locator('[data-mx-toggle="mine"]').click();
+  await page.locator('[data-mx-who="mine"]').click();
   await expect(page.locator('.mx-row')).toHaveCount(1);
   await expect(page.locator('.mx-row')).toContainText('Offer for frames');
 });
@@ -60,17 +61,24 @@ test('team inbox: a colleague writing a reply is shown on the conversation and w
 
 test('team inbox: the mailboxes add up to All; Today counts conversations the same way; Refresh now', async ({ page }) => {
   await staffOn(page);
-  const n = async () => { const t = page.locator('[data-mx-toggle="loose"] .mx-tn'); return (await t.count()) ? +(await t.textContent()) : 0; };
+  const loose = page.locator('[data-mx-queue="loose"] .mx-tn'), nLoose = (await loose.count()) ? +(await loose.textContent()) : 0;
+  await page.locator('[data-mx-queue="all"]').click();
+  await expect(page.locator('[data-mx-queue="all"]')).toHaveAttribute('aria-pressed', 'true');
+  const n = () => page.locator('.mx-row').count();
   const all = await n();
   let sum = 0;
   for (const b of await page.locator('[data-mx-account]').all()) {
     if (!(await b.getAttribute('data-mx-account'))) continue;
-    await b.click(); sum += await n();
+    await b.click(); await expect(b).toHaveAttribute('aria-pressed', 'true'); sum += await n(); // the list is drawn with the button
   }
   expect(sum).toBe(all);
   await page.locator('[data-mx-account=""]').click();
   await page.locator('[data-mx-sync]').click();
   await expect(page.locator('.toast').last()).toContainText('up to date');
   await page.goto('/admin.html#/today');
-  if (all) await expect(page.locator('a[href="#/mail"]', { hasText: /conversation/ })).toContainText(String(all));
+  const link = page.locator('a[href="#/mail?queue=loose"]');
+  await expect(link).toContainText(String(nLoose));
+  await link.click();
+  await expect(page.locator('[data-mx-queue="loose"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.mx-row')).toHaveCount(nLoose);
 });
