@@ -63,7 +63,8 @@ Deno.serve(async (req) => {
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', n.user_id).single();
   if (!profile?.notify_email) return new Response('opted out', { status: 200 });
   // The team gets no emails about the portal: what the client writes there waits in Email and on Today (0086).
-  if (profile.role === 'staff') return new Response('staff: in the CRM', { status: 200 });
+  // A security alert (bank details changed, 0055) still goes out: it has to reach people who are not in the CRM just now.
+  if (profile.role === 'staff' && n.type !== 'security') return new Response('staff: in the CRM', { status: 200 });
 
   const { data: user } = await supabase.auth.admin.getUserById(n.user_id);
   const to = user?.user?.email;
