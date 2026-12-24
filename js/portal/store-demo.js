@@ -571,9 +571,16 @@ export const store = {
   },
   // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
   // attachments as references (as mail-send keeps them, migration 0059).
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm }) {
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
+    // Mirrors mail_reply_check() (0084).
+    if (reply_to && check_reply && !send_anyway) {
+      const st = demoStates(s), tid = st.get(reply_to)?.thread_id, ms = s.mail.filter((x) => x.id === reply_to || (tid && st.get(x.id)?.thread_id === tid)), it = s.mail.find((x) => x.id === reply_to);
+      const writing = (await store.listMailReplying()).filter((r) => ms.some((x) => x.id === r.thread_key)).map((r) => r.name);
+      const ans = ms.filter((x) => x.direction === 'out' && !known.includes(x.id) && x.id !== reply_to && x.sent_at > it.sent_at && [...(x.to_addrs || []), ...(x.cc_addrs || [])].some((a) => a.toLowerCase() === it.from_addr.toLowerCase())).sort((a, b) => b.sent_at.localeCompare(a.sent_at))[0];
+      if (writing.length || ans) return { conflict: { writing, answered: ans ? { name: ans.from_name || ans.from_addr, at: ans.sent_at } : null } };
+    }
     const list = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;\s]+/)).map((x) => String(x).trim()).filter(Boolean);
     if (attachments.length > 10) throw new Error('Up to 10 attachments.');
     const kept = attachments.map((r) => {
@@ -651,7 +658,8 @@ export const store = {
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
   async setMailAssignee(ids, assigneeId) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
   async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
-  async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id); },
+  async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id).map((r) => ({ ...r, name: s.users.find((x) => x.id === r.user_id)?.full_name || '' })); },
+  onReplying(cb) { const on = (e) => { if (e.key === KEY) cb(); }; addEventListener('storage', on); return () => removeEventListener('storage', on); },
   async syncMailNow() { const s = load(); needStaff(s); s.mailSyncedAt = now(); save(s); return { saved: 0 }; },
   async unpinMail(ids) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) { m.project_id = null; m.auto_off = true; } }); save(s); },
   async archiveMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.archived_at = on ? now() : null; }); save(s); },

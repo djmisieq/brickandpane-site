@@ -2300,6 +2300,11 @@ Object.assign(PL, {
   "This conversation is already on a project.": "Ten wątek jest już przypisany do projektu.",
   "A project starts from a client’s email, not from a supplier’s or our own.": "Projekt zakłada się z maila klienta, nie dostawcy ani naszego.",
   "This person has sent an enquiry from the website. Make the project from it, under Enquiries: this email will join it.": "Ta osoba wysłała zapytanie ze strony. Załóż projekt z niego, w Zapytaniach: ten mail sam do niego trafi.",
+  // Two people on one email (0084)
+  "Your colleagues may not see that you are writing this reply: the connection failed. We keep trying.": "Inni mogą nie widzieć, że piszesz tę odpowiedź: połączenie nie działa. Próbujemy dalej.",
+  "We can’t check whether a colleague is answering this email too. We keep trying.": "Nie możemy sprawdzić, czy ktoś z zespołu też odpowiada na ten mail. Próbujemy dalej.",
+  "{name} has already answered this email, on {when}. Nothing of yours has gone yet.": "Ten mail ma już odpowiedź ({name}, {when}). Twoja jeszcze nie wyszła.",
+  "We could not check whether a colleague has answered this email. Nothing has gone yet.": "Nie udało się sprawdzić, czy ktoś z zespołu już odpowiedział. Nic jeszcze nie wyszło.",
   // Spam (0081)
   "Not spam": "To nie spam",
   "Moved to Spam": "Przeniesione do spamu",

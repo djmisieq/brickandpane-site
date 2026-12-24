@@ -113,7 +113,7 @@ export function bindMail(root, pid = null) {
   }));
   $('[data-mail-new]', root)?.addEventListener('click', () => compose({ mode: 'new', pid }));
   $('[data-mx-resume]', root)?.addEventListener('click', () => resume());
-  $$('[data-mail-reply]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) compose({ mode: 'reply', m, pid }); }));
+  $$('[data-mail-reply]', root).forEach((b) => b.addEventListener('click', async () => { const all = await msgs(), m = all.find((x) => x.id === b.closest('[data-mail]').dataset.mail); if (m) compose({ mode: 'reply', m, pid, seenIds: all.map((x) => x.id) }); }));
   $$('[data-mail-forward]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) compose({ mode: 'forward', m, pid }); }));
   $$('[data-mx-att]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) openAttachment(m, +b.dataset.mxAtt); }));
   // Moving an email from the wrong project (projects audit 26.11.2026).
@@ -407,7 +407,8 @@ const heldHtml = (held) => (held.length ? `<section class="callout mx-held" aria
         <button type="button" class="q-link" data-mx-held="${esc(h.id)}">${tr('Checked in Zimbra')}</button></li>`).join('')}</ul></section>` : '');
 
 let settingsOpen = false;
-let replyTimer = null;
+let replyTimer = null, pensOff = null, showPens = null; // who is writing: the live channel, and a look every 20 s under it (0084)
+const pensOf = (rows) => rows.map((r) => `${r.thread_key}|${r.user_id}`).sort().join();
 export async function mailView(app, switcher) {
   document.title = `${tr('Email')} | CRM`;
   // A link straight to a queue (Today): #/mail?queue=loose.
@@ -481,6 +482,14 @@ export async function mailView(app, switcher) {
   const again = () => mailView(app, switcher);
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
   const msgById = (id) => list.find((m) => m.id === id);
+  // A colleague opens or closes a reply: the conversation says so at once, the list when it changes who is where.
+  pensOff?.(); showPens = null;
+  pensOff = store.onReplying ? store.onReplying(async () => {
+    if (!$('[data-mx]', app)) { pensOff?.(); pensOff = null; return; }
+    const rows = await store.listMailReplying().catch(() => null);
+    showPens?.(rows);
+    if (rows && pensOf(rows) !== pensOf(writing) && !document.body.classList.contains('mx-compose-open')) { writing = rows; again(); }
+  }) : null;
 
   // Filters, mailbox, folder, search.
   // Picking a mailbox closes the settings panel, so the list is back at the top (BP-R3-24).
@@ -611,14 +620,17 @@ export async function mailView(app, switcher) {
       const to = e.currentTarget.value || null;
       try { await store.setMailAssignee(t.ms.map((m) => m.id), to); toast(to ? tr(to === me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: nameOf(to) }) : tr('Nobody answers this email yet.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message)); }
     });
-    // Someone else is writing a reply here (0061): said on the conversation, refreshed every 20 s.
-    const showReplying = async () => {
+    // Someone else is writing a reply here (0061); a failed look is said, not taken for "nobody" (0084).
+    const showReplying = async (rows) => {
       const box = $('[data-mx-replying]', read); if (!box || !store.listMailReplying) return;
-      const others = (await store.listMailReplying().catch(() => [])).filter((r) => t.ms.some((m) => m.id === r.thread_key) && r.user_id !== me?.id);
+      const now = rows === undefined ? await store.listMailReplying().catch(() => null) : rows;
+      if (!now) { box.hidden = false; box.textContent = tr('We can’t check whether a colleague is answering this email too. We keep trying.'); return; }
+      const others = now.filter((r) => t.ms.some((m) => m.id === r.thread_key) && r.user_id !== me?.id);
       box.hidden = !others.length;
       if (others.length) box.textContent = tr('{names} is writing a reply to this email right now.', { names: others.map((r) => nameOf(r.user_id) || tr('Someone')).join(', ') });
     };
-    showReplying(); replyTimer = setInterval(() => { if (!read.isConnected) { clearInterval(replyTimer); return; } showReplying(); }, 5000);
+    showPens = showReplying;
+    showReplying(); replyTimer = setInterval(() => { if (!read.isConnected) { clearInterval(replyTimer); return; } showReplying(); }, store.onReplying ? 20000 : 5000);
     $('[data-mx-back]', read)?.addEventListener('click', () => { if (history.state?.mx) history.back(); else location.hash = '#/mail'; });
     $$('details.mx-msg', read).forEach((d) => d.addEventListener('toggle', () => { if (d.open) openMsgs.add(d.dataset.mail); else openMsgs.delete(d.dataset.mail); }));
     // A silent supplier is chased by answering our own email to them, never the client's in the same conversation.
