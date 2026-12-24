@@ -192,15 +192,6 @@ const orderMailFits = (s, c, m) => {
   return m.direction === 'out' && !m.dismissed && !!c.po_number && to.some((a) => !demoClient(s, c.project_id, a)) && (m.project_id === c.project_id || m.subject.toLowerCase().includes(c.po_number.toLowerCase()) || to.some((a) => theirs.includes(a)));
 };
 const needStaff = (s) => { const u = need(s); if (u.role !== 'staff') throw new Error('Staff only.'); return u; };
-const demoDeals = () => [
-  { id: '9001', name: 'BP-261018-3F2A · Jo Bennett · Walthamstow, E17', stage: 'appointmentscheduled', stageLabel: 'Enquiry', closed: false, ref: 'BP-261018-3F2A', created: daysAgo(20), url: null, source: 'website', portal: 'BP-2026-0001', test: false,
-    contact: { name: 'Jo Bennett', email: 'jo@example.com', phone: '07700 900123', company: '', address: '12 Orford Road\nLondon', postcode: 'E17 9NJ' } },
-  { id: '9002', name: 'Example Homes · Hackney flats', stage: 'decisionmakerboughtin', stageLabel: 'Negotiation', closed: false, ref: null, created: daysAgo(40), url: null, source: 'cold', portal: null, test: false,
-    contact: { name: 'Ravi Patel', email: 'ravi@example-homes.co.uk', phone: '', company: 'Example Homes (demo)', address: '', postcode: '' } },
-  { id: '9003', name: 'Sam Taylor · sash windows', stage: 'closedlost', stageLabel: 'Closed lost', closed: true, ref: null, created: daysAgo(90), url: null, source: 'email', portal: null, test: false,
-    contact: { name: 'Sam Taylor', email: 'sam@example.com', phone: '', company: '', address: '', postcode: '' } },
-];
-
 const UNCLEAR = 'The mail server did not confirm, so this email may already have gone. Check the Sent folder in Zimbra before you send it again.';
 export const store = {
   mode: 'demo',
@@ -252,42 +243,21 @@ export const store = {
   async deleteQuote(id) { needStaff(load()); const d = qload(); d.quotes = d.quotes.filter((x) => x.id !== id); qsave(d); },
   async getQuoteSettings() { needStaff(load()); return qload().firm || {}; },
   async saveQuoteSettings(firm) { needStaff(load()); const d = qload(); d.firm = firm; qsave(d); },
-  // HubSpot in demo mode: three made-up deals, files on one of them, sends kept in this browser (no PDF stored).
-  async quoteHub() { needStaff(load()); const d = qload(); return { hubspot: true, demo: true, meta: Object.values(d.meta || {}), sends: [...(d.sends || [])].reverse() }; },
-  async linkQuoteDeal(id, deal) {
-    needStaff(load()); const d = qload(); d.meta ||= {};
-    d.meta[id] = { status: 'draft', status_source: null, ...(d.meta[id] || {}), id, hubspot_deal_id: deal?.id ?? null, hubspot_deal_name: deal?.name ?? null, hubspot_dealstage: deal?.stage ?? null };
-    qsave(d);
-  },
+  // Sends are kept in this browser (no PDF stored).
+  async quoteLog() { needStaff(load()); const d = qload(); return { meta: Object.values(d.meta || {}), sends: [...(d.sends || [])].reverse() }; },
   async setQuoteStatus(id, status) { needStaff(load()); const d = qload(); d.meta ||= {}; d.meta[id] = { ...(d.meta[id] || { id }), status, status_source: 'crm' }; qsave(d); },
-  async hubspot(action, body = {}) {
-    needStaff(load());
-    const deals = demoDeals();
-    if (action === 'search') { const q = String(body.q || '').toLowerCase().trim(); return { deals: deals.filter((x) => !q || `${x.name} ${x.contact?.name} ${x.contact?.email}`.toLowerCase().includes(q)) }; }
-    if (action === 'deal') {
-      const deal = deals.find((x) => x.id === body.deal_id) || null;
-      return { deal, missing: [], files: deal?.id === '9001' ? [{ id: 'f-demo', name: 'Bennett-estimate-Grok.pdf', ext: 'pdf', size: 182000, at: daysAgo(12), source: 'email', title: 'Your estimate from Brick & Pane' }] : [] };
-    }
-    if (action === 'file') return { url: null };
-    if (action === 'send') return { result: 'sent', hubspot_note_id: 'demo-note', hubspot_error: null };
-    throw new Error('action');
-  },
-  async sendQuote({ quoteId, dealId = null, projectId = null, reference, revision, kind, total, vatRate, file, sentOn, snapshot }) {
+  async sendQuote({ quoteId, projectId = null, reference, revision, kind, total, vatRate, file, sentOn, snapshot }) {
     needStaff(load()); const d = qload(); d.sends ||= []; d.meta ||= {};
-    const row = { id: uid(), quote_id: quoteId, hubspot_deal_id: dealId, project_id: projectId, reference, revision, kind, total, vat_rate: vatRate, pdf_path: '', pdf_name: file.name, snapshot, sent_on: sentOn, created_at: now(), hubspot_note_id: dealId ? 'demo-note' : null, hubspot_error: null, hubspot_stage_moved: false, hubspot_attempts: 1 };
+    const row = { id: uid(), quote_id: quoteId, project_id: projectId, reference, revision, kind, total, vat_rate: vatRate, pdf_path: '', pdf_name: file.name, snapshot, sent_on: sentOn, created_at: now() };
     d.sends.push(row);
     const m = d.meta[quoteId] || { id: quoteId };
-    const deal = demoDeals().find((x) => x.id === dealId);
-    const moved = (m.hubspot_dealstage ?? deal?.stage) === 'appointmentscheduled';
-    row.hubspot_stage_moved = moved;
-    d.meta[quoteId] = { ...m, hubspot_deal_id: dealId ?? m.hubspot_deal_id ?? null, project_id: projectId ?? m.project_id ?? null, hubspot_dealstage: moved ? 'presentationscheduled' : (m.hubspot_dealstage ?? deal?.stage ?? null), status: ['accepted', 'declined'].includes(m.status) ? m.status : 'sent', status_source: ['accepted', 'declined'].includes(m.status) ? m.status_source : 'crm' };
+    d.meta[quoteId] = { ...m, project_id: projectId ?? m.project_id ?? null, status: ['accepted', 'declined'].includes(m.status) ? m.status : 'sent', status_source: ['accepted', 'declined'].includes(m.status) ? m.status_source : 'crm' };
     qsave(d);
-    return { ...row, result: dealId ? 'sent' : 'no deal' };
+    return row;
   },
-  async retryQuoteSend() { return { result: 'sent', hubspot_note_id: 'demo-note', hubspot_error: null }; },
   async quotePdfUrl() { return null; },
-  // Costs in demo mode: kept with the projects in this browser, no PDF stored. Demo projects have no HubSpot deal,
-  // so the sale behind the margin is the Commercial value (the live order is in project_margin, migration 0031).
+  // Costs in demo mode: kept with the projects in this browser, no PDF stored;
+  // the sale behind the margin is the Commercial value (the live order is in project_margin, migration 0031).
   async listCosts(pid) { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.project_id === pid).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
   async projectMargin(pid) {
     const s = load(); needStaff(s);
@@ -889,6 +859,7 @@ export const store = {
       approvals: s.approvals.filter((a) => a.project_id === id).map((a) => ({ ...a, actor: byId(a.actor_id) })),
       messages: s.messages.filter((m) => m.project_id === id && (staff || !m.internal)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => ({ ...m, author: byId(m.author_id) })),
       internal: staff ? s.internal[id] : undefined,
+      decisions: staff ? (s.decisions || []).filter((x) => x.project_id === id).map((x) => ({ ...x, recorder: byId(x.recorded_by) })) : [],
       members: s.members.filter((m) => m.project_id === id).map((m) => ({ ...m, user: byId(m.user_id) })),
       invites: s.invites.filter((i) => i.project_id === id),
       changes: (s.changes || []).filter((c) => c.project_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => ({ ...c, raiser: byId(c.raised_by), decider: byId(c.decided_by) })),
@@ -987,7 +958,7 @@ export const store = {
   async clientAddOpenings(pid, rows) { const s = load(); const p = s.projects.find((x) => x.id === pid); if (!p) throw new Error('Project not found.'); if (['closed', 'completed'].includes(p.stage)) throw new Error('This project is closed: start a new one.'); rows.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: +o.width_mm || null, height_mm: +o.height_mm || null, config: o.config || '', glazing: o.glazing || '', qty: +o.qty || 1, notes: o.notes || '', added_at: now() })); save(s); return rows.length; },
   async withdrawQuoteDoc(id, reason) { const s = load(); needStaff(s); if (String(reason || '').trim().length < 3) throw new Error('Say why the quotation is withdrawn.'); const d = s.documents.find((x) => x.id === id && x.kind === 'quote' && x.approval === 'pending'); if (!d) throw new Error('Only a quotation still waiting for the client can be withdrawn.'); d.superseded_at = now(); d.withdrawn_reason = String(reason).trim(); save(s); },
   async archiveProject(id, on = true) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === id); if (p) { p.archived_at = on ? now() : null; save(s); } },
-  async mergeProjects(fromId, intoId) { const s = load(); needStaff(s); if (fromId === intoId) throw new Error('Choose another project to merge into.'); ['documents', 'messages', 'tasks', 'payments', 'openings', 'mail', 'events'].forEach((k) => (s[k] || []).forEach((x) => { if (x.project_id === fromId) x.project_id = intoId; })); const p = s.projects.find((x) => x.id === fromId); if (p) p.archived_at = now(); save(s); },
+  async mergeProjects(fromId, intoId) { const s = load(); needStaff(s); if (fromId === intoId) throw new Error('Choose another project to merge into.'); ['documents', 'messages', 'tasks', 'payments', 'openings', 'mail', 'events', 'decisions'].forEach((k) => (s[k] || []).forEach((x) => { if (x.project_id === fromId) x.project_id = intoId; })); const p = s.projects.find((x) => x.id === fromId); if (p) p.archived_at = now(); save(s); },
   async deleteProject(id, ref) { const s = load(); needStaff(s); const p = s.projects.find((x) => x.id === id); if (!p) throw new Error('Project not found.'); if (String(ref || '').trim().toUpperCase() !== p.ref.toUpperCase()) throw new Error(`Type the reference ${p.ref} to delete the project.`); if ((s.payments || []).some((x) => x.project_id === id && x.paid_at)) throw new Error('A payment was received on this project: archive it instead.'); const held = { ...(await store.projectFootprint(id)) }; delete held.openings; if (Object.keys(held).length) throw new Error('This project is not empty: archive it instead.'); s.projects = s.projects.filter((x) => x.id !== id); save(s); },
   async updatePayment(id, patch) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (!x) return; if (x.paid_at && ('amount' in patch)) throw new Error('A paid instalment changes only through "Undo payment", with a reason.'); ['label', 'amount', 'due_date'].forEach((k) => { if (k in patch) x[k] = k === 'amount' ? +patch[k] : patch[k]; }); save(s); },
   async deletePayment(id) { const s = load(); needStaff(s); const x = s.payments.find((p) => p.id === id); if (x?.paid_at) throw new Error('A paid instalment cannot be deleted. Undo the payment first, with a reason.'); s.payments = s.payments.filter((p) => p.id !== id); save(s); },
@@ -1065,6 +1036,19 @@ export const store = {
     if (what === 'handover') {
       const h = (s.handovers || []).filter((x) => x.document_id === item).pop(); if (!h) throw new Error('That handover record is not there.');
       Object.assign(h, { client_decision: yes ? 'confirmed' : 'issues', client_note: note || null, client_decided_at: now(), ...said }); save(s); return;
+    }
+    if (what === 'quote' || what === 'drawings') { // 0094: what went by email, on the project itself
+      const p = s.projects.find((x) => x.id === item), t = now();
+      if (!p || p.archived_at || p.stage !== (what === 'quote' ? 'quote_issued' : 'drawings')) throw new Error('The project is not waiting for this answer.');
+      if (s.documents.some((x) => x.project_id === p.id && x.kind === (what === 'quote' ? 'quote' : 'drawing') && !x.superseded_at && !x.withdrawn_reason && x.approval !== 'approved')) throw new Error('Record this decision on the document, in Documents.');
+      (s.decisions ||= []).push({ id: uid(), project_id: p.id, about: what, decision, note, recorded_by: u.id, created_at: t, ...said });
+      if (what === 'quote') {
+        const to = yes ? 'accepted' : 'in_review';
+        s.events.push({ id: uid(), project_id: p.id, from_stage: p.stage, to_stage: to, note: yes ? 'Quotation accepted.' : 'Changes requested on the quotation.', visible_to_client: true, actor_id: null, created_at: t });
+        p.stage = to; p.stage_changed_at = t;
+        if (yes) (s.tasks ||= []).push({ id: uid(), title: 'Confirm the order with the client', kind: 'call', due_on: null, assignee_id: p.assignee_id || null, project_id: p.id, created_at: t, checklist: [] });
+      }
+      p.updated_at = t; save(s); return;
     }
     const d = s.documents.find((x) => x.id === item);
     if (!d || d.kind === 'client_upload' || d.superseded_at || d.approval === 'approved') throw new Error('This document is not waiting for a decision.');

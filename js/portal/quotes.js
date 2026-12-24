@@ -2,9 +2,8 @@
 // (wind-jolly-fern-cobalt.grok.me). Five steps — client, products, installation, terms — and the printable estimate.
 // Quotes and the firm details shared by all quotes live in Supabase (migration 0025, staff only); in demo mode they
 // stay in this browser. The team prints the estimate (or saves it as PDF) and emails it; then "Send to the client"
-// records that send with the PDF and copies it to the quote's HubSpot deal (migration 0026, function hubspot-quotes):
-// a note with the total and the PDF, and Enquiry → Quote sent. The deal is picked in the Client step; its stage sets
-// the quote's status (accepted / declined). One deal may carry several quotes; each quote keeps its revisions.
+// records that send with the PDF (migration 0026) and, on a project, puts the PDF in its Documents. Each quote keeps
+// its revisions; the team sets its status (accepted / declined).
 // The estimate is a priced document whose amounts, discount and lead time the team types in itself, so
 // tests/audit.spec.js lets this file (and only this file) use those words.
 import { store } from './store.js';
@@ -260,24 +259,19 @@ function normQuote(raw, f) {
 }
 const normFirm = (raw) => ({ ...FIRM_DEFAULT, ...(raw || {}), vatRegistered: raw?.vatRegistered === true });
 
-// ---------- HubSpot: deal, sends, status (migration 0026) ----------
-// Same ids as ACCEPTED_STAGES in supabase/functions/_shared/hubspot-quotes.ts.
-const ACCEPTED_STAGES = ['6335558846', '6334870758', 'contractsent', '6342532306', '6342584520', '6334870754', 'closedwon'];
-const STAGE_LABEL = { appointmentscheduled: 'Enquiry', presentationscheduled: 'Quote sent', decisionmakerboughtin: 'Negotiation', '6335558846': 'Quote accepted', '6334870758': 'Survey', contractsent: 'Order placed', '6342532306': 'Production', '6342584520': 'Delivery', '6334870754': 'Installation', closedwon: 'Closed won', closedlost: 'Closed lost' };
+// ---------- sends and status (migration 0026) ----------
 const STATUS = {
   draft: { en: 'Draft', pl: 'Szkic' }, sent: { en: 'Sent', pl: 'Wysłana' },
   accepted: { en: 'Accepted', pl: 'Zaakceptowana' }, declined: { en: 'Declined', pl: 'Odrzucona' },
 };
 const KIND = { new: { en: 'new quote', pl: 'nowa oferta' }, revision: { en: 'revision', pl: 'rewizja' }, resend: { en: 'sent again, no changes', pl: 'ponownie, bez zmian' } };
 const MAX_PDF = 10 * 1024 * 1024;
-let hub = { on: false, demo: false, meta: new Map(), sends: [] };
-let search = { q: '', results: null, busy: false, error: '' };
-const deals = new Map(); // deal id → { deal, files, missing, error }
+let log = { meta: new Map(), sends: [] }; // what the server keeps beside the builder's JSON
 let sendForm = null; // { quoteId, file, error, busy }
 
-const metaOf = (q) => hub.meta.get(q.id) || { id: q.id, status: 'draft', status_source: null, hubspot_deal_id: null, hubspot_deal_name: null, hubspot_dealstage: null };
-const sendsOf = (q) => hub.sends.filter((s) => s.quote_id === q.id).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-const setMeta = (id, patch) => hub.meta.set(id, { ...metaOf({ id }), ...patch });
+const metaOf = (q) => log.meta.get(q.id) || { id: q.id, status: 'draft', status_source: null };
+const sendsOf = (q) => log.sends.filter((s) => s.quote_id === q.id).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+const setMeta = (id, patch) => log.meta.set(id, { ...metaOf({ id }), ...patch });
 const statusName = (s) => t(STATUS[s]?.en ?? s, STATUS[s]?.pl ?? s);
 const statusTag = (q) => { const m = metaOf(q), last = sendsOf(q)[0]; return `<span class="tag q-st q-st-${esc(m.status)}">${esc(statusName(m.status))}${m.status !== 'draft' && last ? ` · rev ${esc(last.revision)}` : ''}</span>`; };
 // What the client sees, so the CRM can tell a changed quote from the one sent: no timestamps, private note or UI flags.
@@ -322,19 +316,9 @@ async function makePdf(q) {
     return new File([blob], `${pdfBase(q)}.pdf`, { type: 'application/pdf' });
   } finally { el.classList.remove('is-pdf'); }
 }
-const onDeal = (dealId) => (quotes || []).filter((x) => metaOf(x).hubspot_deal_id === dealId);
-// HubSpot says the client accepted, but two or more quotes on the deal are live: staff say which.
-function needsChoice(q) {
-  const m = metaOf(q);
-  if (!m.hubspot_deal_id || !ACCEPTED_STAGES.includes(m.hubspot_dealstage) || m.status !== 'sent') return false;
-  const live = onDeal(m.hubspot_deal_id).map(metaOf).filter((x) => x.status !== 'draft');
-  return !live.some((x) => x.status === 'accepted' && x.status_source === 'crm') && live.filter((x) => x.status === 'sent' || x.status_source === 'hubspot').length > 1;
-}
-const stageText = (s) => STAGE_LABEL[s] || s || '';
-
 // ---------- the project a quote belongs to (migration 0038, CRM audit K2) ----------
-// The builder's JSON names it (projectId) once a person chose it; quotes.project_id on the server also holds the
-// backfill from a shared HubSpot deal.
+// The builder's JSON names it (projectId) once a person chose it; quotes.project_id on the server also holds what was
+// linked before that.
 let projectsList = [];
 const projectOf = (q) => (q.projectId === '' ? null : q.projectId || metaOf(q).project_id || null); // '' = "No project" chosen: unpinned
 const projectRow = (q) => projectsList.find((p) => p.id === projectOf(q)) || null;
@@ -400,10 +384,10 @@ let chain = Promise.resolve();
 
 const current = () => quotes?.find((q) => q.id === openId) || null;
 async function load() {
-  const [list, settings, h] = await Promise.all([store.listQuotes(), store.getQuoteSettings(), store.quoteHub ? store.quoteHub().catch(() => null) : null]);
+  const [list, settings, h] = await Promise.all([store.listQuotes(), store.getQuoteSettings(), store.quoteLog().catch(() => null)]);
   firm = normFirm(settings);
   quotes = list.flatMap((r) => { const q = normQuote(r, firm); return q ? [q] : []; });
-  hub = { on: !!h?.hubspot, demo: !!h?.demo, meta: new Map((h?.meta || []).map((m) => [m.id, m])), sends: h?.sends || [] };
+  log = { meta: new Map((h?.meta || []).map((m) => [m.id, m])), sends: h?.sends || [] };
   projectsList = await store.listProjects().catch(() => []);
   projCosts.clear(); // supplier quotes entered on the project since are read again
 }
@@ -589,89 +573,16 @@ function estimate(q) {
   </article>`;
 }
 
-// ---------- HubSpot panels ----------
-// bp_source as the leads bot writes it, read by hubspot-quotes (dealSource); test deals get their own bucket.
-const SOURCES = [['all', 'All', 'Wszystkie'], ['website', 'Website', 'Strona'], ['cold', 'Cold email', 'Cold mailing'], ['email', 'Email', 'Mail'], ['other', 'Other', 'Inne'], ['test', 'Test', 'Testowe']];
-const srcKey = (d) => (d.test ? 'test' : d.source || 'other');
-const dealTags = (d) => {
-  const k = srcKey(d), label = SOURCES.find(([x]) => x === k);
-  const tags = [label && (d.source || d.test) ? `<span class="tag${k === 'website' ? ' tag-accent' : ''}">${esc(t(label[1], label[2]))}</span>` : ''];
-  if (d.portal) tags.push(`<span class="tag tag-accent">${esc(t('Portal', 'Portal'))} ${esc(d.portal)}</span>`);
-  return tags.filter(Boolean).join(' ');
-};
+// ---------- the sending panel ----------
 const fmtDay = (s) => longDate(String(s || '').slice(0, 10), LANG);
-function dealResults() {
-  if (search.busy) return `<p class="hint q-gap">${t('Searching HubSpot…', 'Szukam w HubSpocie…')}</p>`;
-  if (search.error) return `<p class="q-warn q-gap">${esc(search.error)}</p>`;
-  if (!search.results) return '';
-  if (!search.results.length) return `<p class="hint q-gap">${t('No deal found. Check the spelling, or create the deal in HubSpot first.', 'Nie ma takiego deala. Sprawdź pisownię albo najpierw załóż deal w HubSpocie.')}</p>`;
-  // Source filter over what HubSpot returned: enquiries from the site, cold-email replies and emails look alike by name.
-  const kinds = SOURCES.filter(([k]) => k === 'all' || search.results.some((d) => srcKey(d) === k));
-  const src = kinds.some(([k]) => k === search.src) ? search.src : 'all';
-  const shown = search.results.filter((d) => src === 'all' || srcKey(d) === src);
-  const seg = kinds.length > 2 ? `<div class="seg q-gap" role="group" aria-label="${esc(t('Where the deal came from', 'Skąd jest deal'))}">${kinds.map(([k, en, pl]) => {
-    const n = k === 'all' ? search.results.length : search.results.filter((d) => srcKey(d) === k).length;
-    return `<button type="button" data-act="deal-src" data-v="${k}" aria-pressed="${src === k}" class="${src === k ? 'is-on' : ''}">${esc(t(en, pl))} (${n})</button>`;
-  }).join('')}</div>` : '';
-  return `${seg}<ul class="q-deals">${shown.map((d) => `<li>
-    <div><strong>${esc(d.name || t('(no name)', '(bez nazwy)'))}</strong> ${dealTags(d)}
-      <span class="q-item-meta">${esc([stageText(d.stage), d.contact?.name, d.contact?.email].filter(Boolean).join(' · '))}${d.closed ? ` · ${t('closed', 'zamknięty')}` : ''}</span></div>
-    <button type="button" class="btn btn-sm" data-act="deal-pick" data-v="${esc(d.id)}">${t('Use this deal', 'Przypisz')}</button></li>`).join('')}</ul>`;
-}
-function dealFilesBlock(m) {
-  const info = deals.get(m.hubspot_deal_id);
-  if (!info?.files) return `<button type="button" class="btn btn-sm btn-ghost q-gap" data-act="deal-files">${t('Show quotes already in HubSpot (PDF, Word)', 'Pokaż oferty, które są już w HubSpocie (PDF, Word)')}</button>${info?.error ? `<p class="q-warn">${esc(info.error)}</p>` : ''}`;
-  const miss = info.missing?.length ? `<p class="hint">${t('HubSpot did not allow reading', 'HubSpot nie pozwolił odczytać')}: ${esc(info.missing.join(', '))} ${t('(the private app needs that scope).', '(aplikacja prywatna potrzebuje tego uprawnienia).')}</p>` : '';
-  if (!info.files.length) return `<p class="hint q-gap">${t('No PDF or Word files on this deal in HubSpot apart from the CRM’s own.', 'Na tym dealu w HubSpocie nie ma plików PDF ani Word poza wysłanymi z CRM.')}</p>${miss}`;
-  return `<h4 class="q-h4">${t('Files on the deal in HubSpot', 'Pliki na dealu w HubSpocie')}</h4>
-    <ul class="q-files">${info.files.map((f) => `<li><button type="button" class="q-link" data-act="deal-file" data-v="${esc(f.id)}">${esc(f.name)}</button>
-      <span class="q-item-meta">${esc([fmtDay(f.at), f.source === 'email' ? t('email', 'mail') : t('note', 'notatka'), f.title].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>${miss}`;
-}
-function dealPanel(q) {
-  // HubSpot is off (owner, 25.11.2026): no HubSpot box at all in the quote (BP-K-22).
-  if (!hub.on && !metaOf(q).hubspot_deal_id) return '';
-  const m = metaOf(q), sent = sendsOf(q).length > 0;
-  const top = `<div class="q-subrow"><h3 class="q-sub">${t('HubSpot deal', 'Deal w HubSpocie')}</h3>${statusTag(q)}</div>`;
-  if (!hub.on) return `<section class="q-box q-deal" id="q-deal">${top}<p class="hint">${t('HubSpot is switched off. Link the quote to a project in step 01: it is sent and tracked in the CRM.', 'HubSpot jest wyłączony. Połącz ofertę z projektem w kroku 01: wysyłka i śledzenie są w CRM.')}</p></section>`;
-  if (m.hubspot_deal_id) {
-    const info = deals.get(m.hubspot_deal_id), deal = info?.deal;
-    const others = onDeal(m.hubspot_deal_id).filter((x) => x.id !== q.id);
-    return `<section class="q-box q-deal" id="q-deal">${top}
-      <p class="q-deal-name"><strong>${esc(deal?.name || m.hubspot_deal_name || `#${m.hubspot_deal_id}`)}</strong>${m.hubspot_dealstage ? ` · ${esc(stageText(m.hubspot_dealstage))}` : ''}</p>
-      ${deal?.contact ? `<p class="q-item-meta">${esc([deal.contact.name, deal.contact.email, deal.contact.phone].filter(Boolean).join(' · '))}</p>` : ''}
-      <div class="btn-row q-gap">
-        <button type="button" class="btn btn-sm btn-ghost" data-act="deal-fill">${t('Fill client details from HubSpot', 'Wpisz dane klienta z HubSpota')}</button>
-        ${deal?.url ? `<a class="btn btn-sm btn-ghost" href="${esc(deal.url)}" target="_blank" rel="noopener">${t('Open in HubSpot', 'Otwórz w HubSpocie')}</a>` : ''}
-        ${sent ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-act="deal-unlink">${t('Change deal', 'Zmień deal')}</button>`}
-      </div>
-      ${sent ? `<p class="hint">${t('This quote has been sent to this deal, so the deal stays. For another deal, duplicate the quote.', 'Ta oferta poszła już na ten deal, więc deal zostaje. Na inny deal zduplikuj ofertę.')}</p>` : ''}
-      ${others.length ? `<h4 class="q-h4">${t('Other quotes on this deal', 'Inne oferty na tym dealu')}</h4><ul class="q-files">${others.map((o) => `<li><a href="#/quotes/${esc(o.id)}">${esc(o.reference)}</a> <span class="q-item-meta">${esc([statusName(metaOf(o).status), money(o.vatRate > 0 ? totals(o).gross : totals(o).net, o.docLang), scopeShort(o)].join(' · '))}</span></li>`).join('')}</ul>` : ''}
-      ${dealFilesBlock(m)}
-    </section>`;
-  }
-  return `<section class="q-box q-deal" id="q-deal">${top}
-    <p class="hint">${t('Pin the quote to the client’s deal: it fills the client details, and sending the quote writes it to that deal.', 'Przypnij ofertę do deala klienta: dane klienta wpiszą się same, a wysłana oferta trafi na ten deal.')}</p>
-    <div class="q-deal-search q-gap"><input type="search" id="q-deal-q" value="${esc(search.q)}" placeholder="${esc(t('Name, email, phone or deal name', 'Nazwisko, e-mail, telefon albo nazwa deala'))}" aria-label="${esc(t('Search HubSpot deals', 'Szukaj deala w HubSpocie'))}">
-      <button type="button" class="btn btn-sm" data-act="deal-search">${t('Search', 'Szukaj')}</button></div>
-    ${dealResults()}
-  </section>`;
-}
 
 function sendPanel(q) {
   const m = metaOf(q), sends = sendsOf(q), plan = sendPlan(q), pr = projectRow(q);
   const hist = sends.length ? `<ol class="q-sends">${sends.map((s, i) => {
-    const hubLine = !s.hubspot_deal_id ? (hub.on ? `<span class="note">${t('No HubSpot deal: kept in the CRM only', 'Bez deala: tylko w CRM')}</span>` : `<span class="note">${t('Saved in the CRM', 'Zapisana w CRM')}</span>`)
-      : s.hubspot_note_id
-      ? (s.hubspot_error ? `<span class="q-warn">${t('In HubSpot, with a problem', 'W HubSpocie, z problemem')}: ${esc(s.hubspot_error)}</span>` : `<span class="q-ok">${t('In HubSpot', 'W HubSpocie')}${s.hubspot_stage_moved ? ` · ${t('deal moved to Quote sent', 'deal przeszedł na Quote sent')}` : ''}</span>`)
-      : hub.on ? `<span class="q-warn">${t('Not in HubSpot yet', 'Jeszcze nie w HubSpocie')}${s.hubspot_error ? `: ${esc(s.hubspot_error)}` : ''}</span> <button type="button" class="btn btn-sm btn-ghost" data-act="send-retry" data-v="${esc(s.id)}">${t('Retry', 'Ponów')}</button>`
-      : `<span class="note">${t('Saved in the CRM', 'Zapisana w CRM')}</span>`;
     return `<li${i ? ' class="is-old"' : ''}><div><strong>rev ${esc(s.revision)}</strong> · ${esc(fmtDay(s.sent_on))} · ${esc(money(Number(s.total) || 0, q.docLang))} · ${esc(t(KIND[s.kind]?.en ?? s.kind, KIND[s.kind]?.pl ?? s.kind))}${i ? ` · ${t('replaced', 'zastąpiona')}` : ''}</div>
-      <div class="q-item-meta">${hubLine}${s.pdf_path ? ` · <button type="button" class="q-link" data-act="send-pdf" data-v="${esc(s.id)}">PDF</button>` : ''}</div></li>`;
+      <div class="q-item-meta"><span class="note">${t('Saved in the CRM', 'Zapisana w CRM')}</span>${s.pdf_path ? ` · <button type="button" class="q-link" data-act="send-pdf" data-v="${esc(s.id)}">PDF</button>` : ''}</div></li>`;
   }).join('')}</ol>` : '';
-  const choice = hub.on && needsChoice(q) ? `<div class="callout q-gap"><p>${t(`In HubSpot the deal is at “${stageText(m.hubspot_dealstage)}”, and it has more than one quote sent. Did the client accept this one?`, `W HubSpocie deal jest na etapie „${stageText(m.hubspot_dealstage)}”, a ma kilka wysłanych ofert. Czy klient przyjął tę?`)}</p>
-    <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="st-accepted">${t('Yes, this one', 'Tak, tę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="st-declined">${t('No, another one', 'Nie, inną')}</button></div></div>` : '';
-  const statusBtns = m.status === 'draft' ? '' : `<div class="btn-row q-gap">${m.status !== 'accepted' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-accepted">${t('Mark accepted', 'Oznacz: przyjęta')}</button>` : ''}${m.status !== 'declined' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-declined">${t('Mark declined', 'Oznacz: odrzucona')}</button>` : ''}${m.status !== 'sent' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-sent">${t('Back to sent', 'Wróć do: wysłana')}</button>` : ''}</div>
-    <p class="hint"${hub.on ? "" : " hidden"}>${m.status_source === 'hubspot' ? t('Status taken from the deal stage in HubSpot.', 'Status wzięty z etapu deala w HubSpocie.') : t('The status follows the HubSpot deal (every 15 min) unless you set it here.', 'Status idzie za dealem w HubSpocie (co 15 min), chyba że ustawisz go tutaj.')}</p>`;
+  const statusBtns = m.status === 'draft' ? '' : `<div class="btn-row q-gap">${m.status !== 'accepted' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-accepted">${t('Mark accepted', 'Oznacz: przyjęta')}</button>` : ''}${m.status !== 'declined' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-declined">${t('Mark declined', 'Oznacz: odrzucona')}</button>` : ''}${m.status !== 'sent' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="st-sent">${t('Back to sent', 'Wróć do: wysłana')}</button>` : ''}</div>`;
   const what = plan.kind === 'new' ? t('New quote', 'Nowa oferta')
     : plan.kind === 'resend' ? t(`The same revision ${q.revision} again, with no changes`, `Ta sama rewizja ${q.revision} jeszcze raz, bez zmian`)
     : t(`Revision ${q.revision}, replacing revision ${plan.last.revision} of ${fmtDay(plan.last.sent_on)}`, `Rewizja ${q.revision} w miejsce rewizji ${plan.last.revision} z ${fmtDay(plan.last.sent_on)}`);
@@ -689,17 +600,16 @@ function sendPanel(q) {
       </ol>
       ${projectOf(q) ? `<label class="q-check"><input type="checkbox" id="q-send-share" ${sendForm.share === false ? '' : 'checked'}><span>${t(`Put it on project ${pr?.ref || ''}`, `Wstaw do projektu ${pr?.ref || ''}`)}<small>${t('The PDF goes to Documents, where the client sees it; their answer comes by email or phone and you record it there. The value and the payment schedule fill in. The stage moves to Quote issued when an email with this PDF goes to the client.', 'PDF trafia do Dokumentów, gdzie widzi go klient; jego odpowiedź przychodzi mailem lub telefonicznie i tam ją wpisujesz. Wartość i harmonogram płatności wypełnią się same. Etap zmieni się na Oferta wysłana, gdy mail z tym PDF wyjdzie do klienta.')}</small></span></label>` : ''}
       ${sendForm.error ? `<p class="q-warn q-send-err" role="alert">${esc(sendForm.error)}</p>` : ''}
-      <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-go" ${sendForm.busy ? 'disabled' : ''}>${sendForm.busy ? esc(sendForm.step || t('Sending…', 'Wysyłam…')) : hub.on && m.hubspot_deal_id ? t('Save and add to HubSpot', 'Zapisz i dodaj do HubSpota') : t('Save the send', 'Zapisz wysyłkę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="send-cancel">${t('Cancel', 'Anuluj')}</button></div>
+      <div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-go" ${sendForm.busy ? 'disabled' : ''}>${sendForm.busy ? esc(sendForm.step || t('Sending…', 'Wysyłam…')) : t('Save the send', 'Zapisz wysyłkę')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="send-cancel">${t('Cancel', 'Anuluj')}</button></div>
     </div>`;
   }
-  const canSend = (hub.on && m.hubspot_deal_id) || projectOf(q);
+  const canSend = projectOf(q);
   const openBtn = sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
-    ${canSend ? '' : `<p class="hint">${t('Choose the project, or pin a HubSpot deal, first (step 01, Client).', 'Najpierw wybierz projekt albo przypnij deal w HubSpocie (krok 01, Klient).')}</p>`}`;
+    ${canSend ? '' : `<p class="hint">${t('Choose the project first (step 01, Client).', 'Najpierw wybierz projekt (krok 01, Klient).')}</p>`}`;
   return `<section class="q-box q-send no-print" id="q-send">
-    <div class="q-subrow"><h3 class="q-sub">${hub.on ? t('Sending and HubSpot', 'Wysyłka i HubSpot') : t('Sending', 'Wysyłka')}</h3>${statusTag(q)}</div>
+    <div class="q-subrow"><h3 class="q-sub">${t('Sending', 'Wysyłka')}</h3>${statusTag(q)}</div>
     ${pr ? `<p class="q-item-meta">${t('Project', 'Projekt')}: <a href="#/p/${esc(pr.id)}">${esc(pr.ref)} · ${esc(pr.name)}</a></p>` : ''}
-    ${hub.on || m.hubspot_deal_id ? `<p class="q-item-meta">${m.hubspot_deal_id ? `${t('Deal', 'Deal')}: ${esc(m.hubspot_deal_name || `#${m.hubspot_deal_id}`)}${m.hubspot_dealstage ? ` · ${esc(stageText(m.hubspot_dealstage))}` : ''}` : t('No HubSpot deal yet.', 'Bez deala w HubSpocie.')}</p>` : ''}
-    ${choice}${hist}${statusBtns}${openBtn}${form}
+    ${hist}${statusBtns}${openBtn}${form}
   </section>`;
 }
 // Above the steps: a sent quote that has changed since must go out as a new revision.
@@ -713,10 +623,9 @@ function changedNote(q) {
 function stepClient(q) {
   const pl = q.docLang === 'pl';
   const projectPick = `<section class="q-box" id="q-project"><h3 class="q-sub">${t('Project', 'Projekt')}</h3>
-      ${field(t('The CRM project this quote is for', 'Projekt w CRM, którego dotyczy oferta'), `<select data-b="q:projectId" data-re><option value="">${t('No project', 'Bez projektu')}</option>${projectsList.map((p) => `<option value="${esc(p.id)}" ${projectOf(q) === p.id ? 'selected' : ''}>${esc(p.ref)} · ${esc(p.name)}</option>`).join('')}</select>`, t('Sending then puts the PDF in the project’s Documents; no HubSpot deal needed.', 'Wysyłka wstawi wtedy PDF do Dokumentów projektu; deal w HubSpocie nie jest potrzebny.'))}</section>`;
+      ${field(t('The CRM project this quote is for', 'Projekt w CRM, którego dotyczy oferta'), `<select data-b="q:projectId" data-re><option value="">${t('No project', 'Bez projektu')}</option>${projectsList.map((p) => `<option value="${esc(p.id)}" ${projectOf(q) === p.id ? 'selected' : ''}>${esc(p.ref)} · ${esc(p.name)}</option>`).join('')}</select>`, t('Sending then puts the PDF in the project’s Documents.', 'Wysyłka wstawi wtedy PDF do Dokumentów projektu.'))}</section>`;
   return `${head(t('01 / client', '01 / klient'), t('Who this quote is for', 'Dla kogo jest ta oferta'), t('Home, designer or site — the same as on the website. Then the address and the date. The language at the top is the language of the document.', 'Dom, projektant albo budowa — tak samo jak na stronie. Potem adres i termin. Język u góry jest językiem dokumentu.'))}
     ${projectPick}
-    ${dealPanel(q)}
     ${cards('audience', q.audience, [
       ['home', t('Home', 'Dom'), t('The owner. Survey of the openings, and installation if they want it.', 'Właściciel. Pomiar otworów i montaż, jeśli go chce.')],
       ['architect', t('Design', 'Projekt'), t('Drawings, performance figures and a review before production.', 'Rysunki, parametry i przegląd przed produkcją.')],
@@ -1105,7 +1014,7 @@ function listPage(nav) {
     ${sorted.length ? `<ul class="q-list">${sorted.map((q) => { const tot = totals(q); return `<li class="q-item" data-qid="${esc(q.id)}">
       <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = q.vatRate > 0 ? tot.gross : tot.net; const shown = last ? Number(last.total) : working, rate = last ? Number(last.vat_rate) : q.vatRate; return `${esc(money(shown, q.docLang))} <span class="q-vat">${esc(rate > 0 ? t('inc. VAT', 'z VAT') : t('no VAT', 'bez VAT'))}</span>${last && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
       <span class="q-item-meta">${esc(q.reference)} · ${esc(longDate(q.date, LANG))} · ${esc(scopeShort(q))} · ${q.docLang === 'pl' ? 'PL' : 'EN'}</span>
-      <span class="q-item-meta q-item-hub">${statusTag(q)}${metaOf(q).hubspot_deal_id ? ` ${esc(metaOf(q).hubspot_deal_name || `#${metaOf(q).hubspot_deal_id}`)}` : ''}${hub.on && needsChoice(q) ? ` · <span class="q-warn">${t('HubSpot: accepted — which quote?', 'HubSpot: przyjęta — która oferta?')}</span>` : ''}</span></a>
+      <span class="q-item-meta q-item-st">${statusTag(q)}</span></a>
       <div class="btn-row q-gap"><button type="button" class="btn btn-sm btn-ghost" data-act="dup">${t('Duplicate', 'Duplikuj')}</button>${sendsOf(q).length ? `<span class="hint">${t('Sent quotes are kept.', 'Wysłanych ofert się nie usuwa.')}</span>` : pendingDelete === q.id
         ? `<button type="button" class="btn btn-sm" data-act="del-yes">${t('Delete for good', 'Usuń na pewno')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="del-no">${t('Keep it', 'Zostaw')}</button>`
         : `<button type="button" class="btn btn-sm btn-ghost" data-act="del-ask">${t('Delete', 'Usuń')}</button>`}</div>
@@ -1193,7 +1102,7 @@ async function act(btn) {
   const a = btn.dataset.act, v = btn.dataset.v;
   if (['new', 'sample', 'dup', 'del-ask', 'del-yes', 'del-no'].includes(a)) return listAct(a, btn);
   const q = current(); if (!q) return;
-  if (/^(deal|send|st)-/.test(a)) return hubAct(a, v, q);
+  if (/^(send|st)-/.test(a)) return sendAct(a, v, q);
   if (a === 'cost-pick') { costPick = v; const y = scrollY; draw(); scrollTo(0, y); return; }
   if (a === 'cost-spread' || a === 'cost-price') {
     const list = projectCosts(q); const c = Array.isArray(list) ? pickedCost(list) : null;
@@ -1271,63 +1180,17 @@ async function act(btn) {
   if (['step', 'prev', 'next'].includes(a)) scrollTo(0, 0); else scrollTo(0, y);
 }
 
-// Fills only empty fields: what the team typed stays.
-function fillFromContact(q, c) {
-  if (!c) return [];
-  const pairs = [['customerName', c.name], ['email', c.email], ['phone', c.phone], ['billingAddress', c.address], ['postcode', c.postcode]];
-  const done = pairs.filter(([k, v]) => v && !String(q[k] ?? '').trim()).map(([k, v]) => { q[k] = v; return k; });
-  if (done.length) touch(q);
-  return done;
-}
-const filledMsg = (done) => (done.length ? t(`Filled from HubSpot: ${done.length} empty field(s).`, `Uzupełniono z HubSpota puste pola: ${done.length}.`) : t('The client details were already filled in.', 'Dane klienta były już wpisane.'));
-const hubError = (e) => (e?.code === 'scope' ? t('HubSpot refused: the private app is missing a permission (scope).', 'HubSpot odmówił: aplikacji prywatnej brakuje uprawnienia (scope).')
-  : e?.code === 'no token' ? t('HubSpot is not configured (no token).', 'HubSpot nie jest skonfigurowany (brak tokenu).')
-  : e?.code === 'staff only' ? t('Sign in again as staff.', 'Zaloguj się ponownie jako zespół.')
-  : t(`HubSpot: ${e?.message || 'error'}`, `HubSpot: ${e?.message || 'błąd'}`));
+const failed = (e) => e?.message || t('Something went wrong. Try again.', 'Coś poszło nie tak. Spróbuj ponownie.');
 
-async function hubAct(a, v, q) {
-  const m = metaOf(q), redraw = () => { const y = scrollY; draw(); scrollTo(0, y); };
+async function sendAct(a, v, q) {
+  const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); };
   try {
-    if (a === 'deal-search') {
-      search = { q: root.querySelector('#q-deal-q')?.value ?? '', results: null, busy: true, error: '' }; redraw();
-      try { search.results = (await store.hubspot('search', { q: search.q })).deals || []; } catch (e) { search.error = hubError(e); }
-      search.busy = false; redraw(); root.querySelector('#q-deal-q')?.focus(); return;
-    }
-    if (a === 'deal-src') { search.src = v; redraw(); return; }
-    if (a === 'deal-pick') {
-      const deal = search.results?.find((d) => d.id === v); if (!deal) return;
-      await store.linkQuoteDeal(q.id, deal);
-      setMeta(q.id, { hubspot_deal_id: deal.id, hubspot_deal_name: deal.name, hubspot_dealstage: deal.stage });
-      deals.set(deal.id, { ...(deals.get(deal.id) || {}), deal });
-      search = { q: '', results: null, busy: false, error: '' };
-      toast(`${t('Pinned to the deal.', 'Przypięto do deala.')} ${filledMsg(fillFromContact(q, deal.contact))}`); redraw(); return;
-    }
-    if (a === 'deal-unlink') {
-      if (sendsOf(q).length) return;
-      await store.linkQuoteDeal(q.id, null); setMeta(q.id, { hubspot_deal_id: null, hubspot_deal_name: null, hubspot_dealstage: null }); redraw(); return;
-    }
-    if (a === 'deal-fill' || a === 'deal-files') {
-      let info = deals.get(m.hubspot_deal_id);
-      if (!info?.files || (a === 'deal-fill' && !info.deal)) {
-        try { const r = await store.hubspot('deal', { deal_id: m.hubspot_deal_id }); info = { deal: r.deal, files: r.files || [], missing: r.missing || [] }; }
-        catch (e) { info = { ...(info || {}), error: hubError(e) }; }
-        deals.set(m.hubspot_deal_id, info);
-        if (info.deal) { setMeta(q.id, { hubspot_deal_name: info.deal.name, hubspot_dealstage: info.deal.stage }); await store.linkQuoteDeal(q.id, info.deal); }
-      }
-      if (a === 'deal-fill') toast(info.deal ? filledMsg(fillFromContact(q, info.deal.contact)) : info.error);
-      redraw(); return;
-    }
-    if (a === 'deal-file') {
-      const { url } = await store.hubspot('file', { file_id: v });
-      if (url) open(url, '_blank', 'noopener'); else toast(t('No file in demo mode.', 'W trybie demo nie ma pliku.'));
-      return;
-    }
     if (a === 'send-pdf') {
-      const s = hub.sends.find((x) => x.id === v);
+      const s = log.sends.find((x) => x.id === v);
       if (!s?.pdf_path) { toast(t('No file in demo mode.', 'W trybie demo nie ma pliku.')); return; }
       // File viewer (agent C): the PDF opens in place, with the other sent revisions of this quote to switch to.
       const { openViewer, blobFromUrl } = await import('./viewer.js');
-      const revs = hub.sends.filter((x) => x.quote_id === s.quote_id && x.pdf_path);
+      const revs = log.sends.filter((x) => x.quote_id === s.quote_id && x.pdf_path);
       openViewer(revs.map((x) => ({ name: x.pdf_name || `${x.reference || 'Quote'} rev ${x.revision}.pdf`, type: 'application/pdf', load: blobFromUrl(() => store.quotePdfUrl(x.pdf_path)) })), Math.max(0, revs.indexOf(s)));
       return;
     }
@@ -1364,24 +1227,17 @@ async function hubAct(a, v, q) {
       sendForm.making = false; sendForm.busy = false; redraw(); return;
     }
     if (a === 'send-make-open') { const f = sendForm?.file; if (f) { const u = URL.createObjectURL(f); open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); } return; }
-    if (a === 'send-retry') {
-      const r = await store.retryQuoteSend(v);
-      const s = hub.sends.find((x) => x.id === v);
-      if (s) Object.assign(s, { hubspot_note_id: r.hubspot_note_id ?? s.hubspot_note_id, hubspot_error: r.hubspot_error ?? null, hubspot_stage_moved: r.hubspot_stage_moved ?? s.hubspot_stage_moved });
-      toast(r.hubspot_note_id ? t('Added to HubSpot.', 'Dodano do HubSpota.') : r.result === 'skipped' ? t('Already being sent. Check again in a minute.', 'Już się wysyła. Sprawdź za minutę.') : hubError({ message: r.hubspot_error }));
-      redraw(); return;
-    }
     if (a === 'send-go') return await sendGo(q, redraw);
-  } catch (e) { toast(hubError(e)); }
+  } catch (e) { toast(failed(e)); }
 }
 
 async function sendGo(q, redraw) {
   const f = sendForm; if (!f || f.busy) return;
   const m = metaOf(q), plan = sendPlan(q);
   const fail = (msg) => { f.error = msg; redraw(); root?.querySelector('.q-send-err')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
-  const pid = projectOf(q), dealId = hub.on ? m.hubspot_deal_id || null : null;
-  if (!dealId && !pid) return fail(t('Choose the project, or pin a HubSpot deal, first.', 'Najpierw wybierz projekt albo przypnij deal w HubSpocie.'));
-  const share = !!pid && !!root.querySelector('#q-send-share')?.checked; f.share = share;
+  const pid = projectOf(q);
+  if (!pid) return fail(t('Choose the project first.', 'Najpierw wybierz projekt.'));
+  const share = !!root.querySelector('#q-send-share')?.checked; f.share = share;
   // Changed after the form opened: the number must move first, and the PDF be saved again with it.
   if (plan.bump) { q.revision = nextRevision(plan.last.revision); touch(q); return fail(t(`The quote changed, so it is now revision ${q.revision}. Save the PDF again with this number and choose it.`, `Oferta się zmieniła, więc teraz to rewizja ${q.revision}. Zapisz PDF jeszcze raz z tym numerem i wybierz go.`)); }
   if (!f.file) return fail(t('Choose the PDF you sent to the client.', 'Wybierz PDF wysłany do klienta.'));
@@ -1397,19 +1253,16 @@ async function sendGo(q, redraw) {
     await flush();
     const tot = totals(q);
     step(t('2/3 Sending the PDF…', '2/3 Wysyłam PDF…'));
-    const res = await store.sendQuote({ quoteId: q.id, dealId, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: q.vatRate > 0 ? tot.gross : tot.net, vatRate: q.vatRate, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
-    hub.sends.unshift(res);
+    const res = await store.sendQuote({ quoteId: q.id, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: q.vatRate > 0 ? tot.gross : tot.net, vatRate: q.vatRate, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
+    log.sends.unshift(res);
     const keep = ['accepted', 'declined'].includes(m.status);
-    setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm', hubspot_dealstage: res.hubspot_stage_moved ? 'presentationscheduled' : m.hubspot_dealstage });
+    setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm' });
     // The client sees the quotation only once its send is recorded, never the other way round.
     if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(q, pid, f.file, tot); }
     sendForm = null;
-    toast(!dealId ? t(share ? 'Saved and on the project: the client sees it in Documents. Now email it: the stage moves to “Quote issued” when it goes.' : 'Saved.', share ? 'Zapisane i w projekcie: klient widzi ją w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.' : 'Zapisane.')
-      : res.hubspot_note_id
-      ? (res.hubspot_error ? t(`Saved and in HubSpot, but: ${res.hubspot_error}`, `Zapisane i w HubSpocie, ale: ${res.hubspot_error}`) : t('Saved. The note with the PDF is on the HubSpot deal.', 'Zapisane. Notatka z PDF jest na dealu w HubSpocie.'))
-      : t('Saved. HubSpot did not answer; it will be retried within 15 minutes.', 'Zapisane. HubSpot nie odpowiedział; ponowimy w ciągu 15 minut.'));
+    toast(t(share ? 'Saved and on the project: the client sees it in Documents. Now email it: the stage moves to “Quote issued” when it goes.' : 'Saved.', share ? 'Zapisane i w projekcie: klient widzi ją w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.' : 'Zapisane.'));
     redraw();
-  } catch (e) { f.busy = false; fail(hubError(e)); }
+  } catch (e) { f.busy = false; fail(failed(e)); }
 }
 
 // The rest of "Send" on a project (audit K4): what the team used to do by hand after printing the quote.
@@ -1453,16 +1306,8 @@ async function listAct(a, btn) {
       Object.assign(copy, { id: uid(), reference: await serverRef(nextRef(quotes)), revision: '00', updatedAt: Date.now() });
       copy.products.forEach((p) => { p.id = uid(); }); copy.payments.forEach((s) => { s.id = uid(); });
       await store.saveQuote(copy); quotes.unshift(copy);
-      // A copy is a separate quote (say, timber beside aluminium): it stays on the same deal, with its own number.
-      const m = metaOf(src);
-      if (hub.on && m.hubspot_deal_id) {
-        const deal = { id: m.hubspot_deal_id, name: m.hubspot_deal_name, stage: m.hubspot_dealstage };
-        await store.linkQuoteDeal(copy.id, deal);
-        setMeta(copy.id, { hubspot_deal_id: deal.id, hubspot_deal_name: deal.name, hubspot_dealstage: deal.stage });
-      }
-      toast(m.hubspot_deal_id && hub.on
-        ? t(`Copied as ${copy.reference}, on the same HubSpot deal.`, `Skopiowano jako ${copy.reference}, na ten sam deal w HubSpocie.`)
-        : t(`Copied as ${copy.reference}.`, `Skopiowano jako ${copy.reference}.`));
+      // A copy is a separate quote (say, timber beside aluminium), on the same project, with its own number.
+      toast(t(`Copied as ${copy.reference}.`, `Skopiowano jako ${copy.reference}.`));
     }
     if (a === 'del-ask') pendingDelete = id;
     if (a === 'del-no') pendingDelete = null;
@@ -1481,9 +1326,6 @@ function bind(app) {
   app.dataset.quotesBound = '1';
   const inDesk = (el) => el.closest('.q-desk, .q-list-page');
   app.addEventListener('input', (e) => { const el = e.target; if (el.dataset?.b && inDesk(el) && el.type !== 'checkbox' && el.tagName !== 'SELECT') { setValue(el); live(); } });
-  app.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.id === 'q-deal-q') { e.preventDefault(); const q = current(); if (q) hubAct('deal-search', '', q); }
-  });
   app.addEventListener('change', (e) => {
     const el = e.target; if (!inDesk(el)) return;
     if (el.id === 'q-send-share') { if (sendForm) sendForm.share = el.checked; return; }
@@ -1518,6 +1360,6 @@ export async function quotesView(app, id, nav = '') {
   const q = quotes.find((x) => x.id === id);
   if (!q) { app.innerHTML = `<div class="container section-tight"><p class="callout">${t('This quote no longer exists.', 'Tej oferty już nie ma.')} <a href="#/quotes">${t('Back to quotes', 'Wróć do ofert')}</a></p></div>`; return; }
   // Opening a quote: a finished one shows the estimate, anything else starts at the client step (as in the Grok desk).
-  if (openId !== id) { openId = id; step = q.customerName.trim() && q.products.length ? 'offer' : 'client'; search = { q: '', results: null, busy: false, error: '' }; sendForm = null; rfqLang = null; }
+  if (openId !== id) { openId = id; step = q.customerName.trim() && q.products.length ? 'offer' : 'client'; sendForm = null; rfqLang = null; }
   draw();
 }

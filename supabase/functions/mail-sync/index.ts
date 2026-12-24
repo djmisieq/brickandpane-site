@@ -1,7 +1,7 @@
 // Supabase Edge Function: copies mail from the OVH Zimbra mailboxes into the CRM (migration 0035), READ ONLY on the
 // mail side. Called by pg_cron every 5 minutes (migration 0036) and by "Refresh now" in the CRM's Email view (0061);
 // the rules are in _shared/mail-sync.ts. Idempotent (a mail is kept once, by mailbox UID and by Message-ID), so it runs
-// without JWT verification, like hubspot-costs. A call from the browser is answered for the CRM's own origin only and
+// without JWT verification. A call from the browser is answered for the CRM's own origin only and
 // at most once a minute (a run already reads every mailbox).
 // Deploy: supabase functions deploy mail-sync --no-verify-jwt
 // Secrets: MAIL_PASSWORD_CONTACT, MAIL_PASSWORD_CHRIS, MAIL_PASSWORD_KATE (set by the owner; a mailbox without one is

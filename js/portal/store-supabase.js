@@ -30,7 +30,7 @@ const subscribe = () => {
   channel = sb.channel('portal');
   // The CRM tables too (migrations 0049/0050), so a second person sees links, tasks, bookings and notes change.
   // approvals too (0074, BP-R4-11: a client's "Ask for changes" reached the quote page only after a reload).
-  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals', 'project_owners', 'mail_threads'].forEach((table) =>
+  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals', 'project_owners', 'mail_threads', 'project_decisions'].forEach((table) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
@@ -191,35 +191,27 @@ export const store = {
   async deleteQuote(id) { ok(await sb.from('quotes').delete().eq('id', id)); },
   async getQuoteSettings() { return ok(await sb.from('quote_settings').select('data').maybeSingle())?.data || {}; },
   async saveQuoteSettings(data) { ok(await sb.from('quote_settings').upsert({ id: true, data, updated_at: new Date().toISOString() })); },
-  // Quotes ↔ HubSpot (migration 0026, function hubspot-quotes). Server fields sit beside the builder's JSON; without
-  // the migration the Quotes tab works as before (hubspot: false).
-  async quoteHub() {
+  // What the server keeps beside the builder's JSON: the project, the status and the sends (migration 0026).
+  async quoteLog() {
     const [m, s] = await Promise.all([
-      sb.from('quotes').select('id, project_id, hubspot_deal_id, hubspot_deal_name, hubspot_dealstage, status, status_source, status_at').limit(500),
-      sb.from('quote_sends').select('id, quote_id, project_id, hubspot_deal_id, reference, revision, kind, total, vat_rate, pdf_path, pdf_name, snapshot, sent_on, created_at, hubspot_note_id, hubspot_error, hubspot_stage_moved, hubspot_attempts').order('created_at', { ascending: false }).limit(1000),
+      sb.from('quotes').select('id, project_id, status, status_source, status_at').limit(500),
+      sb.from('quote_sends').select('id, quote_id, project_id, reference, revision, kind, total, vat_rate, pdf_path, pdf_name, snapshot, sent_on, created_at').order('created_at', { ascending: false }).limit(1000),
     ]);
-    if (m.error || s.error) return { hubspot: false, meta: [], sends: [] };
-    // HubSpot is off (owner, 25.11.2026): quotes hang on a project and are sent from the CRM only.
-    return { hubspot: false, meta: m.data || [], sends: s.data || [] };
-  },
-  async linkQuoteDeal(id, deal) {
-    ok(await sb.from('quotes').update({ hubspot_deal_id: deal?.id ?? null, hubspot_deal_name: deal?.name ?? null, hubspot_dealstage: deal?.stage ?? null }).eq('id', id));
+    if (m.error || s.error) return { meta: [], sends: [] };
+    return { meta: m.data || [], sends: s.data || [] };
   },
   async setQuoteStatus(id, status) {
     ok(await sb.from('quotes').update({ status, status_source: 'crm', status_at: new Date().toISOString() }).eq('id', id));
   },
-  async hubspot() { throw new Error('HubSpot integration is disabled.'); },
-  // Keep the PDF and local send history, including any historical deal reference.
-  async sendQuote({ quoteId, dealId = null, projectId = null, reference, revision, kind, total, vatRate, file, sentOn, snapshot }) {
+  // Keeps the PDF and the history of sends.
+  async sendQuote({ quoteId, projectId = null, reference, revision, kind, total, vatRate, file, sentOn, snapshot }) {
     // The row's id is the database's to give: staff may insert only the columns granted in migration 0026,
     // so the PDF gets a name of its own instead of borrowing the id.
     const path = `${quoteId}/${crypto.randomUUID()}.pdf`;
     const name = file.name.slice(0, 200);
     ok(await sb.storage.from('quote-pdfs').upload(path, file, { contentType: 'application/pdf' }));
-    const row = ok(await sb.from('quote_sends').insert({ quote_id: quoteId, hubspot_deal_id: dealId, project_id: projectId, reference, revision, kind, total, vat_rate: vatRate, pdf_path: path, pdf_name: name, snapshot, sent_on: sentOn }).select().single());
-    return { ...row, result: 'no deal' };
+    return ok(await sb.from('quote_sends').insert({ quote_id: quoteId, project_id: projectId, reference, revision, kind, total, vat_rate: vatRate, pdf_path: path, pdf_name: name, snapshot, sent_on: sentOn }).select().single());
   },
-  async retryQuoteSend() { return this.hubspot(); },
   // Costs: supplier and subcontractor quotes on a project and the margin (migration 0031, staff only).
   async listCosts(pid) { return ok(await sb.from('supplier_quotes').select('*').eq('project_id', pid).order('created_at', { ascending: false })); },
   async projectMargin(pid) { return ok(await sb.rpc('project_margin', { pid })); },
@@ -632,7 +624,9 @@ export const store = {
     if (!project) throw new Error('Project not found.'); // a wrong or foreign link (BP-R4-41)
     if (me?.role !== 'staff') documents.forEach((x) => { x.withdrawn_reason = x.kind === 'quote' && x.superseded_at && !x.superseded_by ? 'withdrawn' : null; });
     const internal = me?.role === 'staff' ? ok(await sb.from('project_internal').select('*').eq('project_id', id).maybeSingle()) : undefined;
-    return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites };
+    // Answers to what went by email (0094): the team's only.
+    const decisions = me?.role === 'staff' ? ok(await sb.from('project_decisions').select(`*, recorder:profiles(${PROFILE})`).eq('project_id', id).order('created_at')) : [];
+    return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites, decisions };
   },
 
   async listProjectOwners(id) {

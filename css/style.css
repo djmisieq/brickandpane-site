@@ -756,13 +756,9 @@ body.app .list-btn{display:none}
 .q-pay-amt{font-family:var(--mono);font-size:var(--step--1);white-space:nowrap}
 @media (max-width:600px){.q-pay{grid-template-columns:1fr}}
 .q-warn{color:var(--c-warn-fg);font-size:var(--step--1)}
-/* Quotes ↔ HubSpot: deal panel (step 01), sending panel (above the estimate), statuses */
-.q-deal,.q-send{margin-bottom:var(--s-l)}
-.q-deal .q-sub,.q-send .q-sub{margin:0}
-.q-h4{font-size:var(--step-0);font-weight:600;margin:var(--s-m) 0 var(--s-xs)}
-.q-deal-name{margin-top:var(--s-s)}
-.q-deal-search{display:flex;gap:var(--s-s)}
-.q-deal-search input{flex:1;min-width:0}
+/* Quotes: sending panel (above the estimate), statuses */
+.q-send{margin-bottom:var(--s-l)}
+.q-send .q-sub{margin:0}
 .cost-sum{display:grid;gap:var(--s-xs);margin:0 0 var(--s-s)}.cost-sum div{display:flex;justify-content:space-between;gap:var(--s-s)}.cost-sum dt{color:var(--ink-2)}.cost-sum dd{margin:0;text-align:right}
 .cost-list{list-style:none;padding:0;margin:0 0 var(--s-m);display:grid;gap:var(--s-xs)}.cost-list li{display:grid;gap:var(--s-xs);padding:var(--s-s) 0;border-top:1px solid var(--line)}.cost-list .note{display:block}.cost-acts{display:flex;gap:var(--s-xs);flex-wrap:wrap}
 /* Supplier quotes side by side (0039): one group per category, the ones out of the running dimmed. */
@@ -781,19 +777,16 @@ body.app .list-btn{display:none}
 .mail-side{display:grid;gap:var(--s-m);margin-top:var(--s-l)}@media (min-width:900px){.mail-side{grid-template-columns:1fr 1fr;align-items:start}}
 .mail-accounts,.mail-contacts{list-style:none;padding:0;margin:0;display:grid;gap:var(--s-xs)}.mail-accounts .note,.mail-contacts .note{display:block}
 @media (max-width:600px){.mail summary{grid-template-columns:auto 1fr}.mail-when{grid-column:2;grid-row:auto}.mail-who{grid-column:2}}
-.q-deals,.q-files,.q-sends{list-style:none;padding:0;display:grid;gap:var(--s-xs);margin-top:var(--s-s)}
-.q-deals li{display:flex;justify-content:space-between;align-items:center;gap:var(--s-s);padding:var(--s-s) 0;border-top:1px solid var(--line)}
-.q-deals li>div{min-width:0}
+.q-sends{list-style:none;padding:0;display:grid;gap:var(--s-xs);margin-top:var(--s-s)}
 .q-sends li{padding:var(--s-xs) 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .q-sends li.is-old{color:var(--ink-2)}
 .q-link{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:24px}
-.q-ok{color:var(--ok)}
 .q-st{margin-right:.4em}
 .q-st-draft{background:var(--c-neutral-bg);border-color:transparent;color:var(--c-neutral-fg)}
 .q-st-sent{background:var(--c-info-bg);border-color:transparent;color:var(--c-info-fg)}
 .q-st-accepted{background:var(--c-ok-bg);border-color:transparent;color:var(--c-ok-fg)}
 .q-st-declined{border-color:var(--line-strong);color:var(--muted);text-decoration:line-through}
-.q-item-hub{margin-top:4px}
+.q-item-st{margin-top:4px}
 .q-sendform{border-top:1px solid var(--line);padding-top:var(--s-s)}
 /* The estimate while the PDF is made: A4 width, no frame (the page margins come from the PDF). */
 .offer.is-pdf{width:186mm;max-width:none;border:0;padding:0;font-size:10.5pt}
@@ -801,7 +794,6 @@ body.app .list-btn{display:none}
 .q-steps-list .btn{margin:.3em .5em .3em 0}
 .q-steps-list .hint{display:block}
 .q-changed{margin-bottom:var(--s-m)}
-@media (max-width:560px){.q-deals li{flex-direction:column;align-items:stretch}.q-deal-search{flex-direction:column}}
 .q-firm{margin-top:var(--s-xl);padding:0}
 .q-firm summary{cursor:pointer;min-height:48px;display:flex;align-items:center;padding:0 var(--s-m);font-weight:500}
 .q-firm>.q-grid{padding:0 var(--s-m) var(--s-m)}

@@ -1,4 +1,4 @@
-// The leads bot writes to our own CRM instead of HubSpot (CRM audit, phase 5; owner 25.11.2026). One POST, one action:
+// The leads bot writes to our own CRM (CRM audit, phase 5; owner 25.11.2026). One POST, one action:
 //   { action: "lookup", email?, domain?, name? }            → is this person or company already in the CRM, and are
 //                                                             they a client (on a project)? Read before any outreach.
 //   { action: "company", name, kind?, website?, email?, phone?, address?, source?, notes? }   → add, or fill blanks

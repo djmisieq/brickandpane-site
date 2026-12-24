@@ -150,7 +150,7 @@ export function pipeline(project, events, audience = 'trade') {
     </div>`;
 }
 
-export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff' : 'trade', docs = null) {
+export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff' : 'trade', docs = null, extra = '') {
   const s = stage(project.stage);
   // "Accept it in Documents" only when there is a quotation there to accept: one sent by email is answered by email.
   const noQuote = viewer === 'client' && docs && project.stage === 'quote_issued' && !docs.some((x) => x.kind === 'quote' && !x.superseded_at);
@@ -175,7 +175,7 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
         ${dates}${due}
         ${viewer !== 'client' || project.assignee ? `<li><span>${tr(viewer === 'client' ? 'Contact' : 'Account manager')}</span><span>${esc(project.assignee?.full_name || tr('Unassigned'))}</span></li>` : ''}
         ${staff ? `<li><span>${tr('In this stage since')}</span><span>${fmtDate(project.stage_changed_at)}</span></li>` : ''}
-      </ul>
+      </ul>${extra}
     </section>`;
 }
 
@@ -203,6 +203,9 @@ const money = (n, audience, rate = null) => {
   return audience === 'home' ? `${fmtGBP(gross)} ${tr('inc. VAT')}` : `${fmtGBP(n)} ${tr('net')} · ${fmtGBP(gross)} ${tr('inc. VAT')}`;
 };
 
+// Projects brought over from the old CRM say only where they came from: not a brief, for nobody.
+const briefOf = (p) => String(p.brief || '').replace(/^From HubSpot deal \d+ \(import [\d.]+\)\.?\s*/, '');
+
 export function overviewPanel(d, viewer = 'client', audience = 'trade', user = null) {
   const p = d.project;
   const members = d.members || [];
@@ -219,7 +222,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
         ${d.openings.length ? `<table class="spec spec-compact"><thead><tr><th scope="col">${tr('Ref')}</th><th scope="col">${tr('System')}</th><th scope="col">${tr('W × H (mm)')}</th><th scope="col">${tr('Layout')}</th><th scope="col">${tr('Qty')}</th><th scope="col">${tr('Panel weight')}</th></tr></thead><tbody>
           ${d.openings.map((o) => { const e = estimatePanel(o); return `<tr><th scope="row">${esc(o.ref)}</th><td>${esc(tr(SYSTEMS[o.system] || o.system))}${o.material && MATERIALS[o.material] ? ` · ${esc(tr(MATERIALS[o.material]))}` : ''}</td><td>${esc(o.width_mm)} × ${esc(o.height_mm)}</td><td>${esc(layoutName(o.system, o.config, LANG === 'pl') || o.config || '—')}</td><td>${esc(o.qty)}</td><td>${e ? `${e.kg} kg${e.over ? ` <span class="tag tag-accent">${tr('check')}</span>` : ''}` : '—'}</td></tr>${o.notes ? `<tr class="sub"><td colspan="6">${esc(o.notes)}</td></tr>` : ''}`; }).join('')}
         </tbody></table>` : `<p class="note">${tr('No openings listed yet.')}</p>`}
-        ${p.brief ? `<h3 class="panel-h">${tr('Brief')}</h3><p class="measure">${esc(p.brief)}</p>` : ''}
+        ${briefOf(p) ? `<h3 class="panel-h">${tr('Brief')}</h3><p class="measure">${esc(briefOf(p))}</p>` : ''}
         ${payments.length ? `
           <h3 class="panel-h">${tr('Payments')}</h3>
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
@@ -388,7 +391,7 @@ const composerDrafts = new Map();
 // Wires the shared panels. `refresh` re-renders after a change.
 export function bindDetail(root, d, refresh) {
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
-  const people = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').sort((a, b) => (b.role === 'client') - (a.role === 'client')).map((m) => m.user.full_name || m.user.email).filter(Boolean);
+  const people = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').sort((a, b) => (b.role === 'client') - (a.role === 'client')).map((m) => m.user.full_name || m.user.email).concat(d.contactNames || []).filter((x, i, all) => x && all.indexOf(x) === i);
   const bindRecord = (el) => $$('[data-record]', el).forEach((b) => b.addEventListener('click', () => askDecision({ what: b.dataset.record, kind: b.dataset.recordKind, id: b.dataset.recordId, title: b.dataset.recordTitle, people })));
   // The handover record (BP-R4-20): what the client said about it, recorded by the team (0092).
   $$('[data-ho-doc]', root).forEach(async (box) => {
