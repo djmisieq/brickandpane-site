@@ -21,8 +21,11 @@ test('acceptance: the quotation accepted in the portal moves the project to Orde
   await page.reload();
   await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
   await page.locator('[data-tab="documents"]').click();
-  await page.locator('[data-approve] input[name="confirm"]').check();
-  await page.locator('[data-approve] button[value="approved"]').click();
+  const staff = await page.context().newPage(); await staff.goto('/admin.html'); await staff.locator('[data-demo-login="staff"]').click();
+  await expect(staff.locator('.side-nav')).toBeVisible();
+  const pid = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).projects.find((x) => /Hartley/.test(x.name)).id, KEY);
+  await staff.goto(`/admin.html#/p/${pid}?tab=documents`); await staff.locator('[data-record]').first().click();
+  await staff.selectOption('[data-record-form] [name="how"]', 'contract'); await staff.locator('[data-record-form] [type="submit"]').click();
   await expect(page.locator('.badge-ok', { hasText: 'Accepted' }).first()).toBeVisible();
   await page.goto('/portal.html#/');
   const card = page.locator('.pcard', { hasText: 'Hartley Road' });

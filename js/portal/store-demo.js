@@ -1,7 +1,7 @@
 // Demo store: same API as the Supabase store, kept in localStorage.
 // Mirrors the database triggers (timeline, notifications) so the demo behaves like production.
 // Open the client portal and the staff CRM in two tabs: changes appear live in both.
-import { stage, decisionRights, MEMBER_ROLES } from './core.js';
+import { stage, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
 import { demoFile } from './demo-files.js';
 import { demoStates, demoKnown, demoOnProject, demoSpam, demoMailStats, dueAfter } from './demo-queue.js';
@@ -696,8 +696,21 @@ export const store = {
     const k = one ? threadKey(one) : threadKeyOrMessageId;
     return s.mail.filter((m) => threadKey(m) === k).map((m) => ({ ...m, manual_project: m.project_id || null, handled_at: m.handled_at || null, thread_key: k })).sort((a, b) => a.sent_at.localeCompare(b.sent_at));
   },
-  async clientHandover(docId) { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); return h ? { id: h.id, client_decision: h.client_decision || null, client_note: h.client_note || null, client_decided_at: h.client_decided_at || null } : null; },
-  async clientDecideHandover(docId, okay, note = '') { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); if (!h) throw new Error('That handover record is not there.'); if (!okay && String(note).trim().length < 3) throw new Error('Write what is wrong.'); Object.assign(h, { client_decision: okay ? 'confirmed' : 'issues', client_note: String(note).trim() || null, client_decided_at: now() }); save(s); },
+  async clientHandover(docId) { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); return h ? { id: h.id, client_decision: h.client_decision || null, client_note: h.client_note || null, client_decided_at: h.client_decided_at || null, ...(me(s)?.role === 'staff' ? { agreed_by: h.agreed_by, agreed_how: h.agreed_how, agreed_on: h.agreed_on } : {}) } : null; },
+  // Mirrors client_untold() (0092): the client's notices of 14 days with no email of ours to them after.
+  async clientUntold() {
+    const s = load(); needStaff(s); const out = [];
+    s.notifications.filter((n) => ['stage', 'document', 'approval_request', 'message', 'change'].includes(n.type) && Date.now() - Date.parse(n.created_at) < 14 * 864e5).forEach((n) => {
+      const u = s.users.find((x) => x.id === n.user_id), p = s.projects.find((x) => x.id === n.project_id);
+      if (!u || u.role === 'staff' || !p || p.archived_at || !s.members.some((m) => m.project_id === p.id && m.user_id === u.id)) return;
+      if (n.created_at <= (s.internal[p.id]?.client_told_at || '')) return;
+      if ((s.mail || []).some((m) => m.direction === 'out' && Date.parse(m.sent_at) > Date.parse(n.created_at) - 15 * 6e4 && [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => a.toLowerCase() === u.email.toLowerCase()))) return;
+      const same = out.find((x) => x.project_id === p.id && x.kind === n.type && x.title === n.title && x.body === (n.body || ''));
+      if (same) { if (!same.to_addrs.includes(u.email)) same.to_addrs.push(u.email); if (n.created_at > same.at) same.at = n.created_at; } else out.push({ project_id: p.id, kind: n.type, title: n.title, body: n.body || '', at: n.created_at, to_addrs: [u.email], who: u.full_name, lang: u.lang || 'en' });
+    });
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+  },
+  async clientTold(pid) { const s = load(); needStaff(s); (s.internal[pid] ||= {}).client_told_at = now(); save(s); },
   async setMyMailboxShared(on) { const s = load(); needStaff(s); s.mailShared = !!on; save(s); },
   async myMailBoxes() { const s = load(), my = me(s); return (await store.mailAccounts()).map((a) => a.address).filter((a) => /^contact@/i.test(a) || (my?.email && a.toLowerCase() === my.email.toLowerCase())); },
   async portalWaiting() {
@@ -725,7 +738,7 @@ export const store = {
     const s = load(); const u = needStaff(s); const d = s.documents.find((x) => x.id === docId), m = (s.mail || []).find((x) => x.id === mailId);
     if (!d || d.kind !== 'quote' || d.superseded_at || d.approval !== 'pending') throw new Error('This quotation is not waiting for an answer.');
     if (!m || m.direction !== 'in') throw new Error('Choose the client’s email that accepts it.');
-    d.approval = 'approved'; s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision: 'approved', comment: `Accepted by email on ${m.sent_at.slice(0, 10)} (${m.from_addr})`, on_behalf: false, actor_id: u.id, created_at: now() });
+    d.approval = 'approved'; s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision: 'approved', comment: `Accepted by email on ${m.sent_at.slice(0, 10)} (${m.from_addr})`, on_behalf: false, actor_id: u.id, created_at: now(), agreed_by: m.from_name || m.from_addr, agreed_how: 'email', agreed_on: m.sent_at.slice(0, 10) });
     const pr = s.projects.find((x) => x.id === d.project_id);
     if (['submitted', 'in_review', 'clarification', 'quote_issued'].includes(pr.stage)) { s.events.push({ id: uid(), project_id: pr.id, from_stage: pr.stage, to_stage: 'accepted', note: 'Quotation accepted.', visible_to_client: true, actor_id: null, created_at: now() }); pr.stage = 'accepted'; pr.stage_changed_at = now(); }
     s.tasks ||= []; s.tasks.push({ id: uid(), title: 'Confirm the order with the client', kind: 'call', due_on: null, assignee_id: pr.assignee_id || null, project_id: pr.id, created_at: now(), checklist: [] });
@@ -938,7 +951,7 @@ export const store = {
     if (!canSee(s, u, pid)) throw new Error('Project not found.');
     const p = s.projects.find((x) => x.id === pid);
     s.changes.push({ id: uid(), project_id: pid, title, description, impact, status: 'proposed', raised_by: u.id, created_at: now(), decided_by: null, decided_at: null, comment: '' });
-    (u.role === 'staff' ? notifyMembers : notifyStaff)(s, pid, 'change', `Change ${u.role === 'staff' ? 'for your approval' : 'requested'}: ${title}`, p.name);
+    (u.role === 'staff' ? notifyMembers : notifyStaff)(s, pid, 'change', `Change ${u.role === 'staff' ? '' : 'requested'}: ${title}`.replace('Change : ', 'Proposed change: '), p.name);
     p.updated_at = now(); save(s);
   },
 
@@ -946,16 +959,14 @@ export const store = {
     const s = load(); const u = need(s);
     const c = s.changes.find((x) => x.id === changeId);
     if (!c || c.status !== 'proposed') throw new Error('This change is not awaiting a decision.');
-    const mine = s.members.find((m) => m.project_id === c.project_id && m.user_id === u.id);
-    // Changes proposed by Brick & Pane are decided by the client team; requests from the client team by Brick & Pane.
+    // Mirrors decide_change (0092): the team answers a client's request; the client's own answer is recorded, not clicked.
     const raiserIsStaff = s.users.find((x) => x.id === c.raised_by)?.role === 'staff';
     if (decision === 'withdrawn') {
       if (c.raised_by !== u.id) throw new Error('Only the person who raised a change can withdraw it.');
     } else if (u.role === 'staff') {
-      if (raiserIsStaff) throw new Error('The client decides on changes you propose.');
+      if (raiserIsStaff) throw new Error('Record who agreed to this change, how and when.');
     } else {
-      if (!mine || mine.role === 'contractor') throw new Error('You can’t decide on changes for this project.');
-      if (!raiserIsStaff) throw new Error('Brick & Pane responds to change requests from your team.');
+      throw new Error('Tell us by phone or email: Brick & Pane records your decision.');
     }
     Object.assign(c, { status: decision, decided_by: u.id, decided_at: now(), comment });
     const p = s.projects.find((x) => x.id === c.project_id);
@@ -1033,7 +1044,7 @@ export const store = {
       const d = { id: uid(), project_id: pid, amount: staff && meta.amount ? +meta.amount : null, vat_rate: staff && meta.vat_rate != null ? +meta.vat_rate : null, quote_id: staff ? meta.quote_id || null : null, kind: staff ? (meta.kind || 'other') : 'client_upload', title: (staff && meta.title) || f.name, version: staff ? (meta.version || '') : '', size_bytes: f.size, visible_to_client: staff ? meta.visible !== false : true, approval: staff && meta.approval ? 'pending' : 'none', uploaded_by: u.id, created_at: now() };
       s.documents.push(d);
       demoFiles.set(d.id, f); // viewer (agent C): the file itself, for this tab's preview
-      if (staff && d.visible_to_client) notifyMembers(s, pid, d.approval === 'pending' ? 'approval_request' : 'document', `${d.approval === 'pending' ? 'Approval needed' : 'New document'}: ${d.title}`, p.name);
+      if (staff && d.visible_to_client) notifyMembers(s, pid, 'document', `New document: ${d.title}`, p.name);
       if (!staff) notifyStaff(s, pid, 'document', `Client uploaded: ${d.title}`, p.name);
     });
     p.updated_at = now();
@@ -1041,15 +1052,25 @@ export const store = {
   },
   async linkHandoverDoc(id, docId) { const s = load(); needStaff(s); const h = (s.handovers || []).find((x) => x.id === id); if (h) h.document_id = docId; save(s); },
 
-  async decide(docId, decision, comment = '', { onBehalf = false } = {}) {
-    const s = load(); const u = need(s);
-    const d = s.documents.find((x) => x.id === docId);
-    if (!d || !canSee(s, u, d.project_id) || d.approval !== 'pending' || u.role === 'staff') throw new Error('This document is not awaiting your approval.');
-    const rights = decisionRights(d, u, s.members.filter((m) => m.project_id === d.project_id));
-    if (!rights.can) throw new Error(rights.reason === 'client' ? 'Your client needs to accept this quotation.' : 'You can’t decide on this document.');
-    if (rights.onBehalf && decision === 'approved' && !onBehalf) throw new Error('Please confirm you have your client’s authority to accept.');
-    d.approval = decision;
-    s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision, comment, on_behalf: !!(rights.onBehalf && onBehalf), actor_id: u.id, created_at: now() });
+  // Mirrors record_client_decision() (0092).
+  async recordDecision(what, item, { decision, who, how, on, note = '' }) {
+    const s = load(); const u = needStaff(s), yes = decision === 'approved', said = { agreed_by: who, agreed_how: how, agreed_on: on };
+    if (String(who || '').trim().length < 2) throw new Error('Write who answered.');
+    if (!['phone', 'email', 'contract', 'meeting', 'other'].includes(how)) throw new Error('Choose how they answered.');
+    if ((!yes || how === 'other') && note.trim().length < 3) throw new Error('Write a few words in the note.');
+    if (what === 'change') {
+      const c = s.changes.find((x) => x.id === item); if (!c || c.status !== 'proposed') throw new Error('This change is not awaiting a decision.');
+      Object.assign(c, { status: yes ? 'approved' : 'rejected', decided_by: u.id, decided_at: now(), comment: note, ...said }); save(s); return;
+    }
+    if (what === 'handover') {
+      const h = (s.handovers || []).filter((x) => x.document_id === item).pop(); if (!h) throw new Error('That handover record is not there.');
+      Object.assign(h, { client_decision: yes ? 'confirmed' : 'issues', client_note: note || null, client_decided_at: now(), ...said }); save(s); return;
+    }
+    const d = s.documents.find((x) => x.id === item);
+    if (!d || d.kind === 'client_upload' || d.superseded_at || d.approval === 'approved') throw new Error('This document is not waiting for a decision.');
+    if (['closed', 'completed'].includes(s.projects.find((x) => x.id === d.project_id).stage)) throw new Error('The project is closed.');
+    const docId = item, comment = note; decision = yes ? 'approved' : 'changes_requested'; d.approval = decision;
+    s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision, comment, on_behalf: false, actor_id: u.id, created_at: now(), ...said });
     const pr = s.projects.find((x) => x.id === d.project_id); pr.updated_at = now();
     // As quote_accept_moves (0072): accepting the quotation in force moves the project on and gives the assignee a task.
     if (decision === 'approved' && d.kind === 'quote' && !d.superseded_at && ['submitted', 'in_review', 'clarification', 'quote_issued'].includes(pr.stage)) {

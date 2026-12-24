@@ -3,12 +3,13 @@ import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
   STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
-  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionRights, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
+  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
 import { ICON } from './icons.js';
 import { invalid, clearForm } from './flows.js';
+import { askDecision, recordButton, agreedLine } from './decide.js';
 
 const ADMIN = 'admin.html';
 
@@ -27,11 +28,11 @@ const noteHref = (n, area) => { const tab = n.project_id ? noteTab(n, area) : ''
 const tidyNotes = (all) => { const seen = new Set(); return all.filter((n) => { if (n.type === 'approval_request' && n.read_at) return false; const k = `${n.project_id || ''}|${n.title}|${n.read_at ? 'r' : 'u'}`; if (seen.has(k)) return false; seen.add(k); return true; }); };
 export async function renderAppBar(el, user, area) {
   const wasOpen = !!$('#notif-panel', el) && !$('#notif-panel', el).hidden; // a live redraw keeps the bell open
-  const notes = tidyNotes(await store.notifications());
+  const notes = tidyNotes(await store.notifications()).filter((n) => area === 'admin' || n.type !== 'dates'); // the portal shows no dates (0092)
   const unread = notes.filter((n) => !n.read_at).length;
   const noteLi = (n) => `
                 <li class="${n.read_at ? '' : 'is-unread'}"><a href="${noteHref(n, area)}" data-note="${esc(n.id)}">
-                  <span class="notif-title">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="notif-body">${esc(noteBody(n.body))}</span>` : ''}<span class="notif-time" data-at="${esc(n.created_at)}">${ago(n.created_at)}</span></a></li>`;
+                  <span class="notif-title">${esc(noteTitle(n.title))}</span>${n.body ? `<span class="notif-body">${esc(noteBody(n.body))}</span>` : ''}${area === 'admin' ? `<span class="notif-time" data-at="${esc(n.created_at)}">${ago(n.created_at)}</span>` : ''}</a></li>`;
   const fresh = notes.filter((n) => !n.read_at), older = notes.filter((n) => n.read_at);
   const home = area === 'admin' ? 'admin.html#/' : 'portal.html#/';
   const crmLink = area === 'admin' ? 'portal.html' : ADMIN;
@@ -63,7 +64,7 @@ export async function renderAppBar(el, user, area) {
               ${user.role === 'staff' && area === 'portal' ? `<a href="${ADMIN}">${ic('board')}<span>${tr('Staff CRM')}</span></a>` : ''}
               </div>
               ${area === 'admin' ? `<label class="consent um-opt"><input type="checkbox" data-keys-on ${(() => { try { return localStorage.getItem('bp-keys-off') === '1' ? '' : 'checked'; } catch { return 'checked'; } })()}> <span>${tr('Letter shortcuts (press ? for the list)')}</span></label>` : ''}
-              ${area === 'admin' && user.role === 'staff' ? `<label class="consent um-opt"><input type="checkbox" data-notify-new ${user.notify_new_projects === false ? '' : 'checked'}> <span>${tr('Tell me about every new project')}</span></label>` : ''}
+              ${area === 'admin' && user.role === 'staff' ? `<div class="um-acts"><a href="#/inbox">${ic('inbox')}<span>${tr('All notifications')}</span></a></div><label class="consent um-opt"><input type="checkbox" data-notify-new ${user.notify_new_projects === false ? '' : 'checked'}> <span>${tr('Tell me about every new project')}</span></label>` : ''}
               <button type="button" class="linkish um-out" data-signout>${ic('logout')}<span>${tr('Sign out')}</span></button>
               <p class="note um-ver">${tr('Version')} ${esc(VERSION)}</p>
             </div>
@@ -142,7 +143,7 @@ export function pipeline(project, events, audience = 'trade') {
             return `<li class="ps ps-${st}${s.court === 'you' ? ' ps-you' : ''}" ${st === 'current' ? 'aria-current="step"' : ''}>
               <span class="ps-dot" aria-hidden="true"></span>
               <span class="ps-label">${esc(stageLabel(s.id, audience))}</span>
-              <span class="ps-date">${st === 'skipped' && !ended ? tr('not needed') : reached[s.id] && st !== 'todo' ? fmtDate(reached[s.id]) : ''}</span>
+              <span class="ps-date">${st === 'skipped' && !ended ? tr('not needed') : audience === 'staff' && reached[s.id] && st !== 'todo' ? fmtDate(reached[s.id]) : ''}</span>
             </li>`;
           }).join('')}</ol>
         </div>`).join('')}
@@ -154,10 +155,11 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
   // "Accept it in Documents" only when there is a quotation there to accept: one sent by email is answered by email.
   const noQuote = viewer === 'client' && docs && project.stage === 'quote_issued' && !docs.some((x) => x.kind === 'quote' && !x.superseded_at);
   const court = courtLabel(project.stage, viewer);
-  const due = project.due_at && s.court === 'us'
+  // The client sees the stage and no dates (owner, 24.12.2026): the days of visits come by email or phone.
+  const staff = viewer === 'staff', due = staff && project.due_at && s.court === 'us'
     ? `<li><span>${tr('Next update by')}</span><span>${fmtDay(project.due_at)}</span></li>` : '';
   const ended = ['closed', 'completed'].includes(project.stage), future = (x) => !ended || new Date(x) <= new Date(); // BP-R4-39
-  const dates = [
+  const dates = !staff ? '' : [
     project.survey_at ? `<li><span>${tr('Survey')}</span><span>${fmtDay(project.survey_at)}</span></li>` : '',
     project.delivery_at && future(project.delivery_at) ? `<li><span>${tr('Delivery')}</span><span>${fmtDay(project.delivery_at)}</span></li>` : '',
     project.install_at && future(project.install_at) ? `<li><span>${tr('Fitting')}</span><span>${fmtDay(project.install_at)}</span></li>` : '',
@@ -172,7 +174,7 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
       <ul class="proof-list">
         ${dates}${due}
         ${viewer !== 'client' || project.assignee ? `<li><span>${tr(viewer === 'client' ? 'Contact' : 'Account manager')}</span><span>${esc(project.assignee?.full_name || tr('Unassigned'))}</span></li>` : ''}
-        <li><span>${tr('In this stage since')}</span><span>${fmtDate(project.stage_changed_at)}</span></li>
+        ${staff ? `<li><span>${tr('In this stage since')}</span><span>${fmtDate(project.stage_changed_at)}</span></li>` : ''}
       </ul>
     </section>`;
 }
@@ -233,7 +235,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
           ${p.riba_stage ? `<li><span>${tr('RIBA stage')}</span><span>${esc(tr(p.riba_stage))}</span></li>` : ''}
           ${p.building_type ? `<li><span>${tr('Building')}</span><span>${esc(tr(p.building_type))}</span></li>` : ''}
           ${p.start_window ? `<li><span>${tr('Start on site')}</span><span>${esc(tr(p.start_window))}</span></li>` : ''}
-          <li><span>${tr('Submitted')}</span><span>${fmtDate(p.created_at)}</span></li>
+          ${viewer === 'staff' ? `<li><span>${tr('Submitted')}</span><span>${fmtDate(p.created_at)}</span></li>` : ''}
         </ul>
         <h3 class="panel-h">${tr('Team')}</h3>
         <ul class="team">
@@ -252,7 +254,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
             <select id="inv-role" name="role">${Object.entries(MEMBER_ROLES).filter(([k]) => k !== 'owner').map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select>
             ${viewer === 'staff' ? `<label class="consent"><input type="checkbox" name="mail" checked> <span>${tr('Email the invitation to someone without an account')}</span></label>` : ''}
             <button class="btn btn-sm btn-ghost" type="submit">${tr('Invite')}</button>
-            <p class="note">${tr('Invite your client, engineer or contractor. Clients accept quotations; architects and engineers review drawings.')}</p>
+            <p class="note">${tr('Invite your client, engineer or contractor. They see the project here and can write to us in Messages.')}</p>
           </form>` : ''}
       </div>
     </div>`;
@@ -260,15 +262,17 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
 
 export function documentsPanel(d, viewer, user = null) {
   const docs = d.documents;
-  const members = d.members || [];
   const row = (doc) => {
     const L = decisionLabels(doc.kind);
     const approvals = d.approvals.filter((a) => a.document_id === doc.id);
     const last = approvals[approvals.length - 1];
     // A replaced revision or a closed project asks for nothing (BP-K-40/32); the server refuses it too (0065).
     const closed = ['closed', 'completed'].includes(d.project?.stage), replaced = !!doc.superseded_at;
-    const rights = viewer === 'client' && doc.approval === 'pending' && !replaced && !closed ? decisionRights(doc, user, members) : { can: false };
-    const waiting = rights.reason === 'client' ? tr('Waiting for {name}', { name: esc(rights.waitingFor?.user?.full_name || tr('your client')) }) : (viewer === 'client' ? tr(doc.kind === 'quote' ? 'Your acceptance needed' : 'Your review needed') : tr('Awaiting client'));
+    // The team records the client's answer on anything but the client's own files (0092).
+    const canRecord = viewer === 'staff' && !replaced && !closed && !doc.withdrawn_reason && doc.kind !== 'client_upload' && !/^(Handover record|Protokół odbioru)\b/.test(doc.title || '')
+      && (doc.approval === 'pending' || doc.approval === 'changes_requested' || (doc.approval !== 'approved' && ['quote', 'drawing'].includes(doc.kind)));
+    const asks = viewer === 'client' && doc.approval === 'pending' && !replaced && !closed && !doc.withdrawn_reason;
+    const waiting = viewer === 'client' ? tr('Waiting for your answer') : tr('Awaiting client');
     const status = doc.withdrawn_reason && doc.approval === 'pending' ? `<span class="badge">${tr('Withdrawn')}</span>`
       : replaced && doc.approval === 'pending' ? `<span class="badge">${tr('Replaced by a newer revision')}</span>`
       : closed && doc.approval === 'pending' ? `<span class="badge">${tr('Not needed: the project is closed')}</span>`
@@ -281,25 +285,19 @@ export function documentsPanel(d, viewer, user = null) {
         <div class="doc-main">
           <span class="doc-kind">${esc(/^(Handover record|Protokół odbioru)\b/.test(doc.title || '') ? tr('Handover record') : tr(DOC_KINDS[doc.kind] || 'Document'))}${/\.pdf$/i.test(doc.storage_path || doc.title || '') || doc.mime === 'application/pdf' ? ' · PDF' : ''}${doc.version ? ` · ${esc(doc.version)}` : ''}${viewer === 'staff' && !doc.visible_to_client ? ` · <span class="tag">${tr('internal')}</span>` : ''}</span>
           <span class="doc-title"><button type="button" class="doc-open" data-preview="${esc(doc.id)}" aria-label="${esc(tr('Open a preview of {name}', { name: doc.title }))}">${esc(docTitle(doc.title))}</button>${amount}</span>
-          <span class="doc-meta">${fmtDate(doc.created_at)} · ${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
-          ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${esc(last.actor?.full_name || '')}${last.actor?.role === 'staff' ? '' : ` ${tr('in the portal')}`}${last.on_behalf ? tr(', for their client') : ''}, ${fmtDate(last.created_at, true)}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
+          <span class="doc-meta">${viewer === 'staff' ? `${fmtDate(doc.created_at)} · ` : ''}${esc(doc.uploader?.full_name || '')}${doc.size_bytes ? ` · ${fmtSize(doc.size_bytes)}` : ''}</span>
+          ${last ? `<span class="doc-meta">${tr(last.decision === 'approved' ? L.doneYes : L.doneNo)} ${tr('by')} ${viewer === 'staff' ? `${esc(agreedLine(last) || last.actor?.full_name || '')}${last.agreed_by ? ` · ${esc(tr('recorded by {who}', { who: last.actor?.full_name || '' }))}` : ''}, ${fmtDate(last.created_at, true)}` : esc(last.agreed_by || last.actor?.full_name || '')}${last.comment ? `: “${esc(last.comment)}”` : ''}</span>` : ''}
+          ${asks ? `<span class="doc-meta">${tr('Tell us by email or phone if you accept it or want something changed.')}</span>` : ''}
         </div>
         <div class="doc-side">
           ${status}
+          ${canRecord ? recordButton('document', doc.id, doc.title, doc.kind === 'quote' ? 'quote' : 'document') : ''}
           <button type="button" class="btn btn-sm btn-ghost" data-preview="${esc(doc.id)}">${tr('Preview')}</button>
           <button type="button" class="btn btn-sm btn-ghost" data-download="${esc(doc.id)}">${tr('Download')}</button>
           ${viewer === 'staff' ? `<label class="doc-vis"><input type="checkbox" data-doc-vis="${esc(doc.id)}" ${doc.visible_to_client ? 'checked' : ''}> <span>${tr('Client sees it')}</span></label>${doc.kind === 'quote' ? (doc.approval === 'pending' && !replaced ? `<button type="button" class="btn btn-sm btn-ghost" data-doc-withdraw="${esc(doc.id)}">${tr('Withdraw')}</button>` : '') : `<button type="button" class="btn btn-sm btn-ghost" data-doc-del="${esc(doc.id)}">${tr('Delete')}</button>`}` : ''}
         </div>
         ${/^(Handover record|Protokół odbioru)\b/.test(doc.title || '') ? `<div class="ho-decide" data-ho-doc="${esc(doc.id)}" data-viewer="${esc(viewer)}"></div>` : ''}
         ${doc.withdrawn_reason ? `<p class="doc-meta">${viewer === 'staff' ? `${esc(tr('Withdrawn: {why}', { why: doc.withdrawn_reason }))} <span class="note">${esc(tr('(the team only)'))}</span>` : esc(tr('This quotation was withdrawn.'))}</p>` : ''}
-        ${rights.can ? `
-          <form class="approve-form" data-approve="${esc(doc.id)}">
-            <p class="approve-title"><strong>${tr(doc.kind === 'quote' ? 'Accept' : 'Review')}:</strong> ${esc(docTitle(doc.title))}${doc.version ? `, ${esc(doc.version)}` : ''}${amount}</p>
-            <label class="visually-hidden" for="c-${esc(doc.id)}">${tr('Comment')}</label>
-            <textarea id="c-${esc(doc.id)}" name="comment" rows="2" placeholder="${tr(doc.kind === 'quote' ? 'Comment (required if you ask for changes)' : 'Your comments (required for “with comments”)')}"></textarea>
-            ${doc.kind === 'quote' ? `<label class="consent"><input type="checkbox" name="confirm"> <span>${tr('I have read {doc}', { doc: esc(doc.version || tr('this quotation')) })}${amount ? ` (${amount.slice(3)})` : ''} ${tr('including its exclusions')}${rights.onBehalf ? tr(', and I have my client’s authority to accept it on their behalf') : ''}.</span></label>` : ''}
-            <div class="btn-row"><button class="btn btn-sm" value="approved">${tr(L.approved)}</button><button class="btn btn-sm btn-ghost" value="changes_requested">${tr(L.changes_requested)}</button></div>
-          </form>` : ''}
       </li>`;
   };
   return `
@@ -317,20 +315,22 @@ export function documentsPanel(d, viewer, user = null) {
 
 export function changesPanel(d, viewer, user) {
   const list = d.changes || [];
-  const mine = (d.members || []).find((m) => m.user_id === user.id);
-  const canDecide = (c) => c.status === 'proposed' && (viewer === 'staff' ? c.raiser?.role !== 'staff' : c.raiser?.role === 'staff' && mine && mine.role !== 'contractor');
+  // A client's request is answered by the team; the client's answer to our proposal is recorded by the team (0092).
+  const canDecide = (c) => c.status === 'proposed' && viewer === 'staff' && c.raiser?.role !== 'staff';
+  const ours = (c) => c.status === 'proposed' && c.raiser?.role === 'staff';
   return `
-    <p class="note" style="margin-bottom:var(--s-m)">${esc(tr('Every change to the specification is recorded here with its effect on performance, cost and programme, and nothing changes until it’s approved. Brick & Pane proposals are decided by the client team; requests from the client team are answered by Brick & Pane.'))}</p>
+    <p class="note" style="margin-bottom:var(--s-m)">${esc(tr('Every change to the specification is recorded here with its effect on performance, cost and programme, and nothing changes until it’s approved. The client’s decision comes by email, by phone or with a signed contract, and Brick & Pane records it here.'))}</p>
     ${list.length ? `<ul class="doc-list">${list.map((c) => `
       <li class="doc">
         <div class="doc-main">
-          <span class="doc-kind">${tr('Change · raised by')} ${esc(c.raiser?.full_name || '')}${c.raiser?.role === 'staff' ? ' (Brick &amp; Pane)' : ''} · ${fmtDate(c.created_at)}</span>
+          <span class="doc-kind">${tr('Change · raised by')} ${esc(c.raiser?.full_name || '')}${c.raiser?.role === 'staff' ? ' (Brick &amp; Pane)' : ''}${viewer === 'staff' ? ` · ${fmtDate(c.created_at)}` : ''}</span>
           <span class="doc-title">${esc(c.title)}</span>
           ${c.description ? `<span class="doc-meta">${esc(c.description)}</span>` : ''}
           ${c.impact ? `<span class="change-impact"><strong>${tr('Impact:')}</strong> ${esc(c.impact)}</span>` : ''}
-          ${c.decided_at ? `<span class="doc-meta">${esc(tr(CHANGE_STATUS[c.status]))} ${tr('by')} ${esc(c.decider?.full_name || '')}, ${fmtDate(c.decided_at, true)}${c.comment ? `: “${esc(c.comment)}”` : ''}</span>` : ''}
+          ${viewer === 'client' && ours(c) ? `<span class="doc-meta">${tr('Tell us by email or phone if you agree.')}</span>` : ''}
+          ${c.decided_at ? `<span class="doc-meta">${esc(tr(CHANGE_STATUS[c.status]))} ${tr('by')} ${viewer === 'staff' ? `${esc(agreedLine(c) || c.decider?.full_name || '')}${c.agreed_by ? ` · ${esc(tr('recorded by {who}', { who: c.decider?.full_name || '' }))}` : ''}, ${fmtDate(c.decided_at, true)}` : esc(c.agreed_by || c.decider?.full_name || '')}${c.comment ? `: “${esc(c.comment)}”` : ''}</span>` : ''}
         </div>
-        <div class="doc-side"><span class="badge ${c.status === 'approved' ? 'badge-ok' : c.status === 'proposed' ? 'badge-you' : c.status === 'rejected' ? 'badge-warn' : 'tone-neutral'}">${esc(tr(CHANGE_STATUS[c.status]))}</span></div>
+        <div class="doc-side">${viewer === 'staff' && ours(c) ? recordButton('change', c.id, c.title) : ''}<span class="badge ${c.status === 'approved' ? 'badge-ok' : c.status === 'proposed' ? 'badge-you' : c.status === 'rejected' ? 'badge-warn' : 'tone-neutral'}">${esc(tr(CHANGE_STATUS[c.status]))}</span></div>
         ${canDecide(c) ? `
           <form class="approve-form" data-change="${esc(c.id)}">
             <label class="visually-hidden" for="cc-${esc(c.id)}">${tr('Comment')}</label>
@@ -344,7 +344,7 @@ export function changesPanel(d, viewer, user) {
       <div class="field"><label for="ch-title">${tr('What should change?')}</label><input id="ch-title" name="title" required placeholder="${viewer === 'staff' ? tr('e.g. Handle finish satin → black') : tr('e.g. Add a third panel')}"></div>
       <div class="field"><label for="ch-desc">${tr('Details')}</label><textarea id="ch-desc" name="description" rows="2"></textarea></div>
       ${viewer === 'staff' ? `<div class="field"><label for="ch-impact">${tr('Impact on U-value, security, weather, cost and programme')}</label><textarea id="ch-impact" name="impact" rows="2" required placeholder="${tr('e.g. No change to U-value or security. Cost and programme: no change.')}"></textarea></div>` : ''}
-      <div><button class="btn btn-sm" type="submit">${tr(viewer === 'staff' ? 'Send for approval' : 'Send request')}</button></div>
+      <div><button class="btn btn-sm" type="submit">${tr(viewer === 'staff' ? 'Put it in the portal' : 'Send request')}</button></div>
     </form>`;
 }
 
@@ -364,13 +364,13 @@ export function messagesPanel(d, user) {
       </div>` : ''}
       <label for="msg-body" class="visually-hidden">${tr('Message')}</label>
       <textarea id="msg-body" name="body" rows="3" required enterkeyhint="send" placeholder="${tr(staff ? 'Write to the client…' : 'Write a message…')}"></textarea>
-      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : d.project.assignee?.full_name ? 'Goes to {who} (your contact at Brick & Pane) and the team.' : 'Goes to the Brick & Pane team.', { who: (d.project.assignee?.full_name || '').split(' ')[0] })}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
+      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client sees this in the portal. No email goes by itself.' : d.project.assignee?.full_name ? 'Goes to {who} (your contact at Brick & Pane) and the team.' : 'Goes to the Brick & Pane team.', { who: (d.project.assignee?.full_name || '').split(' ')[0] })}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
     </form>`;
 }
 
 export function timelinePanel(d, viewer, audience = viewer === 'staff' ? 'staff' : 'trade') {
   return `<ol class="timeline">${[...d.events].reverse().map((e) => `
-    <li><span class="tl-date">${fmtDate(e.created_at, true)}</span>
+    <li>${viewer === 'staff' ? `<span class="tl-date">${fmtDate(e.created_at, true)}</span>` : ''}
       <span class="tl-body">${stageBadge(e.to_stage, audience)}${viewer === 'staff' && !e.visible_to_client ? ` <span class="tag">${tr('hidden from client')}</span>` : ''}
       ${e.note ? `<span class="tl-note">${esc(tr(e.note))}</span>` : ''}<span class="tl-actor">${esc(e.actor?.full_name || '')}</span></span></li>`).join('')}
   </ol>`;
@@ -388,23 +388,16 @@ const composerDrafts = new Map();
 // Wires the shared panels. `refresh` re-renders after a change.
 export function bindDetail(root, d, refresh) {
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
-  // The handover record (BP-R4-20): the client confirms it or says what is wrong; the team sees the answer.
+  const people = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').sort((a, b) => (b.role === 'client') - (a.role === 'client')).map((m) => m.user.full_name || m.user.email).filter(Boolean);
+  const bindRecord = (el) => $$('[data-record]', el).forEach((b) => b.addEventListener('click', () => askDecision({ what: b.dataset.record, kind: b.dataset.recordKind, id: b.dataset.recordId, title: b.dataset.recordTitle, people })));
+  // The handover record (BP-R4-20): what the client said about it, recorded by the team (0092).
   $$('[data-ho-doc]', root).forEach(async (box) => {
     if (!store.clientHandover) return;
     const h = await store.clientHandover(box.dataset.hoDoc).catch(() => null); if (!h || !box.isConnected) return;
     const client = box.dataset.viewer !== 'staff';
-    const mine = (d.members || []).find((m) => m.user_id === store.me?.id)?.role;
-    if (h.client_decision) { box.innerHTML = `<p class="doc-meta"><span class="badge ${h.client_decision === 'confirmed' ? 'badge-ok' : 'badge-you'}">${esc(tr(h.client_decision === 'confirmed' ? 'Handover confirmed by the client' : 'The client reported issues'))}</span> ${esc(fmtDate(h.client_decided_at, true))}${h.client_note ? `: “${esc(h.client_note)}”` : ''}</p>`; return; }
-    if (!client) { box.innerHTML = `<p class="doc-meta note">${esc(tr('Waiting for the client to confirm the handover in the portal.'))}</p>`; return; }
-    if (mine && !['owner', 'client'].includes(mine)) return;
-    box.innerHTML = `<form class="approve-form" data-ho-form><p class="approve-title"><strong>${tr('Is everything as agreed?')}</strong></p>
-      <label class="visually-hidden" for="ho-n-${esc(box.dataset.hoDoc)}">${tr('Comment')}</label><textarea id="ho-n-${esc(box.dataset.hoDoc)}" name="note" rows="2" maxlength="2000" placeholder="${esc(tr('What is wrong (needed if you report issues)'))}"></textarea>
-      <div class="btn-row"><button class="btn btn-sm" type="submit" value="ok">${tr('I confirm the handover')}</button><button class="btn btn-sm btn-ghost" type="submit" value="issues">${tr('Report issues')}</button></div></form>`;
-    $('[data-ho-form]', box).addEventListener('submit', async (e) => {
-      e.preventDefault(); const ok = e.submitter?.value !== 'issues', note = e.currentTarget.note.value.trim();
-      if (!ok && note.length < 3) { toast(tr('Write what is wrong.'), { tone: 'error' }); e.currentTarget.note.focus(); return; }
-      try { await store.clientDecideHandover(box.dataset.hoDoc, ok, note); toast(tr(ok ? 'Thank you: the handover is confirmed.' : 'Sent: Brick & Pane will get back to you.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
-    });
+    if (h.client_decision) { box.innerHTML = `<p class="doc-meta"><span class="badge ${h.client_decision === 'confirmed' ? 'badge-ok' : 'badge-you'}">${esc(tr(h.client_decision === 'confirmed' ? 'Handover confirmed by the client' : 'The client reported issues'))}</span> ${client ? '' : esc(agreedLine(h) || fmtDate(h.client_decided_at, true))}${h.client_note ? `: “${esc(h.client_note)}”` : ''}</p>${!client && h.client_decision === 'issues' ? recordButton('handover', box.dataset.hoDoc, tr('Handover record')) : ''}`; bindRecord(box); return; }
+    if (!client) { box.innerHTML = `<p class="doc-meta note">${esc(tr('Waiting for the client to confirm the handover.'))}</p>${recordButton('handover', box.dataset.hoDoc, tr('Handover record'))}`; bindRecord(box); return; }
+    box.innerHTML = `<p class="doc-meta">${tr('Tell us by email or phone if everything is as agreed.')}</p>`;
   });
   $$('[data-download]', root).forEach((b) => b.addEventListener('click', async () => {
     const doc = d.documents.find((x) => x.id === b.dataset.download);
@@ -416,14 +409,7 @@ export function bindDetail(root, d, refresh) {
     const items = d.documents.map((doc) => ({ name: docFileName(doc), size: doc.size_bytes, load: () => store.documentBlob(doc.id) }));
     openViewer(items, Math.max(0, d.documents.findIndex((x) => x.id === b.dataset.preview)));
   }));
-  $$('[data-approve]', root).forEach((f) => f.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const decision = e.submitter?.value; const comment = f.comment.value.trim();
-    clearForm(f);
-    if (decision === 'changes_requested' && !comment) return invalid(f.comment, tr('Please add your comments.'));
-    if (decision === 'approved' && f.confirm && !f.confirm.checked) return invalid(f.confirm, tr('Please tick the confirmation first.'));
-    try { await store.decide(f.dataset.approve, decision, comment, { onBehalf: !!f.confirm?.checked }); toast(tr(decision === 'approved' ? 'Done. The project team has been told.' : 'Comments sent.')); } catch (err) { toast(tr(err.message)); }
-  }));
+  bindRecord(root);
   $$('[data-change]', root).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const decision = e.submitter?.value; const comment = f.comment.value.trim();
@@ -496,7 +482,7 @@ export function bindDetail(root, d, refresh) {
     $('button[type=submit]', composer).textContent = tr(internal ? 'Save internal note' : (radio ? 'Send to client' : 'Send'));
     // Who gets it, by name and address (BP-K-17): the client members of the project, or nobody yet.
     const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => [m.user.full_name, m.user.email].filter(Boolean).join(' · '));
-    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : d.project.assignee?.full_name ? tr('Goes to {who} (your contact at Brick & Pane) and the team.', { who: d.project.assignee.full_name.split(' ')[0] }) : tr('Goes to the Brick & Pane team.');
+    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who} in the portal. No email goes by itself.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : d.project.assignee?.full_name ? tr('Goes to {who} (your contact at Brick & Pane) and the team.', { who: d.project.assignee.full_name.split(' ')[0] }) : tr('Goes to the Brick & Pane team.');
     composer.body.placeholder = tr(internal ? 'Internal note — staff only…' : (radio ? 'Write to the client…' : 'Write a message…'));
   };
   if (composer) {
@@ -535,12 +521,11 @@ export function bindDetail(root, d, refresh) {
 
 export const counts = (d, viewer, user = null) => {
   const changes = d.changes || [];
-  const mine = (d.members || []).find((m) => m.user_id === user?.id);
   return {
     documents: d.documents.length,
     messages: d.messages.length,
     changes: changes.length,
-    pendingDocs: viewer === 'client' && d.documents.some((x) => x.approval === 'pending' && decisionRights(x, user, d.members || []).can),
-    pendingChanges: changes.some((c) => c.status === 'proposed' && (viewer === 'staff' ? c.raiser?.role !== 'staff' : c.raiser?.role === 'staff' && mine && mine.role !== 'contractor')),
+    pendingDocs: viewer === 'client' && !['closed', 'completed'].includes(d.project?.stage) && d.documents.some((x) => x.approval === 'pending' && !x.superseded_at && !x.withdrawn_reason),
+    pendingChanges: changes.some((c) => c.status === 'proposed' && (viewer === 'staff' ? c.raiser?.role !== 'staff' : c.raiser?.role === 'staff')),
   };
 };

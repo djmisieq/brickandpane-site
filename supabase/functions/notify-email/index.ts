@@ -1,4 +1,5 @@
-// Supabase Edge Function: email a notification when a row is inserted into public.notifications.
+// Supabase Edge Function: email a security alert to the team when it is inserted into public.notifications.
+// Nothing else goes out by itself (owner, 24.12.2026): a client gets an email only when a person has checked and sent it.
 // Called by the trigger in supabase/migrations/0006_notify_email_trigger.sql (pg_net) on every new notification.
 // Deploy with: supabase functions deploy notify-email --no-verify-jwt
 // Secrets: RESEND_API_KEY, MAIL_FROM (e.g. "Brick & Pane <projects@brickandpane.co.uk>"), PORTAL_URL,
@@ -65,6 +66,8 @@ Deno.serve(async (req) => {
   // The team gets no emails about the portal: what the client writes there waits in Email and on Today (0086).
   // A security alert (bank details changed, 0055) still goes out: it has to reach people who are not in the CRM just now.
   if (profile.role === 'staff' && n.type !== 'security') return new Response('staff: in the CRM', { status: 200 });
+  // A client is written to by a person: the CRM lists what they were not told and prepares the email (client_untold, 0092).
+  if (profile.role !== 'staff') return new Response('client: a person writes', { status: 200 });
 
   const { data: user } = await supabase.auth.admin.getUserById(n.user_id);
   const to = user?.user?.email;

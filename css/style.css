@@ -1418,7 +1418,12 @@ body.crm main{margin-left:var(--side-w);min-height:100vh}
 .side-list a:hover,.side-more:hover{background:var(--surface-2);color:var(--ink)}
 .side-list a.is-on{background:var(--ink);color:var(--bg)}
 .side-list .seg-count{margin-left:auto}
-.side-more-li{display:none}
+/* The five main places always show; the rest is under "More" (owner, 24.12.2026). The place the person is in shows too. */
+@media (min-width:768px){
+  .side-list>.side-more-li{order:1}.side-list>li:not(.is-main):not(.side-more-li){order:2}
+  .side-nav:not(.is-more) .side-list>li:not(.is-main):not(.side-more-li):not(:has(.is-on)){display:none}
+  .side-more .side-dot{width:8px;height:8px;margin-left:auto;border-radius:50%;background:var(--c-danger-line)}
+}
 .side-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-foot{margin-top:auto;padding:.4rem .6rem}
 .side-foot .lang-switch{display:inline-flex;gap:.25rem}

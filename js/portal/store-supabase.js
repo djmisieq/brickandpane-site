@@ -166,8 +166,8 @@ export const store = {
   async setNotifyNewProjects(on) { const { data: { user } } = await authUser(); ok(await sb.from('profiles').update({ notify_new_projects: !!on }).eq('id', user.id)); meCache = null; },
   async updateProfile(patch) {
     const { data: { user } } = await authUser();
-    const { full_name, company, phone, notify_email, notify_digest } = patch;
-    ok(await sb.from('profiles').update({ full_name, company, phone, notify_email, notify_digest }).eq('id', user.id)); meCache = null;
+    const { full_name, company, phone } = patch;
+    ok(await sb.from('profiles').update({ full_name, company, phone }).eq('id', user.id)); meCache = null;
   },
 
   // Quote requests sent through the public form with this account's confirmed email (migration 0007).
@@ -511,8 +511,14 @@ export const store = {
   // Every company address, private or not: for writing to a colleague, not for reading their mail.
   async teamAddresses() { return (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address); },
   // The client's answer to a handover record (0075, BP-R4-20).
-  async clientHandover(docId) { return (ok(await sb.rpc('client_handover', { doc: docId })) || [])[0] || null; },
-  async clientDecideHandover(docId, okay, note = '') { ok(await sb.rpc('client_decide_handover', { doc: docId, ok: !!okay, note })); emit(); },
+  async clientHandover(docId) {
+    const h = (ok(await sb.rpc('client_handover', { doc: docId })) || [])[0] || null; if (!h) return null;
+    const { data } = await sb.from('handover_records').select('agreed_by, agreed_how, agreed_on').eq('id', h.id).maybeSingle(); // the team only: a client reads none of it
+    return { ...h, ...(data || {}) };
+  },
+  // What clients have in the portal and no email about it (0092): the team checks the email the CRM prepares.
+  async clientUntold() { return ok(await sb.rpc('client_untold')) || []; },
+  async clientTold(pid) { ok(await sb.rpc('client_told', { pid })); emit(); },
   async setMyMailboxShared(on) { ok(await sb.rpc('set_my_mailbox_shared', { on_off: !!on })); emit(); },
   async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
   // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
@@ -681,12 +687,8 @@ export const store = {
   // A handover record points at its PDF in Documents, so the client can confirm it there (0075).
   async linkHandoverDoc(id, docId) { ok(await sb.from('handover_records').update({ document_id: docId }).eq('id', id)); },
 
-  async decide(docId, decision, comment = '', { onBehalf = false } = {}) {
-    const { data: { user } } = await authUser();
-    const d = ok(await sb.from('documents').select('project_id').eq('id', docId).single());
-    const { error } = await sb.from('approvals').insert({ document_id: docId, project_id: d.project_id, decision, comment, on_behalf: onBehalf, actor_id: user.id });
-    if (error) throw new Error(error.code === '42501' ? 'You can’t decide on this document. If it’s a quotation, your client needs to accept it, or confirm you have their authority.' : error.message);
-  },
+  // The client agrees by phone, by email or with a signed contract; the team records who, how and when (0092).
+  async recordDecision(what, item, { decision, who, how, on, note = '' }) { ok(await sb.rpc('record_client_decision', { what, item, decision, agreed_by: who, how, agreed_on: on, note })); emit(); },
 
   async markProjectTest(pid, on = true) { ok(await sb.rpc('mark_project_test', { pid, on_off: on })); emit(); },
   async inviteMember(pid, email, role) { return ok(await sb.rpc('invite_member', { p: pid, e: email.trim(), r: role })); },

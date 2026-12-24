@@ -25,19 +25,19 @@ test('architect and staff see each other’s changes live', async ({ page, conte
   await staff.locator('[data-demo-login="staff"]').click();
   await expect(staff.locator('.board')).toBeVisible();
 
-  // Architect accepts the quotation on the client's behalf (no client on the team yet), after confirming.
+  // The client approves nothing in the portal (0092): they answer by email or phone, and the team records it.
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve]')).toContainText('£23,900 net · £28,680 inc. VAT');
-  await page.locator('[data-approve] button[value="approved"]').click();
-  await expect(page.locator('.toast')).toContainText('tick the confirmation');
-  await page.locator('[data-approve] input[name="confirm"]').check();
-  await page.locator('[data-approve] button[value="approved"]').click();
-  await expect(page.locator('.badge-ok', { hasText: 'Accepted' }).first()).toBeVisible();
-  await expect(page.locator('.doc-meta', { hasText: 'for their client' })).toBeVisible();
-
-  // Staff gets notified, moves the stage and replies.
-  await expect(staff.locator('.notif-count')).toBeVisible();
+  const quote = page.locator('.doc', { hasText: '£23,900 net · £28,680 inc. VAT' });
+  await expect(quote).toContainText('Tell us by email or phone if you accept it');
+  await expect(page.locator('#panel-documents .approve-form, #panel-documents [data-record]')).toHaveCount(0);
   await staff.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  await staff.locator('[data-tab="documents"]').click();
+  await staff.locator('.doc', { hasText: '£23,900 net' }).locator('[data-record]').click();
+  await staff.locator('[data-record-form] [type="submit"]').click();
+  await expect(staff.locator('[data-record-form] [name="how"]')).toBeFocused(); // who is filled in, how is not
+  await staff.selectOption('[data-record-form] [name="how"]', 'phone');
+  await staff.locator('[data-record-form] [type="submit"]').click();
+  await expect(quote.locator('.badge-ok')).toHaveText('Accepted'); // live, without a reload
   // The acceptance moved the project by itself (0072, BP-R3-01): no stage to set by hand.
   await expect(staff.locator('.project-card')).toContainText('Order confirmed');
   await staff.locator('[data-stage] button[type="submit"]').click();
@@ -90,7 +90,7 @@ test('architect submits a new project with an openings schedule', async ({ page 
 test('the CRM has no prospects tab: companies to win are kept in HubSpot', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/prospects');
-  await expect(page.locator('.side-nav .side-list a')).toHaveText([/Today/, /My work/, /Inbox/, /Projects/, /Enquiries/, /Calendar/, /On site/, /Email/, /Companies/, /Quotes/, /Purchases/, /Dashboard/, /Automations/]);
+  await expect(page.locator('.side-nav .side-list a')).toHaveText([/Email/, /Today/, /Projects/, /Calendar/, /My work/, /Enquiries/, /On site/, /Companies/, /Quotes/, /Purchases/, /Dashboard/, /Automations/]);
   await expect(page.locator('h1')).not.toHaveText('Prospects');
 });
 
@@ -467,7 +467,7 @@ test('stage change: the client is told only when ticked, with a preview; the dat
   const before = await f.locator('#ctl-due').inputValue();
   await f.locator('#ctl-stage').selectOption('accepted');
   await f.locator('input[name="visible"]').check();
-  await expect(f.locator('[data-stage-preview]')).toContainText('and gets an email');
+  await expect(f.locator('[data-stage-preview]')).toHaveText(/^The client sees “.+” in the portal\. No email goes by itself\.$/);
   if (before) await expect(f.locator('#ctl-due')).toHaveValue(before);
 });
 
@@ -558,22 +558,17 @@ test('homeowner tracks an order like an online shop', async ({ page }) => {
   await expect(page.locator('.now-card')).toContainText('being made to your approved drawings');
 });
 
-test('change register: architect decides on a Brick & Pane proposal', async ({ page }) => {
+test('change register: the architect reads a Brick & Pane proposal and answers it by email or phone', async ({ page }) => {
   await page.locator('[data-demo-login="client"]').click();
   await page.locator('.pcard', { hasText: 'Mews house' }).click();
   await expect(page.locator('[data-tab="changes"] .dot-you')).toBeVisible();
   await page.locator('[data-tab="changes"]').click();
   await expect(page.locator('.change-impact').first()).toContainText('No change to U-value');
-  await page.locator('[data-change] button[value="rejected"]').click();
-  await expect(page.locator('.toast')).toContainText('Please say why');
-  await page.locator('[data-change] button[value="approved"]').click();
-  await expect(page.locator('.badge-ok', { hasText: 'Approved' }).first()).toBeVisible();
-  // Drawings are reviewed, not "accepted".
-  await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve] button[value="approved"]')).toHaveText('Reviewed — no comments');
+  await expect(page.locator('[data-change]')).toHaveCount(0); // decided by phone or email, recorded by the team (0092)
+  await expect(page.locator('#panel-changes')).toContainText('Tell us by email or phone if you agree.');
 });
 
-test('once a client is on the team, only they can accept the quotation', async ({ page }) => {
+test('a client added to the team reads the quotation; nobody can accept it in the portal', async ({ page }) => {
   await page.locator('[data-demo-login="client"]').click();
   await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
   await page.fill('#inv-email', 'ravi@example-homes.co.uk');
@@ -581,15 +576,15 @@ test('once a client is on the team, only they can accept the quotation', async (
   await page.locator('[data-invite] button').click();
   await expect(page.locator('.team')).toContainText('Ravi Patel');
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('[data-approve]')).toHaveCount(0);
-  await expect(page.locator('#panel-documents .badge-you')).toContainText('Waiting for Ravi Patel');
+  await expect(page.locator('#panel-documents .approve-form')).toHaveCount(0);
+  await expect(page.locator('#panel-documents .badge-you')).toContainText('Waiting for your answer');
 });
 
-test('homeowner sees delivery dates and payments; developer demo shows the scheme', async ({ page, context }) => {
+test('homeowner sees the stage and payments, no dates; developer demo shows the scheme', async ({ page, context }) => {
   await page.locator('[data-demo-login="homeowner"]').click();
   await page.locator('.pcard', { hasText: 'Kitchen extension doors' }).click();
-  await expect(page.locator('.now-card')).toContainText('Delivery');
-  await expect(page.locator('.now-card')).toContainText('Fitting');
+  await expect(page.locator('.now-card')).toContainText('Being made');
+  await expect(page.locator('.now-card')).not.toContainText(/Delivery|Fitting|since/); // no dates in the portal (0092)
   await expect(page.locator('#panel-overview')).toContainText('Paid £6,984 of £23,280');
   const dev = await context.newPage();
   await dev.goto('/login.html');
@@ -886,7 +881,7 @@ test('a quote started on a project goes out without a HubSpot deal: PDF in Docum
   await page.locator('#q-send-file').setInputFiles({ name: `Brick-and-Pane-${ref}-rev00.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%demo\n') });
   await expect(send.locator('#q-send-share')).toBeChecked(); // a redraw keeps the choice
   await send.locator('[data-act="send-go"]').click();
-  await expect(page.locator('.toast').last()).toContainText('the client can accept it in Documents');
+  await expect(page.locator('.toast').last()).toContainText('the client sees it in Documents. Now email it');
   await expect(send.locator('.q-sends li')).toContainText('No HubSpot deal');
   // Saving sends nothing, so the stage waits; the email with the PDF moves it (the price rule, 0083).
   const stageNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).projects.find((x) => x.name === 'Garden room, Dulwich').stage);
@@ -1854,7 +1849,7 @@ test('UI2 A: on a phone "More" reports that it is open and Escape closes it', as
   await staffOn(page, '#/today');
   await expect(page.locator('h1')).toHaveText('Today');
   const more = page.locator('.side-nav [data-more]');
-  test.skip(!(await more.isVisible()), 'the side menu shows every place on wider screens');
+  test.skip(page.viewportSize().width >= 768, 'on wider screens the menu stays as the person left it');
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');

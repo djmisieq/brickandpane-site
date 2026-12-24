@@ -1,6 +1,6 @@
 // Client project portal: dashboard, project detail, new project, settings.
 import { store } from './store.js';
-import { SYSTEMS, MATERIALS, stage, esc, fmtDay, ago, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
+import { SYSTEMS, MATERIALS, stage, esc, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
 import { route, renderAppBar, pipeline, nowCard, tabs, overviewPanel, documentsPanel, changesPanel, messagesPanel, timelinePanel, bindDetail, counts, quoteByEmail, QUOTE_BY_EMAIL } from './ui.js';
 import { tr, LANG } from './i18n.js';
 import { readList, clearList } from '../openings-list.js';
@@ -61,7 +61,7 @@ async function dashboard() {
       <p class="pcard-loc">${esc(p.location)}</p>
       ${home ? tracker(p.stage) : progressBar(p.stage)}
       <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(quoteByEmail(p, quoted) ? tr(QUOTE_BY_EMAIL) : clientNext(p, aud))}</p>
-      <div class="pcard-foot"><span>${courtLabel(p.stage)}</span><span>${p.due_at && stage(p.stage).court === 'us' ? tr('Update by {date}', { date: fmtDay(p.due_at) }) : tr('Updated {ago}', { ago: ago(p.updated_at) })}</span></div>
+      <div class="pcard-foot"><span>${courtLabel(p.stage)}</span></div>
     </a>`;
   app.innerHTML = `
     <div class="container section-tight">
@@ -88,8 +88,7 @@ const ENQUIRY_STATUS = { new: 'Enquiry received', replied: 'We’ve replied by e
 function enquiryList(list) {
   if (!list.length) return '';
   const row = (e) => {
-    const inner = `<div class="pcard-top"><span class="pcard-ref">${esc(e.ref)}</span><span class="badge">${esc(tr(ENQUIRY_STATUS[e.status] || e.status))}</span></div>
-      <p class="pcard-loc">${tr('Sent {date}', { date: fmtDay(e.created_at) })}</p>`;
+    const inner = `<div class="pcard-top"><span class="pcard-ref">${esc(e.ref)}</span><span class="badge">${esc(tr(ENQUIRY_STATUS[e.status] || e.status))}</span></div>`;
     return e.project_id ? `<a class="pcard" href="#/p/${esc(e.project_id)}">${inner}</a>` : `<div class="pcard">${inner}</div>`;
   };
   return `<h2 class="list-h">${tr('Your enquiries')}</h2><div class="pgrid">${list.map(row).join('')}</div>`;
@@ -332,9 +331,6 @@ function settings() {
           <div class="field"><label for="s-co">${tr('Practice / company')}</label><input id="s-co" name="company" value="${esc(user.company)}"></div>
         </div>
         <div class="field"><label for="s-ph">${tr('Phone')} <span class="hint">${tr('optional')}</span></label><input id="s-ph" name="phone" type="tel" value="${esc(user.phone || '')}"></div>
-        <fieldset class="field" ${user.role === 'staff' ? 'hidden' : ''}><legend>${tr('Email notifications')}</legend>
-          <label class="consent"><input type="checkbox" name="notify_email" ${user.notify_email ? 'checked' : ''}> <span>${tr('Email me when a project changes stage, a document is shared, an approval is needed or someone replies.')}</span></label>
-        </fieldset>
         <div><button class="btn" type="submit">${tr('Save')}</button></div>
       </form>
       <form class="password mt-l" style="max-width:640px;display:grid;gap:1.2rem" novalidate>
@@ -354,7 +350,7 @@ function settings() {
     </div>`;
   $('.settings', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    try { await store.updateProfile({ full_name: f.full_name.value.trim(), company: f.company.value.trim(), phone: f.phone.value.trim(), notify_email: f.notify_email.checked }); toast(tr('Saved.')); } catch (err) { toast(tr(err.message)); }
+    try { await store.updateProfile({ full_name: f.full_name.value.trim(), company: f.company.value.trim(), phone: f.phone.value.trim() }); toast(tr('Saved.')); } catch (err) { toast(tr(err.message)); }
   });
   $('.password', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; const btn = $('button[type=submit]', f);

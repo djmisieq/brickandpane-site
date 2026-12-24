@@ -84,7 +84,7 @@ test('purchases: the screen lists orders over all projects, with what is still t
   await expect(row).toContainText('late');
 });
 
-test('handover: the client confirms the handover record in the portal', async ({ page }) => {
+test('handover: the client tells us, the team records it, the client sees it confirmed', async ({ page }) => {
   await page.goto('/portal.html');
   await page.locator('[data-demo-login="client"]').click();
   await expect(page.locator('.pcard').first()).toBeVisible();
@@ -99,6 +99,13 @@ test('handover: the client confirms the handover record in the portal', async ({
   await page.reload();
   await page.locator('.pcard', { hasText: 'Hartley Road' }).click();
   await page.locator('[data-tab="documents"]').click();
-  await page.locator('[data-ho-form] button[value="ok"]').click();
+  await expect(page.locator('[data-ho-doc]')).toContainText('Tell us by email or phone if everything is as agreed.');
+  await expect(page.locator('[data-ho-doc] button')).toHaveCount(0);
+  const staff = await page.context().newPage(); await staff.goto('/admin.html'); await staff.locator('[data-demo-login="staff"]').click();
+  await expect(staff.locator('.side-nav')).toBeVisible();
+  const pid = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).projects.find((x) => /Hartley/.test(x.name)).id, KEY);
+  await staff.goto(`/admin.html#/p/${pid}?tab=documents`); await staff.locator('[data-ho-doc] [data-record]').click();
+  await staff.selectOption('[data-record-form] [name="how"]', 'phone'); await staff.locator('[data-record-form] [type="submit"]').click();
+  await expect(staff.locator('[data-ho-doc]')).toContainText('By phone');
   await expect(page.locator('[data-ho-doc]')).toContainText('Handover confirmed by the client');
 });

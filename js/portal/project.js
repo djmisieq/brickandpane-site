@@ -21,6 +21,7 @@ import { openingsSheet } from './sheets.js';
 import { parseTSV, gridWant } from './grid.js';
 import { dialog, head, bindClose, bindStageExtras, lostMissing, saveStageExtras } from './crm-quick.js';
 import { isPhone, invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
+import { untoldFor, untoldHtml, bindUntold } from './tell.js';
 
 // The openings schedule as a sheet (Excel audit 28.11.2026), plus a paste box for a whole schedule with headers.
 const COLS_OF = { ref: /^(ref|mark|no|nr|item|pozycja|oznaczenie)/i, system: /^(type|system|product|produkt|rodzaj)/i, material: /^(material|materiał|frame)/i, width_mm: /^(w|width|szer)/i, height_mm: /^(h|height|wys)/i, config: /^(layout|config|układ|konfig)/i, glazing: /^(glaz|glass|szyb|szkl)/i, qty: /^(qty|quantity|ilo|szt|no\.? off)/i, notes: /^(note|notes|uwag|comment|remarks)/i };
@@ -308,6 +309,7 @@ export async function projectView(app, id, ctx) {
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
   const portalNow = (await waitingNow().catch(() => ({ portal: [] }))).portal.find((x) => x.project_id === id);
+  const untold = await untoldFor(id); // in the portal, and no email about it yet (0092)
   const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.late, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
     .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for our answer since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
@@ -333,7 +335,7 @@ export async function projectView(app, id, ctx) {
     : activeTab === 'money' ? `<section class="ctl pq" data-project-quotes>
         <div class="pq-head"><h2 class="panel-h">${tr('Quotes')}</h2><button type="button" class="btn btn-sm" data-new-quote>+ ${tr('New quote')}</button></div>
         ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))} <span class="note">${esc(tr(x.vatRate > 0 ? 'inc. VAT' : '(no VAT)'))}</span></span>${x.unsent != null ? ` <span class="q-warn">${esc(tr('changes not sent: {amount}', { amount: fmtMoney(x.unsent) }))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
-        ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client in the portal on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
+        ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
       </section>${costsPanel(costs)}`
     : activityPanel(items);
   const fold = (key, title, body, open = false) => `<details class="ctl fold" data-fold="${key}" ${openFolds.has(key) || open ? 'open' : ''}><summary class="panel-h">${title}</summary>${body}</details>`;
@@ -366,7 +368,7 @@ export async function projectView(app, id, ctx) {
       <div class="crm-grid">
         <div class="crm-main">
           ${phone ? tasksFold : ''}
-          ${waitStrip}${nowCard(p, 'staff')}
+          ${waitStrip}${untoldHtml(untold)}${nowCard(p, 'staff')}
           <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
           <div class="tabpanel" role="tabpanel" id="panel-${activeTab}" aria-labelledby="tab-${activeTab}">${panel}</div>
@@ -380,7 +382,7 @@ export async function projectView(app, id, ctx) {
             <div class="field"><label for="ctl-note">${tr('Note to client')}</label><textarea id="ctl-note" name="note" rows="2" placeholder="${tr('e.g. Quotation Q1 is in Documents.')}"></textarea></div>
             <div class="field"><label for="ctl-next">${tr('Next step for the client (optional)')}</label><input id="ctl-next" name="next_step" maxlength="300" value="" aria-describedby="ctl-next-hint"><span class="hint" id="ctl-next-hint" data-next-hint>${tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.')}</span></div>
             <div class="field"><label for="ctl-due">${tr('Next update by')}</label><input id="ctl-due" name="due" type="date" value="${p.due_at ? esc(new Date(p.due_at).toISOString().slice(0, 10)) : ''}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
-            <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Visible to client and notify them')}</span></label>
+            <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Visible to client in the portal')}</span></label>
             <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
             <p class="hint" data-stage-tasks></p>
             <button class="btn btn-sm" type="submit">${tr('Update stage')}</button>
@@ -397,13 +399,13 @@ export async function projectView(app, id, ctx) {
 
           ${fold('dates', `${tr('Dates & bookings')} ${bookings.length ? `<span class="tag">${bookings.length}</span>` : ''}`, `<div class="fold-body">
             <form data-dates>
-              <p class="hint">${tr('What the client sees:')}</p>
+              <p class="hint">${tr('For the team: the portal shows no dates. Give them to the client by email or phone.')}</p>
               <div class="field-row">
                 <div class="field"><label for="ctl-sur">${tr('Survey')}</label><input id="ctl-sur" name="survey" type="date" value="${p.survey_at ? p.survey_at.slice(0, 10) : ''}"></div>
                 <div class="field"><label for="ctl-del">${tr('Delivery')}</label><input id="ctl-del" name="delivery" type="date" value="${p.delivery_at ? p.delivery_at.slice(0, 10) : ''}"></div>
                 <div class="field"><label for="ctl-ins">${tr('Fitting')}</label><input id="ctl-ins" name="install" type="date" value="${p.install_at ? p.install_at.slice(0, 10) : ''}"></div>
               </div>
-              <button class="btn btn-sm btn-ghost" type="submit">${tr('Save & notify client')}</button>
+              <button class="btn btn-sm btn-ghost" type="submit">${tr('Save the dates')}</button>
             </form>
             <h3 class="panel-h">${tr('Team calendar')}</h3>
             ${bookings.length ? `<ul class="task-list">${bookings.map((b) => `<li class="task" data-booking="${esc(b.id)}"><span><strong>${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}</strong> · ${esc(fmtDay(b.starts_on))}${b.ends_on !== b.starts_on ? ` – ${esc(fmtDay(b.ends_on))}` : ''}<span class="note">${esc([coName(b.crew_company_id), staff.find((s) => s.id === b.staff_id)?.full_name, b.note].filter(Boolean).join(' · '))}</span></span><button type="button" class="q-icon" data-booking-del aria-label="${esc(tr('Remove booking'))}" title="${esc(tr('Remove booking'))}">×</button></li>`).join('')}</ul>` : `<p class="hint">${tr('Nothing booked yet.')}</p>`}
@@ -418,7 +420,7 @@ export async function projectView(app, id, ctx) {
               </div>
               ${linker({ id: 'bk-crew', label: t('Crew or subcontractor', 'Ekipa lub podwykonawca'), kinds: ['company'], name: 'crew', create: 'company:contractor', placeholder: tr('Type the company (optional)') })}
               <div class="field"><label for="bk-note">${tr('Note')}</label><input id="bk-note" name="note" maxlength="500" enterkeyhint="done" placeholder="${esc(tr('e.g. 2 fitters, crane at 8:00'))}"></div>
-              <label class="consent"><input type="checkbox" name="client_date"> <span>${tr('Also set it as the client’s date (they get an email)')}</span></label>
+              <label class="consent"><input type="checkbox" name="client_date"> <span>${tr('Also set it as the date on the project')}</span></label>
               <button class="btn btn-sm" type="submit">${tr('Add to the calendar')}</button>
             </form>
             <a class="note" href="#/calendar">${tr('Open the calendar')}</a></div>`)}
@@ -446,7 +448,7 @@ export async function projectView(app, id, ctx) {
             </div>
             <div class="field"><label for="ctl-title">${tr('Title')}</label><input id="ctl-title" name="title" placeholder="${tr('Defaults to file name')}"></div>
             <div class="field"><label for="ctl-amt">${tr('Quotation amount (£, ex VAT)')}</label><input id="ctl-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" placeholder="${tr('For quotations')}"></div>
-            <label class="consent"><input type="checkbox" name="approval"> <span>${tr('Ask the client to approve')}</span></label>
+            <label class="consent"><input type="checkbox" name="approval"> <span>${tr('Needs the client’s approval')}</span></label>
             <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client')}</span></label>
             <button class="btn btn-sm" type="submit">${tr('Upload')}</button>
           </form>`)}
@@ -636,7 +638,7 @@ export async function projectView(app, id, ctx) {
   const preview = async () => {
     const s = sf.stage.value ? stage(sf.stage.value) : null, out = $('[data-stage-preview]', sf), tk = $('[data-stage-tasks]', sf);
     out.textContent = !sf.visible.checked ? tr('Only the team sees this change.')
-      : tr('The client sees “{stage}”{note} and gets an email.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: sf.note.value.trim() ? tr(' with your note') : '' });
+      : tr('The client sees “{stage}”{note} in the portal. No email goes by itself.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: sf.note.value.trim() ? tr(' with your note') : '' });
     const done = new Set((tasks || []).map((t) => t.template_id).filter(Boolean));
     const next = sf.stage.value ? (await pbLoad()).filter((b) => b.active && b.to_stage === sf.stage.value && !done.has(b.id)) : [];
     // The client's step starts blank at every move (BP-K-02): the stage's own text shows unless the team writes one.
@@ -671,7 +673,7 @@ export async function projectView(app, id, ctx) {
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     // The toast says who was told (BP-K-53): the client hears only with an account in the portal.
     const clients = (d.members || []).filter((m) => m.user?.role !== 'staff' && ['owner', 'client', 'architect', 'engineer'].includes(m.role)).length;
-    const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal and gets an email.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
+    const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
     try {
       await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due });
       await saveStageExtras(p, f);
@@ -711,6 +713,7 @@ export async function projectView(app, id, ctx) {
     catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { button.disabled = false; }
   });
+  bindUntold(app, untold, p, d.documents);
   $('[data-waiting]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, on = f.waiting_on.value || null;
     try {
@@ -721,7 +724,7 @@ export async function projectView(app, id, ctx) {
   $('[data-doc]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.')); if (file.size > 50e6) return invalid(f.file, tr('{name} is over 50 MB.', { name: file.name }));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal and gets an email.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal; no email has gone.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {
@@ -730,8 +733,7 @@ export async function projectView(app, id, ctx) {
     try {
       const changed = await store.updateProject(id, { survey_at: iso(f.survey.value), delivery_at: iso(f.delivery.value), install_at: iso(f.install.value) });
       closeSheet();
-      const client = (d.members || []).some((m) => m.user && m.user.role !== 'staff');
-      toast(!changed || !changed.length ? tr('No date changed.') : tr(client ? 'Dates saved. Client notified.' : 'Dates saved. The client will see them once they have an account.'), { tone: changed && changed.length ? 'ok' : '' });
+      toast(tr(!changed || !changed.length ? 'No date changed.' : 'Dates saved. The portal does not show them: tell the client by email or phone.'), { tone: changed && changed.length ? 'ok' : '' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   const bf = $('[data-booking-add]', app);

@@ -169,6 +169,7 @@ export async function checkFlags(supabase: Db, imap: Imap, accountId: string, fo
 
 // What happened to one email: kept (or already here), from people the CRM does not know, no longer in the folder, left
 // for the next run (the budget is used up), or unreadable for now.
+const JUNK = /^(junk|spam)$/i;
 type Outcome = 'imported' | 'unknown' | 'gone' | 'stop' | { reason: 'headers' | 'body' | 'unreadable' | 'save'; envelope: Record<string, unknown> };
 
 export async function syncMail(supabase: Db, connect: (host: string) => Promise<Imap> = (h) => Imap.connect(h)) {
@@ -197,8 +198,11 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
         learnt = [...known!.addrs, ...known!.domains].filter((x) => !had.has(x)).slice(0, BACKFILL_PER_RUN);
       }
       let whole = true; // every folder of this mailbox was read to the end
+      let junkError: string | null = null;
       for (const folder of a.folders) {
-        const uidvalidity = await imap.examine(folder);
+        // The Junk folder (0092) comes last and may be missing: that never stops the inbox, it is only written down.
+        const uidvalidity = JUNK.test(folder) ? await imap.examine(folder).catch((e) => { if (!(e instanceof ImapError)) throw e; junkError = `${folder}: ${e.message}`; return null; }) : await imap.examine(folder);
+        if (uidvalidity === null) continue;
         const { data: st, error: stateError } = await supabase.from('mail_folder_state').select('*').eq('account_id', a.id).eq('folder', folder).maybeSingle();
         if (stateError) throw new Error(`read cursor: ${stateError.message}`);
         const fresh = !st || Number(st.uidvalidity) !== uidvalidity;
@@ -262,6 +266,9 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
           const read = await toRow(body.data, a, folder, uidvalidity, uid, big).catch(() => null);
           if (!read) return { reason: 'unreadable', envelope: await envelope(uid) };
           const { parsed, row } = read;
+          // Somebody writing as us to our own Junk folder is never us: such an email would pass for one we sent.
+          if (JUNK.test(folder) && /@brickandpane\.co\.uk$/i.test(row.from_addr ?? '')) return 'unknown';
+          if (JUNK.test(folder)) row.direction = 'in';
           // A delivery failure in a personal mailbox about an email the CRM does not have: nothing of it is kept.
           if (failure && !(await inCrm([row.classification_headers['original-message-id']].filter(Boolean)))) return 'unknown';
           const byMessageId = async () => {
@@ -374,7 +381,7 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
       }
       if (whole && learnt.length) await supabase.from('mail_backfill').upsert(learnt.map((addr) => ({ account_id: a.id, addr })), { onConflict: 'account_id,addr', ignoreDuplicates: true });
       const now = new Date().toISOString();
-      await supabase.from('mail_accounts').update({ last_run_at: now, last_ok_at: now, last_error: null }).eq('id', a.id);
+      await supabase.from('mail_accounts').update({ last_run_at: now, last_ok_at: now, last_error: junkError }).eq('id', a.id);
     } catch (e) {
       counts.failed++;
       await supabase.from('mail_accounts').update({ last_run_at: new Date().toISOString(), last_error: String((e as Error)?.message ?? e).slice(0, 500) }).eq('id', a.id);
