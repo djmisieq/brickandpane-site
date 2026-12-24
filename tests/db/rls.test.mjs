@@ -12,6 +12,8 @@ const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
 const S = '33333333-3333-3333-3333-333333333333'; // staff
 const O = '55555555-5555-5555-5555-555555555555'; // unrelated client
 
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0077_mail_classification_headers.sql', import.meta.url), 'utf8'));
+
 async function setup() {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
@@ -1620,4 +1622,27 @@ test('round 4 rest: private mailbox, shared on consent; handover confirmed by th
   assert.equal((await db.query('select count(*)::int n from public.payments_mismatch() where project_id = $1', [P])).rows[0].n, 1);
   await as(C);
   await fails('select * from public.payments_mismatch()');
+});
+
+test('mail: the list of unreadable emails is for staff, follows mailbox privacy and can be ticked off', async () => {
+  const { db, as, fails } = await setup();
+  const kate = '66666666-6666-6666-6666-666666666666';
+  await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk')", [kate]);
+  await db.query("update public.profiles set role = 'staff' where id = $1", [kate]);
+  await db.query(`insert into public.mail_unfetched (account_id, folder, uidvalidity, uid, reason, from_addr, subject)
+    select id, 'INBOX', 1, 7, 'body', 'client@example.test', address from public.mail_accounts where address in ('contact@brickandpane.co.uk', 'kate@brickandpane.co.uk')`);
+  const list = async () => (await db.query('select * from public.mail_unfetched_list()')).rows;
+  await as(A);
+  assert.equal((await list()).length, 0);
+  await fails('select * from public.mail_unfetched');
+  await as(S);
+  assert.deepEqual((await list()).map((r) => [r.account, r.retrying]), [['contact@brickandpane.co.uk', true]]);
+  await as(kate);
+  const mine = await list();
+  assert.deepEqual(mine.map((r) => r.account).sort(), ['contact@brickandpane.co.uk', 'kate@brickandpane.co.uk']);
+  const own = mine.find((r) => r.account.startsWith('kate@')).id;
+  await as(S); await fails('select public.mail_unfetched_checked($1)', [own]);
+  await as(A); await fails('select public.mail_unfetched_checked($1)', [own]);
+  await as(kate); await db.query('select public.mail_unfetched_checked($1)', [own]);
+  assert.deepEqual((await list()).map((r) => r.account), ['contact@brickandpane.co.uk']);
 });

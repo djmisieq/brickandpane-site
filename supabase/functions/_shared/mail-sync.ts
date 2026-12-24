@@ -5,7 +5,7 @@
 // from an address the CRM knows (a client on a project, an invitation, an enquiry, a contact the team added): their
 // headers are read first and the body of anything else is never downloaded.
 import PostalMime from 'npm:postal-mime@4.1.4';
-import { Imap, imapDate } from './imap.ts';
+import { type Fetched, Imap, imapDate, ImapError } from './imap.ts';
 import { attachmentsOf, displayName } from './mime.ts';
 
 export const HOST = 'imap.mail.ovh.net';
@@ -14,6 +14,8 @@ const CHUNK = 50;                       // UIDs looked at per round trip
 const BODIES_PER_RUN = 25;              // mails downloaded per run, all folders together (CPU limit of a function)
 const MAX_FETCH = 20 * 1024 * 1024;     // bigger: headers only, "open it in Zimbra"
 const TIME_BUDGET = 100_000;            // ms; the cron calls again in 5 minutes
+const RETRIES_PER_RUN = 5;              // emails on the waiting list (0077) tried again per run and folder
+const RETRY_DAYS = 3;                   // after that an unreadable email stays listed in the CRM, no longer tried
 
 export type Account = { id: string; address: string; mode: 'all' | 'known'; folders: string[]; since: string; enabled: boolean };
 type Addr = { address?: string; name?: string; group?: Addr[] };
@@ -63,10 +65,23 @@ export const fallbackAttachments = (parsed: any) => ((parsed?.attachments ?? [])
   .map((att) => ({ name: displayName(att.filename ?? ''), type: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType! : 'application/octet-stream', size: (att.content as ArrayBuffer)?.byteLength ?? 0, part: null, path: null }))
   .slice(0, 50);
 
+// Only retain headers used by mail rules. Other headers can contain personal
+// routing details, signatures or long transport traces.
+const CLASSIFICATION_HEADERS = new Set([
+  'auto-submitted', 'x-autoreply', 'list-id', 'precedence',
+  'content-type', 'return-path', 'original-message-id',
+]);
+
 // What the CRM keeps of one mail.
 export async function toRow(raw: Uint8Array, account: Account, folder: string, uidvalidity: number, uid: number, tooLarge: boolean) {
   const m = await PostalMime.parse(raw);
   const from = flat(m.from as Addr)[0] ?? { address: '', name: '' };
+  const classificationHeaders: Record<string, string> = {};
+  for (const { key, value } of m.headers ?? []) {
+    if (CLASSIFICATION_HEADERS.has(key) && !Object.hasOwn(classificationHeaders, key)) {
+      classificationHeaders[key] = value.trim().slice(0, 1000);
+    }
+  }
   return {
     parsed: m,
     row: {
@@ -74,6 +89,7 @@ export async function toRow(raw: Uint8Array, account: Account, folder: string, u
       message_id: m.messageId?.trim().slice(0, 500) || null,
       in_reply_to: m.inReplyTo?.trim().slice(0, 500) || null,
       refs: (m.references ?? '').slice(0, 4000),
+      classification_headers: classificationHeaders,
       direction: directionOf(from.address, account.address, folder, [...flat(m.to as Addr[]), ...flat(m.cc as Addr[])].map((a) => a.address)),
       from_addr: from.address, from_name: from.name.slice(0, 200),
       to_addrs: flat(m.to as Addr[]).map((a) => a.address).slice(0, 100),
@@ -114,10 +130,14 @@ export async function checkFlags(supabase: Db, imap: Imap, accountId: string, fo
   return changed;
 }
 
+// What happened to one email: kept (or already here), from people the CRM does not know, no longer in the folder, left
+// for the next run (the budget is used up), or unreadable for now.
+type Outcome = 'imported' | 'unknown' | 'gone' | 'stop' | { reason: 'headers' | 'body' | 'unreadable' | 'save'; envelope: Record<string, unknown> };
+
 export async function syncMail(supabase: Db, connect: (host: string) => Promise<Imap> = (h) => Imap.connect(h)) {
   if (Deno.env.get('MAIL_SYNC') === 'off') return { skipped: 'off' };
   const started = Date.now();
-  const counts = { accounts: 0, scanned: 0, saved: 0, skipped: 0, failed: 0, nopassword: 0 };
+  const counts = { accounts: 0, scanned: 0, saved: 0, skipped: 0, unfetched: 0, failed: 0, nopassword: 0 };
   const { data: accounts } = await supabase.from('mail_accounts').select('*').eq('enabled', true).order('created_at');
   let known: Known | null = null;
   let budget = BODIES_PER_RUN;
@@ -133,48 +153,127 @@ export async function syncMail(supabase: Db, connect: (host: string) => Promise<
       counts.accounts++;
       for (const folder of a.folders) {
         const uidvalidity = await imap.examine(folder);
-        const { data: st } = await supabase.from('mail_folder_state').select('*').eq('account_id', a.id).eq('folder', folder).maybeSingle();
+        const { data: st, error: stateError } = await supabase.from('mail_folder_state').select('*').eq('account_id', a.id).eq('folder', folder).maybeSingle();
+        if (stateError) throw new Error(`read cursor: ${stateError.message}`);
         const fresh = !st || Number(st.uidvalidity) !== uidvalidity;
         let last = fresh ? 0 : Number(st.last_uid);
         const uids = (fresh ? await imap.search(`SINCE ${imapDate(new Date(a.since))}`) : await imap.search(`UID ${last + 1}:*`)).filter((u) => u > last);
-        if (fresh) await supabase.from('mail_folder_state').upsert({ account_id: a.id, folder, uidvalidity, last_uid: 0 });
+        if (fresh) {
+          const { error } = await supabase.from('mail_folder_state').upsert({ account_id: a.id, folder, uidvalidity, last_uid: 0 });
+          if (error) throw new Error(`initialize cursor: ${error.message}`);
+          // The folder was numbered anew and is read again from the start: the old numbers on the waiting list mean nothing.
+          const old = await supabase.from('mail_unfetched').update({ resolved_at: new Date().toISOString(), outcome: 'gone' }).eq('account_id', a.id).eq('folder', folder).neq('uidvalidity', uidvalidity).is('resolved_at', null);
+          if (old.error) throw new Error(`clear waiting list: ${old.error.message}`);
+        }
+        const box = imap;
+        const headItems = a.mode === 'known' ? 'RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO CC)]' : 'RFC822.SIZE';
+        const outOfTime = () => Date.now() - started > TIME_BUDGET;
+        // One email. The server refusing just this one (NO) counts as "nothing came"; a lost connection still stops the run.
+        const one = async (uid: number, items: string): Promise<Fetched | null> => {
+          try { return (await box.fetch([uid], items)).find((f) => f.uid === uid) ?? null; }
+          catch (e) { if (e instanceof ImapError) return null; throw e; }
+        };
+        const present = async (uid: number) => (await box.search(`UID ${uid}`)).includes(uid);
+        // Who wrote it and about what, so a person can find it in Zimbra. Read only for an email the CRM may keep.
+        const envelope = async (uid: number) => {
+          const h = await one(uid, 'BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]');
+          const p = h?.data ? await PostalMime.parse(h.data).catch(() => null) : null;
+          if (!p) return {};
+          const from = flat(p.from as Addr)[0] ?? { address: '', name: '' };
+          const clean = (s: string, n: number) => s.split(String.fromCharCode(0)).join('').slice(0, n);
+          return { from_addr: clean(from.address, 320), from_name: clean(from.name, 200), subject: clean(p.subject ?? '', 500), sent_at: p.date && !isNaN(Date.parse(p.date)) ? new Date(p.date).toISOString() : null };
+        };
+        const take = async (uid: number, head?: Fetched): Promise<Outcome> => {
+          let h: Fetched | null = head ?? null;
+          if (!h || (a.mode === 'known' && !h.data)) h = await one(uid, headItems);
+          // Without its addresses an email of chris@ or kate@ may be private: nothing about it is written down.
+          if (!h || (a.mode === 'known' && !h.data)) return (await present(uid)) ? { reason: 'headers', envelope: {} } : 'gone';
+          if (a.mode === 'known') {
+            const hp = await PostalMime.parse(h.data!).catch(() => null);
+            if (!hp) return { reason: 'headers', envelope: {} };
+            const addresses = [...flat(hp.from as Addr), ...flat(hp.to as Addr[]), ...flat(hp.cc as Addr[])].map((x) => x.address);
+            if (!isKnown(known!, addresses)) return 'unknown';
+          }
+          if (budget <= 0 || outOfTime()) return 'stop';
+          budget--;
+          const big = h.size > MAX_FETCH;
+          const body = await one(uid, big ? 'BODY.PEEK[HEADER]' : 'BODY.PEEK[]');
+          if (!body?.data) return (await present(uid)) ? { reason: 'body', envelope: await envelope(uid) } : 'gone';
+          const read = await toRow(body.data, a, folder, uidvalidity, uid, big).catch(() => null);
+          if (!read) return { reason: 'unreadable', envelope: await envelope(uid) };
+          const { parsed, row } = read;
+          const byMessageId = async () => {
+            if (!row.message_id) return null;
+            const { data, error } = await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle();
+            if (error) throw new Error(`find mail: ${error.message}`);
+            return data;
+          };
+          let dup = await byMessageId();
+          if (!dup) {
+            // Where the attachments are, not their bytes: they stay in Zimbra (mail-attachment fetches one on demand).
+            const bs = await box.bodystructure(uid).catch(() => null);
+            const attachments = bs ? attachmentsOf(bs) : fallbackAttachments(parsed);
+            const ins = await supabase.from('mail_messages').insert({ ...row, attachments });
+            if (!ins.error) { counts.saved++; return 'imported'; }
+            // 22xxx / 23xxx: the database refuses the content of this one email. Anything else concerns them all.
+            if (ins.error.code !== '23505') {
+              if (/^2[23]/.test(String(ins.error.code ?? ''))) return { reason: 'save', envelope: await envelope(uid) };
+              throw new Error(`save: ${ins.error.message}`);
+            }
+            dup = await byMessageId();
+            if (!dup) {
+              const { data: existing, error } = await supabase.from('mail_messages').select('id')
+                .eq('account_id', a.id).eq('folder', folder).eq('uidvalidity', uidvalidity).eq('uid', uid).maybeSingle();
+              if (error || !existing) throw new Error(`verify duplicate: ${error?.message ?? ins.error.message}`);
+            }
+          }
+          // Already in the CRM from another mailbox: this mailbox and folder hold it too (0066).
+          if (dup) {
+            const { error } = await supabase.from('mail_message_boxes').upsert({ message_id: dup.id, account_id: a.id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
+            if (error) throw new Error(`save mailbox copy: ${error.message}`);
+          }
+          return 'imported';
+        };
+
         let stop = false;
+        const heldNow = new Set<number>();
         for (let i = 0; i < uids.length && !stop; i += CHUNK) {
           const chunk = uids.slice(i, i + CHUNK);
-          const heads = await imap.fetch(chunk, a.mode === 'known' ? 'RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO CC)]' : 'RFC822.SIZE');
+          // One email the server cannot read may make it refuse the whole group: then each is asked for on its own.
+          const heads = await box.fetch(chunk, headItems).catch((e) => { if (e instanceof ImapError) return [] as Fetched[]; throw e; });
           const byUid = new Map(heads.map((h) => [h.uid, h]));
           for (const uid of chunk) {
-            const h = byUid.get(uid);
+            if (outOfTime()) { stop = true; break; }
+            const got = await take(uid, byUid.get(uid));
+            if (got === 'stop') { stop = true; break; }
             counts.scanned++;
-            let wanted = !!h;
-            if (h && a.mode === 'known') {
-              const hp = h.data ? await PostalMime.parse(h.data) : null;
-              wanted = !!hp && isKnown(known!, [...flat(hp.from as Addr), ...flat(hp.to as Addr[]), ...flat(hp.cc as Addr[])].map((x) => x.address));
-            }
-            if (!wanted) { counts.skipped++; last = uid; continue; }
-            if (budget <= 0 || Date.now() - started > TIME_BUDGET) { stop = true; break; }
-            const big = h!.size > MAX_FETCH;
-            const [body] = await imap.fetch([uid], big ? 'BODY.PEEK[HEADER]' : 'BODY.PEEK[]');
-            if (body?.data) {
-              const { parsed, row } = await toRow(body.data, a, folder, uidvalidity, uid, big);
-              const dup = row.message_id ? (await supabase.from('mail_messages').select('id').eq('message_id', row.message_id).maybeSingle()).data : null;
-              // Already in the CRM from another mailbox: this mailbox and folder hold it too (0066).
-              if (dup) await supabase.from('mail_message_boxes').upsert({ message_id: dup.id, account_id: a.id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
-              if (!dup) {
-                // Where the attachments are, not their bytes: they stay in Zimbra (mail-attachment fetches one on demand).
-                const bs = await imap.bodystructure(uid).catch(() => null);
-                const attachments = bs ? attachmentsOf(bs) : fallbackAttachments(parsed);
-                const ins = await supabase.from('mail_messages').insert({ ...row, attachments });
-                if (ins.error && ins.error.code !== '23505') throw new Error(`save: ${ins.error.message}`);
-                if (!ins.error) counts.saved++;
-              }
-              budget--;
+            if (got === 'unknown') counts.skipped++;
+            // Unreadable: it goes on the waiting list first, only then does the cursor pass it. So one bad email neither
+            // disappears without a word nor keeps every later one out of the CRM.
+            if (typeof got === 'object') {
+              const now = new Date().toISOString();
+              const { error } = await supabase.from('mail_unfetched').upsert({ account_id: a.id, folder, uidvalidity, uid, reason: got.reason, ...got.envelope, tries: 1, first_at: now, last_at: now, resolved_at: null }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
+              if (error) throw new Error(`waiting list: ${error.message}`);
+              heldNow.add(uid); counts.unfetched++;
             }
             last = uid;
           }
-          await supabase.from('mail_folder_state').update({ last_uid: last }).eq('account_id', a.id).eq('folder', folder);
+          const { error } = await supabase.from('mail_folder_state').update({ last_uid: last }).eq('account_id', a.id).eq('folder', folder);
+          if (error) throw new Error(`save cursor: ${error.message}`);
         }
         if (stop) break;
+        // The waiting list, the longest untried first.
+        const { data: held, error: heldError } = await supabase.from('mail_unfetched').select('id, uid, tries').eq('account_id', a.id).eq('folder', folder).eq('uidvalidity', uidvalidity)
+          .is('resolved_at', null).gte('first_at', new Date(started - RETRY_DAYS * 864e5).toISOString()).order('last_at').limit(RETRIES_PER_RUN);
+        if (heldError) throw new Error(`read waiting list: ${heldError.message}`);
+        for (const w of (held ?? []) as { id: string; uid: number; tries: number }[]) {
+          if (heldNow.has(Number(w.uid))) continue;
+          const got = await take(Number(w.uid));
+          if (got === 'stop') break;
+          const now = new Date().toISOString();
+          const { error } = await supabase.from('mail_unfetched').update(typeof got === 'object' ? { reason: got.reason, ...got.envelope, tries: w.tries + 1, last_at: now } : { resolved_at: now, last_at: now, outcome: got }).eq('id', w.id);
+          if (error) throw new Error(`waiting list: ${error.message}`);
+        }
         // What Zimbra says about the mails the CRM already has here (0061): read or answered in the webmail, or no longer
         // in this folder (moved or deleted). EXAMINE + UID SEARCH ALL + UID FETCH (FLAGS): nothing in the mailbox changes.
         await checkFlags(supabase, imap, a.id, folder, uidvalidity).catch((e) => console.log(JSON.stringify({ flags: 'failed', error: String(e?.message ?? e).slice(0, 200) })));

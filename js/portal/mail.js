@@ -4,7 +4,7 @@
 // Writing (reply, reply all, forward, new) is one composer, js/portal/mail-compose.js: nothing goes until the person
 // checks it on the "Check and send" screen and presses Send there (mail-send gets confirm:true only from that button).
 import { store } from './store.js';
-import { esc, fmtDate, ago, $, $$, toast } from './core.js';
+import { esc, fmtDate, fmtDay, ago, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
@@ -326,13 +326,19 @@ function settingsHtml(accounts, contacts, projects, my = { signature: '', templa
     </form>`;
 }
 
+// Emails that did not come in from Zimbra (0077): who, about what and when, so they can be found there.
+const heldHtml = (held) => (held.length ? `<section class="callout mx-held" aria-labelledby="mx-held-h"><h2 class="panel-h" id="mx-held-h">${tr('Not read into the CRM: open these in Zimbra')}</h2>
+      <ul class="mail-accounts">${held.map((h) => `<li><strong>${esc(h.from_name || h.from_addr || tr('Sender not known'))}</strong> <span class="note">${esc([h.subject, fmtDay(h.sent_at || h.first_at), h.account, tr(h.retrying ? 'we keep trying' : 'no longer tried')].filter(Boolean).join(' · '))}</span>
+        <button type="button" class="q-link" data-mx-held="${esc(h.id)}">${tr('Checked in Zimbra')}</button></li>`).join('')}</ul></section>` : '');
+
 let settingsOpen = false;
 let replyTimer = null;
 export async function mailView(app, switcher) {
   document.title = `${tr('Email')} | CRM`;
-  const [list, accounts, projects, contacts, my] = await Promise.all([
+  const [list, accounts, projects, contacts, my, held] = await Promise.all([
     fetchMail().catch(() => []), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
     store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
+    store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [],
   ]);
   await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
@@ -362,6 +368,7 @@ export async function mailView(app, switcher) {
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
       <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my)}</section>
+      ${heldHtml(held)}
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
         ${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
@@ -386,6 +393,7 @@ export async function mailView(app, switcher) {
   // Picking a mailbox closes the settings panel, so the list is back at the top (BP-R3-24).
   $('[data-mx-older]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; mailLim = Math.min(mailLim + 500, 3000); again(); });
   $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; settingsOpen = false; again(); }));
+  $$('[data-mx-held]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.mailUnfetchedChecked(b.dataset.mxHeld); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const on = e.currentTarget.checked; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { e.currentTarget.checked = !on; toast(tr(err.message), { tone: 'error' }); } });
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));

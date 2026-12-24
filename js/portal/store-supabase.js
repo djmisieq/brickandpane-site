@@ -451,6 +451,9 @@ export const store = {
   async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
   // The mailboxes this person may see (0075, BP-R4-23): shared ones, their own, a colleague's they chose to share.
   async mailAccounts() { const { data, error } = await sb.rpc('mail_boxes_visible'); if (!error) return data || []; return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
+  // Emails the mailbox server would not hand over (0077). Without the migration there is no list.
+  async mailUnfetched() { const { data, error } = await sb.rpc('mail_unfetched_list'); return error ? [] : data || []; },
+  async mailUnfetchedChecked(id) { ok(await sb.rpc('mail_unfetched_checked', { mid: id })); emit(); },
   // Every company address, private or not: for writing to a colleague, not for reading their mail.
   async teamAddresses() { return (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address); },
   // The client's answer to a handover record (0075, BP-R4-20).

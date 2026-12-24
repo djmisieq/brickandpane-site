@@ -2,7 +2,7 @@
 // kate@ never downloaded, each mail kept once. Run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
 import { deepStrictEqual as eq, ok as assert } from 'node:assert/strict';
 import { Imap, imapDate, type Conn } from './imap.ts';
-import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail } from './mail-sync.ts';
+import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
 import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, qpDecode, safeResponseType } from './mime.ts';
 import { cleanRef, FileError, Loader } from './mail-files.ts';
 
@@ -10,9 +10,24 @@ const enc = new TextEncoder();
 const mail = (from: string, to: string, subject: string, id: string, body = 'Hello') =>
   `From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\nMessage-ID: <${id}>\r\nDate: Mon, 23 Nov 2026 10:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`;
 
+Deno.test('mail import retains only the headers needed to classify replies and reports', async () => {
+  const raw = 'From: customer@example.test\r\nTo: contact@brickandpane.co.uk\r\n' +
+    'Subject: (TEST) Out of office\r\nMessage-ID: <reply@example.test>\r\n' +
+    'In-Reply-To: <original@example.test>\r\nAuto-Submitted: auto-replied\r\n' +
+    'X-Autoreply: yes\r\nList-ID: <example.test>\r\nPrecedence: bulk\r\n' +
+    'Received: an unrelated transport trace\r\n\r\nBack tomorrow.';
+  const account = { id: 'a1', address: 'contact@brickandpane.co.uk', mode: 'all' as const, folders: ['INBOX'], since: '2026-11-30', enabled: true };
+  const { row } = await toRow(enc.encode(raw), account, 'INBOX', 1, 2, false);
+  eq(row.in_reply_to, '<original@example.test>');
+  eq(row.classification_headers, {
+    'auto-submitted': 'auto-replied', 'x-autoreply': 'yes',
+    'list-id': '<example.test>', precedence: 'bulk',
+  });
+});
+
 // A fake IMAP server: folders of {uid, raw}; answers in 7-byte pieces so literals cross chunk borders.
 // A message may carry its BODYSTRUCTURE (bs) and its encoded MIME parts by section (parts).
-type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string>; flags?: string };
+type Msg = { uid: number; raw: string; bs?: string; parts?: Record<string, string>; flags?: string; bodyUnavailable?: boolean; refused?: boolean };
 function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity = 77) {
   let push!: (b: Uint8Array) => void;
   const readable = new ReadableStream<Uint8Array>({ start(c) { push = (b) => { for (let i = 0; i < b.length; i += 7) c.enqueue(b.slice(i, i + 7)); }; } });
@@ -40,6 +55,8 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
       if (/^UID FETCH/i.test(cmd)) {
         const ids = cmd.match(/^UID FETCH ([\d,]+)/i)![1].split(',').map(Number);
         let out = '';
+        // Zimbra answers NO to a FETCH that includes an email whose file it cannot read.
+        if (!/\(UID FLAGS\)/i.test(cmd) && current.some((x) => x.refused && ids.includes(x.uid))) return send(`${tag} NO FETCH failed\r\n`);
         if (/\(UID FLAGS\)/i.test(cmd)) {
           for (const [n, msg] of current.entries()) if (ids.includes(msg.uid)) out += `* ${n + 1} FETCH (UID ${msg.uid} FLAGS (${msg.flags ?? ''}))\r\n`;
           return send(`${out}${tag} OK\r\n`);
@@ -60,7 +77,7 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
           if (!ids.includes(msg.uid)) continue;
           const head = msg.raw.split('\r\n\r\n')[0] + '\r\n\r\n';
           const part = /HEADER\.FIELDS/i.test(cmd) ? head.split('\r\n').filter((l) => new RegExp(`^(${cmd.match(/HEADER\.FIELDS \(([^)]*)\)/i)![1].split(' ').join('|')}):`, 'i').test(l)).join('\r\n') + '\r\n\r\n'
-            : /BODY\.PEEK\[HEADER\]/i.test(cmd) ? head : /BODY\.PEEK\[\]/i.test(cmd) ? msg.raw : null;
+            : /BODY\.PEEK\[HEADER\]/i.test(cmd) ? head : /BODY\.PEEK\[\]/i.test(cmd) && !msg.bodyUnavailable ? msg.raw : null;
           const bytes = part === null ? null : enc.encode(part);
           out += `* ${n + 1} FETCH (UID ${msg.uid} RFC822.SIZE ${msg.raw.length}${bytes ? ` BODY[] {${bytes.length}}\r\n${part}` : ''})\r\n`;
         }
@@ -80,27 +97,32 @@ function fakeDb(known: string[]) {
       { id: 'a1', address: 'contact@brickandpane.co.uk', mode: 'all', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '1' },
       { id: 'a2', address: 'kate@brickandpane.co.uk', mode: 'known', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '2' },
     ],
-    mail_folder_state: [], mail_messages: [], mail_header_scan: [], mail_message_boxes: [],
+    mail_folder_state: [], mail_messages: [], mail_header_scan: [], mail_message_boxes: [], mail_unfetched: [],
   };
   const uploads: string[] = [];
   const q = (name: string) => {
     let rows = () => t[name];
     const filters: [string, unknown][] = [];
-    const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v);
+    const tests: ((r: Record<string, unknown>) => boolean)[] = [];
+    const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v) && tests.every((f) => f(r));
     let op: 'select' | 'update' = 'select'; let patch: Record<string, unknown> = {};
     const b = {
       select: () => b, order: () => b, limit: () => b,
       eq: (k: string, v: unknown) => { filters.push([k, v]); return b; },
+      neq: (k: string, v: unknown) => { tests.push((r) => r[k] !== v); return b; },
+      is: (k: string, v: unknown) => { tests.push((r) => (r[k] ?? null) === v); return b; },
+      gte: (k: string, v: string) => { tests.push((r) => String(r[k]) >= v); return b; },
       maybeSingle: async () => ({ data: rows().find(match) ?? null }),
       update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return b; },
-      upsert: async (rs: Record<string, unknown> | Record<string, unknown>[]) => {
+      upsert: async (rs: Record<string, unknown> | Record<string, unknown>[], opts: { ignoreDuplicates?: boolean } = {}) => {
         for (const r of Array.isArray(rs) ? rs : [rs]) {
           const key = (x: Record<string, unknown>) => [x.account_id ?? x.account, x.folder, x.uid ?? ''].join('|');
-          const i = rows().findIndex((x) => key(x) === key(r)); if (i >= 0) rows()[i] = r; else rows().push(r);
+          const i = rows().findIndex((x) => key(x) === key(r)); if (i < 0) rows().push({ id: crypto.randomUUID(), ...r }); else if (!opts.ignoreDuplicates) rows()[i] = r;
         }
         return { error: null };
       },
       insert: async (r: Record<string, unknown>) => {
+        if (String(r.subject).includes('refused by the database')) return { error: { code: '22P05', message: 'unsupported Unicode escape sequence' } };
         if (r.message_id && rows().some((x) => x.message_id === r.message_id)) return { error: { code: '23505', message: 'dup' } };
         rows().push({ id: r.id ?? crypto.randomUUID(), ...r }); return { error: null };
       },
@@ -201,6 +223,92 @@ Deno.test('sync: contact@ whole, kate@ only known people, read only, each mail o
     eq(m2.in_mailbox, false);
     assert(!logs.flat().some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT /i.test(c)), 'flags are only read');
   } finally { Deno.env.get = get; }
+});
+
+// One mailbox, run after run, against the same folders.
+async function oneBox(address: string, folders: Record<string, Msg[]>, known: string[] = []) {
+  const db = fakeDb(known);
+  db.t.mail_accounts = db.t.mail_accounts.filter((x) => x.address === address);
+  const box = { uidvalidity: 77, log: [] as string[] };
+  const connect = async () => {
+    const server = fakeServer(folders, box.log, box.uidvalidity);
+    const imap = new Imap(server.conn);
+    server.hello();
+    await imap.readResponse();
+    return imap;
+  };
+  const run = async () => {
+    const env = Deno.env.get;
+    Deno.env.get = (key) => key.startsWith('MAIL_PASSWORD_') ? 'test' : undefined;
+    try { return await syncMail(db, connect) as Record<string, number>; } finally { Deno.env.get = env; }
+  };
+  return { db, box, run, subjects: () => db.t.mail_messages.map((m) => m.subject), cursor: () => db.t.mail_folder_state.map((s) => `${s.folder}:${s.last_uid}`) };
+}
+const ours = 'contact@brickandpane.co.uk';
+
+for (const how of ['bodyUnavailable', 'refused'] as const) {
+  Deno.test(`sync: an unreadable email (${how}) waits on a list, the rest of the mailbox comes in, and it is imported later`, async () => {
+    const bad: Msg = { uid: 3, raw: mail('New client <new@example.test>', ours, '(TEST) Sash windows', 'bad@example.test'), [how]: true };
+    const m = await oneBox(ours, {
+      INBOX: [bad, { uid: 4, raw: mail('client@example.test', ours, 'Next enquiry', 'next@example.test') }],
+      Sent: [{ uid: 1, raw: mail(ours, 'client@example.test', 'Our reply', 'sent@example.test') }],
+    });
+    const first = await m.run();
+    eq([first.saved, first.unfetched, first.failed], [2, 1, 0]);
+    eq(m.subjects(), ['Next enquiry', 'Our reply']);
+    eq(m.cursor(), ['INBOX:4', 'Sent:1']);
+    const w = m.db.t.mail_unfetched[0];
+    eq([m.db.t.mail_unfetched.length, w.uid, w.tries, w.resolved_at], [1, 3, 1, null]);
+    // The body alone is missing: the sender and the subject say what to look for in Zimbra.
+    if (how === 'bodyUnavailable') eq([w.reason, w.from_addr, w.from_name, w.subject], ['body', 'new@example.test', 'New client', '(TEST) Sash windows']);
+    const second = await m.run();
+    eq([second.saved, second.failed, w.tries, w.resolved_at], [0, 0, 2, null]);
+    bad[how] = false;
+    const third = await m.run();
+    eq([third.saved, w.outcome, m.subjects().includes('(TEST) Sash windows')], [1, 'imported', true]);
+    eq((await m.run()).saved, 0);
+    eq(m.db.t.mail_unfetched.length, 1);
+    assert(!m.box.log.some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT |\bBODY\[/i.test(c)), 'read-only commands');
+  });
+}
+
+Deno.test('sync: a waiting email deleted in Zimbra, or a folder numbered anew, leaves the list', async () => {
+  const folders: Record<string, Msg[]> = { INBOX: [{ uid: 3, raw: mail('a@example.test', ours, 'One', 'one@example.test'), refused: true }, { uid: 5, raw: mail('b@example.test', ours, 'Two', 'two@example.test'), refused: true }], Sent: [] };
+  const m = await oneBox(ours, folders);
+  await m.run();
+  folders.INBOX.shift();
+  await m.run();
+  eq(m.db.t.mail_unfetched.map((w) => [w.uid, w.outcome ?? null]), [[3, 'gone'], [5, null]]);
+  m.box.uidvalidity = 78; folders.INBOX[0].refused = false;
+  await m.run();
+  eq([m.db.t.mail_unfetched[1].outcome, m.subjects()], ['gone', ['Two']]);
+});
+
+Deno.test('sync: after three days an unreadable email is no longer tried and stays on the list', async () => {
+  const m = await oneBox(ours, { INBOX: [{ uid: 3, raw: mail('a@example.test', ours, 'One', 'one@example.test'), bodyUnavailable: true }], Sent: [] });
+  await m.run();
+  const w = m.db.t.mail_unfetched[0];
+  w.first_at = new Date(Date.now() - 4 * 864e5).toISOString();
+  await m.run();
+  eq([w.tries, w.resolved_at], [1, null]);
+});
+
+Deno.test('sync: an email the database refuses waits on the list too', async () => {
+  const m = await oneBox(ours, { INBOX: [{ uid: 3, raw: mail('a@example.test', ours, 'refused by the database', 'one@example.test') }, { uid: 4, raw: mail('b@example.test', ours, 'Two', 'two@example.test') }], Sent: [] });
+  eq((await m.run()).failed, 0);
+  eq([m.subjects(), m.db.t.mail_unfetched.map((w) => w.reason)], [['Two'], ['save']]);
+});
+
+Deno.test('sync: kate@ - an unreadable private email leaves no name or subject on the list, and is never kept', async () => {
+  const mum: Msg = { uid: 5, raw: mail('Mum <mum@example.test>', 'kate@brickandpane.co.uk', 'Sunday lunch', 'p1@example.test', 'PRIVATE'), refused: true };
+  const m = await oneBox('kate@brickandpane.co.uk', { INBOX: [mum, { uid: 6, raw: mail('jan@okna.pl', 'kate@brickandpane.co.uk', 'Offer', 'o1@example.test') }], Sent: [] }, ['@okna.pl']);
+  await m.run();
+  eq(m.subjects(), ['Offer']);
+  assert(!/mum|lunch|PRIVATE/i.test(JSON.stringify(m.db.t.mail_unfetched)), 'nothing about the private email is written down');
+  mum.refused = false;
+  await m.run();
+  eq([m.db.t.mail_unfetched[0].outcome, m.subjects()], ['unknown', ['Offer']]);
+  assert(!m.box.log.some((c) => /UID FETCH 5 \(UID BODY\.PEEK\[\]\)/.test(c)), 'its body is never fetched');
 });
 
 Deno.test('header review: kate@ mail with unknown people, headers only, nothing else', async () => {

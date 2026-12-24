@@ -263,3 +263,24 @@ test('mail client: screenshots for review', async ({ page }) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/mail-${w}-review.png` });
 });
+
+test('emails that did not come in from Zimbra are listed until someone ticks them off', async ({ page }) => {
+  await staffOn(page);
+  await expect(page.locator('.mx-held')).toHaveCount(0);
+  await page.evaluate(() => {
+    const k = 'bp-portal-demo-v5', s = JSON.parse(localStorage.getItem(k)), at = new Date().toISOString();
+    s.mailUnfetched = [
+      { id: 'u1', account: 'contact@brickandpane.co.uk', folder: 'INBOX', from_addr: 'new@example.test', from_name: 'New client', subject: 'Sash windows', sent_at: at, first_at: at, retrying: true },
+      { id: 'u2', account: 'contact@brickandpane.co.uk', folder: 'INBOX', from_addr: '', from_name: '', subject: '', sent_at: null, first_at: at, retrying: false }];
+    localStorage.setItem(k, JSON.stringify(s));
+  });
+  await page.reload();
+  const items = page.locator('.mx-held li');
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText('New client');
+  await expect(items.first()).toContainText('Sash windows');
+  await expect(items.nth(1)).toContainText('Sender not known');
+  await items.first().locator('[data-mx-held]').click();
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText('no longer tried');
+});
