@@ -91,3 +91,15 @@ test('mail Junk: shows under Spam, is not waiting for us, and one click brings i
   if (await page.locator('[data-mx-back]').isVisible()) await page.locator('[data-mx-back]').click();
   await page.locator('[data-mx-queue="us"]').click(); await expect(row('Quote please')).toHaveCount(1);
 });
+
+test('the sign-in screen promises only what the portal does: nothing approved online, no automatic emails, no scrollbar', async ({ page }) => {
+  for (const url of ['/login.html', '/pl/login.html']) {
+    await page.goto(url);
+    const list = page.locator('#auth .checklist');
+    await expect(list.locator('li')).toHaveCount(6);
+    await expect(list).not.toContainText(/approve|accept|get an email|akceptuj|zatwierd|dostajesz e-mail/i);
+    const tabs = page.locator('.auth-card .tabs');
+    expect(await tabs.evaluate((el) => getComputedStyle(el).overflowY)).toBe('hidden'); // was auto: 1px of overflow drew a scrollbar
+    expect(await tabs.evaluate((el) => el.offsetWidth - el.clientWidth)).toBe(0);
+  }
+});
