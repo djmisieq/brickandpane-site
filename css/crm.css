@@ -1710,7 +1710,7 @@ body.crm .mx-rv-files{list-style:none;margin:0;padding:0;display:grid;gap:6px;wi
 body.crm .mx-rv-files li{display:flex;align-items:center;gap:10px;min-width:0}
 body.crm .mx-rv-files li>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:.875rem}
 body.crm .mx-rv-files .mx-fb{min-width:28px;height:28px}
-body.crm .mx-rv-text{margin:14px 0 10px;padding:14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-height:40vh;overflow-y:auto}
+body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-height:40vh;overflow-y:auto}
 @media (max-width:767px){
   .mx-cwrap{align-items:flex-end;justify-content:stretch}
   body.crm .mx-compose{width:100%;height:auto;max-height:94dvh;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:mx-up .24s var(--ease,ease);transition:transform .2s ease}

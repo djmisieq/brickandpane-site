@@ -585,7 +585,13 @@ export const store = {
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
     s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
-    save(s); return { result: 'sent', message_id, appended_to: 'Sent' };
+    save(s);
+    // Mirrors crm_private.offer_went() (0083): an email with a quotation in force moves the project to "Quote issued".
+    const outs = [...list(to), ...list(cc)].filter((a) => !/@brickandpane\.co\.uk$/i.test(a) && !s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a.toLowerCase() || (c.match.startsWith('@') && a.toLowerCase().endsWith(c.match)))));
+    const offer = outs.length && s.documents.find((d) => d.kind === 'quote' && Number(d.amount) > 0 && !d.superseded_at && kept.some((k) => k.document_id === d.id));
+    const pr = offer && s.projects.find((p) => p.id === offer.project_id);
+    if (pr && ['submitted', 'in_review', 'clarification'].includes(pr.stage)) await store.setStage(pr.id, 'quote_issued', { note: 'Quotation is in Documents.', visible: offer.visible_to_client, next_step: 'Review the quotation and accept it, or ask for changes.' });
+    return { result: 'sent', message_id, appended_to: 'Sent' };
   },
   // Opening an attachment in demo mode: a small PDF or Word file made in the browser (nothing is stored).
   async mailAttachment(messageId, index, depth = 0) {

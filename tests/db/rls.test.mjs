@@ -2000,3 +2000,76 @@ test('mail project: a client with an account owns it; no supplier, no second enq
   await db.exec('reset role');
   assert.equal((await db.query('select count(*)::int n from public.projects')).rows[0].n, n);
 });
+
+// ---------- the price rule: "Quote issued" only with an emailed quotation (0083) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0083_mail_offer_rule.sql', import.meta.url), 'utf8'));
+
+async function offers() {
+  const x = await queue(); const { db, as } = x; let n = 0;
+  const now = (await db.query("select now() - interval '1 hour' t")).rows[0].t.toISOString();
+  const project = async (stage = 'in_review') => { await as(S); const id = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) offer', $1) returning id", [S])).rows[0].id; if (stage !== 'submitted') await db.query('select public.set_stage($1, $2)', [id, stage]); return id; };
+  const doc = async (pid, { amount = 1000, kind = 'quote', path = 'q.pdf', version = '', quote = null, visible = true } = {}) => { await as(S); return (await db.query("insert into public.documents (project_id, kind, title, version, amount, storage_path, uploaded_by, quote_id, visible_to_client, approval) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending') returning id", [pid, kind, `Quotation ${n += 1}`, version, amount, `${pid}/${path}`, S, quote, visible])).rows[0].id; };
+  const send = (docId, extra = {}) => x.mail({ at: now, out: true, folder: 'CRM', subject: `Quotation ${n += 1}`, to: ['client@example.test'], files: [{ kind: 'doc', document_id: docId, name: 'q.pdf', type: 'application/pdf' }], ...extra });
+  const stage = async (pid) => { await db.exec('reset role'); return (await db.query('select stage from public.projects where id = $1', [pid])).rows[0].stage; };
+  return { ...x, now, project, doc, send, stage };
+}
+
+test('mail offer: only an emailed quotation with an amount and its PDF moves the project, and only forward', async () => {
+  const { db, project, doc, send, stage } = await offers();
+  const p = await project(), d = await doc(p);
+  assert.equal(await stage(p), 'in_review'); // saved in the CRM: nothing has gone to the client yet
+  await send(d);
+  assert.equal(await stage(p), 'quote_issued');
+  const e = (await db.query('select from_stage, to_stage, visible_to_client v from public.stage_events where project_id = $1 order by created_at desc limit 1', [p])).rows[0];
+  assert.deepEqual(e, { from_stage: 'in_review', to_stage: 'quote_issued', v: true });
+  const row = (await db.query('select next_step, next_step_stage from public.projects where id = $1', [p])).rows[0];
+  assert.match(row.next_step, /^Review the quotation/); assert.equal(row.next_step_stage, 'quote_issued');
+  await send(d); // sent again: no second event
+  assert.equal((await db.query("select count(*)::int n from public.stage_events where project_id = $1 and to_stage = 'quote_issued'", [p])).rows[0].n, 1);
+  // No amount, an amount of 0, not a PDF, not a quotation, an old revision.
+  for (const [bad, why] of [[{ amount: null }, 'no amount'], [{ amount: 0 }, 'zero'], [{ path: 'q.docx' }, 'not a PDF'], [{ kind: 'drawing' }, 'a drawing']]) {
+    const q = await project(); await send(await doc(q, bad)); assert.equal(await stage(q), 'in_review', why);
+  }
+  const r = await project(), old = await doc(r); await db.exec('reset role'); await db.query('update public.documents set superseded_at = now() where id = $1', [old]); await send(old);
+  assert.equal(await stage(r), 'in_review');
+  // Never back, never out of a stop.
+  for (const s of ['accepted', 'production', 'on_hold', 'closed']) { const q = await project(s); await send(await doc(q)); assert.equal(await stage(q), s); }
+  // Not seen by the client: the stage moves, the client is told nothing about Documents.
+  const h = await project('submitted'); await send(await doc(h, { visible: false }));
+  assert.equal(await stage(h), 'quote_issued');
+  assert.deepEqual((await db.query("select note, visible_to_client v from public.stage_events where project_id = $1 and to_stage = 'quote_issued'", [h])).rows, [{ note: 'Quotation sent by email.', v: false }]);
+});
+
+test('mail offer: not to a supplier or to ourselves; a client’s own email never counts', async () => {
+  const { db, project, doc, send, stage, mail, now } = await offers();
+  await db.exec("reset role; insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  const p = await project(), d = await doc(p);
+  await send(d, { to: ['jan@okna.test'] }); assert.equal(await stage(p), 'in_review');
+  await send(d, { to: ['kate@brickandpane.co.uk'] }); assert.equal(await stage(p), 'in_review');
+  await mail({ at: now, from: 'client@example.test', files: [{ kind: 'doc', document_id: d, name: 'q.pdf' }] }); assert.equal(await stage(p), 'in_review');
+  await send(d, { to: ['jan@okna.test', 'client@example.test'] }); assert.equal(await stage(p), 'quote_issued');
+});
+
+test('mail offer: a quotation sent from Zimbra is known by its file name, recorded before or after', async () => {
+  const { db, as, project, doc, stage, mail, now } = await offers();
+  const recorded = async (pid, ref, name) => {
+    await as(S); const q = (await db.query("insert into public.quotes (id, reference, data) values (gen_random_uuid(), $1, '{}') returning id", [ref])).rows[0].id;
+    await db.query("insert into public.quote_sends (quote_id, project_id, reference, revision, kind, total, vat_rate, pdf_path, pdf_name, snapshot, sent_on) select $1, $2, $3, '00', 'new', 1200, 20, 'q/x.pdf', $4, '{}', current_date", [q, pid, ref, name]);
+    return q;
+  };
+  const zimbra = (name, extra = {}) => mail({ at: now, out: true, to: ['client@example.test'], subject: name, files: [{ name, type: 'application/pdf', part: '2' }], ...extra });
+  const a = await project(), qa = await recorded(a, 'BPQ-7001', 'Brick-and-Pane-BPQ-7001-rev00.pdf'); await doc(a, { quote: qa });
+  await zimbra('Drawings.pdf'); assert.equal(await stage(a), 'in_review');
+  await zimbra('Brick-and-Pane-BPQ-7001-rev00.pdf'); assert.equal(await stage(a), 'quote_issued');
+  // Sent first, put on the project afterwards.
+  const b = await project(); await zimbra('Brick-and-Pane-BPQ-7002-rev00.pdf');
+  await doc(b, { quote: await recorded(b, 'BPQ-7002', 'Brick-and-Pane-BPQ-7002-rev00.pdf') });
+  assert.equal(await stage(b), 'quote_issued');
+  // A name without the number says nothing unless the email is on that project.
+  const c = await project(); const m = await zimbra('estimate.pdf');
+  const qc = await recorded(c, 'BPQ-7003', 'estimate.pdf'); await doc(c, { quote: qc });
+  assert.equal(await stage(c), 'in_review');
+  await db.exec('reset role; alter table public.mail_messages disable trigger user'); await db.query('update public.mail_messages set project_id = $1 where id = $2', [c, m.id]); await db.exec('alter table public.mail_messages enable trigger user');
+  await doc(c, { quote: qc });
+  assert.equal(await stage(c), 'quote_issued');
+});

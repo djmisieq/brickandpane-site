@@ -876,6 +876,8 @@ test('a quote started on a project goes out without a HubSpot deal: PDF in Docum
   await expect(page.locator('[data-b="q:projectId"] option:checked')).toContainText('Garden room, Dulwich');
   await expect(page.locator('[data-b="q:customerName"]')).not.toHaveValue('');
   const ref = await page.locator('[data-b="q:reference"]').inputValue();
+  await page.locator('[data-act="step"][data-v="products"]').click();
+  await page.locator('[data-b$=":unitPrice"]').first().fill('1000');
   await page.locator('[data-act="step"][data-v="offer"]').click();
   const send = page.locator('#q-send');
   await expect(send).toContainText('Garden room, Dulwich');
@@ -886,6 +888,19 @@ test('a quote started on a project goes out without a HubSpot deal: PDF in Docum
   await send.locator('[data-act="send-go"]').click();
   await expect(page.locator('.toast').last()).toContainText('the client can accept it in Documents');
   await expect(send.locator('.q-sends li')).toContainText('No HubSpot deal');
+  // Saving sends nothing, so the stage waits; the email with the PDF moves it (the price rule, 0083).
+  const stageNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).projects.find((x) => x.name === 'Garden room, Dulwich').stage);
+  expect(await stageNow()).toBe('submitted');
+  await send.locator('[data-act="send-mail"]').click();
+  const mail = page.locator('[data-mx-compose]');
+  await expect(mail.locator('#mx-c-subj')).toHaveValue(`Quotation ${ref}`);
+  await expect(mail.locator('[data-pick^="doc:"]:checked')).toHaveCount(1);
+  if (!(await mail.locator('.mx-rchip').count())) { await mail.locator('#mx-c-to').fill('jo@example.com'); await mail.locator('#mx-c-to').press('Enter'); }
+  await mail.locator('[data-mx-review]').click();
+  await expect(mail.locator('[data-mx-offer]')).toContainText('the project moves to “Quote issued”');
+  await mail.locator('[data-mx-send]').click();
+  await expect(mail).toHaveCount(0);
+  expect(await stageNow()).toBe('quote_issued');
   // Back on the project: the quote is listed, the PDF is in Documents for approval, the stage moved.
   await send.locator('a', { hasText: 'Garden room, Dulwich' }).click();
   await expect(page.locator('[data-project-quotes]')).toContainText(ref);

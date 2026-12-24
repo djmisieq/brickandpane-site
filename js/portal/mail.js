@@ -9,7 +9,7 @@ import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
 import { threads } from './mail-threads.js';
-import { compose, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
+import { compose, currentOffer, offerText, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
 
 const KINDS = { client: 'Client', supplier: 'Supplier', other: 'Other' };
 
@@ -346,6 +346,7 @@ function pane(t, projects) {
         <div class="mx-more-m">
           ${lastIn ? `<button type="button" class="linkish" data-mx-unread>${MI.undo}<span>${tr('Mark as unread')}</span></button>` : ''}
           ${ps.length && canProject(t) ? `<button type="button" class="linkish" data-mx-project>${MI.pen}<span>${tr('Start a new project')}</span></button>` : ''}
+          ${ps.length && lastIn && !ofSupplier(t) ? `<button type="button" class="linkish" data-mx-offer-reply>${MI.clip}<span>${tr('Reply with the quotation')}</span></button>` : ''}
           ${ps.length ? `<button type="button" class="linkish" data-mx-unpin>${MI.hide}<span>${tr('Unpin from the project')}</span></button>` : ''}
           <button type="button" class="linkish" data-mx-archive="${t.archived ? '' : '1'}">${MI.done}<span>${tr(t.archived ? 'Back from the archive' : 'Archive')}</span></button>
           <button type="button" class="linkish" data-mx-print>${MI.pen}<span>${tr('Print')}</span></button>
@@ -574,6 +575,17 @@ export async function mailView(app, switcher) {
     $('[data-mx-made]', read)?.addEventListener('submit', async (e) => {
       e.preventDefault(); const name = e.currentTarget.name.value.trim(); if (!name) return;
       try { if (name !== made.name) await store.updateProject(made.id, { name }); made = null; toast(tr('Project name saved.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    });
+    // The quotation in force, attached to our answer (0083).
+    $('[data-mx-offer-reply]', read)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        for (const pid of t.projects) {
+          const d = await currentOffer(pid);
+          if (d) { claim('reply'); await compose({ mode: 'reply', m: target, pid, thread: t.id, threadIds: ids, lead: offerText(d), attach: [d.id] }); return; }
+        }
+        toast(tr('This project has no current quotation with an amount. Make one in Quotes and put it on the project.'), { tone: 'error' });
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
     });
     // Unpin, archive, print (BP-K-58/10); save a file in the project's Documents (BP-K-08).
     $('[data-mx-unpin]', read)?.addEventListener('click', async () => { try { await store.unpinMail(t.ms.map((m) => m.id)); toast(tr('Unpinned: on no project, and it will not be matched again.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } });
