@@ -1061,7 +1061,7 @@ test('automation rules: a late enquiry, a silent client, a booking and a late pa
   assert.equal((await db.query('select * from public.automation_runs')).rows.length, 0);
   await db.query(`update public.automation_rules set active = false`);
   await as(S);
-  assert.equal((await db.query('select count(*)::int n from public.automation_rules where active')).rows[0].n, 4);
+  assert.equal((await db.query('select count(*)::int n from public.automation_rules where active')).rows[0].n, 6); // seven rules (0051, 0091), one switched off
 });
 
 // 0053 (UX audit U3): snoozed notifications, mail dealt with, the team's own project fields; staff only.
@@ -2343,4 +2343,168 @@ test('portal answer: the answer from Email is a message in the portal, without a
   const bell = (await db.query("select emailed_at from public.notifications where user_id = $1 and project_id = $2 and type = 'message' order by created_at desc limit 1", [C, p])).rows;
   assert.ok(bell.length === 1 && bell[0].emailed_at);
   for (const who of [A, C, O]) { await as(who); await fails(`select public.portal_answer('${p}', 'x', array['${addr}'])`); await fails(`select * from public.portal_readers('${p}', array['${addr}'])`); }
+});
+
+// ---------- orders tied to their email, two reminders, email figures (0091) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0091_orders_mail_stats.sql', import.meta.url), 'utf8'));
+
+// A project with a supplier's company and an order placed with it.
+async function orders() {
+  const x = await queue(); const { db, as } = x; let n = 0;
+  await db.exec('reset role');
+  const co = (await db.query("insert into public.companies (name, kind, email) values ('Okna Demo', 'supplier', 'jan@okna.test') returning id")).rows[0].id;
+  const project = async (name = 'Hill House', stage = 'production') => { await db.exec('reset role'); return (await db.query('insert into public.projects (name, owner_id, assignee_id, stage) values ($1, $2, $3, $4) returning id', [name, C, S, stage])).rows[0].id; };
+  const order = async (pid, set = '', company = co) => {
+    await db.exec('reset role');
+    const id = (await db.query("insert into public.supplier_quotes (project_id, supplier, amount, status, company_id) values ($1, 'Okna Demo', 100, 'accepted', $2) returning id", [pid, company])).rows[0].id;
+    await db.query(`update public.supplier_quotes set po_number = $2, ordered_at = now() - interval '25 days'${set ? `, ${set}` : ''} where id = $1`, [id, `PO-T-${n += 1}`]);
+    return id;
+  };
+  const get = async (id) => { await db.exec('reset role'); return (await db.query('select * from public.supplier_quotes where id = $1', [id])).rows[0]; };
+  const mails = async (id) => { await as(S); return (await db.query('select * from public.order_mails(array[$1::uuid])', [id])).rows[0]; };
+  const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
+  const rule = async (id) => { await as(S); await db.query('select public.run_rules()'); return (await db.query('select title, assignee_id, project_id from public.tasks where rule_id = $1 order by created_at', [id])).rows; };
+  return { ...x, co, project, order, get, mails, ago, rule };
+}
+
+test('order email: tied by the CRM or by hand, says when somebody answered, and never confirms by itself', async () => {
+  const { db, as, fails, mail, project, order, get, mails, ago } = await orders();
+  const p = await project(), o = await order(p), po = (await get(o)).po_number;
+  // Sent from the CRM: the log of sent emails proves it, and only for the person who sent it.
+  const went = await mail({ at: ago(2), out: true, folder: 'CRM', to: ['jan@okna.test'], subject: `Order ${po}` });
+  const log = async (msg, by, status = 'sent', to = '{jan@okna.test}') => { await db.exec('reset role'); await db.query("insert into public.mail_outbox (account, to_addrs, status, message_id, approved_by, created_at) values ('contact@brickandpane.co.uk', $4, $2, $1, $3, now() - interval '2 days')", [msg, status, by, to]); };
+  await as(S); await assert.rejects(db.query('select public.order_mail_sent($1, $2)', [o, went.message_id]), /Choose an email/);
+  await log('<failed@x>', S, 'failed'); await as(S); await assert.rejects(db.query("select public.order_mail_sent($1, '<failed@x>')", [o]), /Choose an email/);
+  await log(went.message_id, S); await as(S); await db.query('select public.order_mail_sent($1, $2)', [o, went.message_id]);
+  let row = await get(o); assert.equal(row.order_mail_id, went.id); assert.ok(row.sent_on && !row.confirmed_on);
+  let m = await mails(o); assert.deepEqual([m.mail_id, m.replied_at, m.bounced, m.readable], [went.id, null, false, true]);
+  // An automatic reply and the client's own email are not the supplier's answer; the supplier's is, and it confirms nothing.
+  await db.exec('reset role'); const { email } = (await db.query('select email from auth.users where id = $1', [C])).rows[0];
+  await db.query("insert into public.project_members (project_id, user_id, role) values ($1, $2, 'client') on conflict do nothing", [p, C]);
+  await mail({ at: ago(1.9), from: 'jan@okna.test', subject: `Automatic reply: Order ${po}`, re: went.message_id, headers: { 'auto-submitted': 'auto-replied' } });
+  await mail({ at: ago(1.8), from: email, subject: `Re: Order ${po}`, re: went.message_id });
+  assert.equal((await mails(o)).replied_at, null);
+  const ans = ago(1); await mail({ at: ans, from: 'jan@okna.test', subject: `Re: Order ${po}`, re: went.message_id });
+  assert.equal((await mails(o)).replied_at.toISOString(), ans);
+  assert.equal((await get(o)).confirmed_on, null);
+
+  // Filed later than sent (the sync brings it in): tied on the next pass of the rules.
+  const o2 = await order(p); await log('<late@x>', S); await as(S); await db.query("select public.order_mail_sent($1, '<late@x>')", [o2]);
+  assert.equal((await get(o2)).order_mail_id, null);
+  const late = await mail({ at: ago(2), out: true, to: ['jan@okna.test'], subject: 'Our order', id: '<late@x>' });
+  await as(S); await db.query('select public.run_rules()'); assert.equal((await get(o2)).order_mail_id, late.id);
+
+  // By hand: our emails to this supplier or on this project; not the client's, not one that came in, not a stranger's.
+  const o3 = await order(p), po3 = (await get(o3)).po_number;
+  const byName = await mail({ at: ago(9), out: true, to: ['new@factory.test'], subject: `Order ${po3}` });
+  const toClient = await mail({ at: ago(8), out: true, to: [email], subject: `About ${po3}` }), other = await mail({ at: ago(7), out: true, to: ['x@elsewhere.test'], subject: 'Hello' });
+  const came = await mail({ at: ago(6), from: 'jan@okna.test', subject: `Order ${po3}` });
+  await as(S); const opts = (await db.query('select id from public.order_mail_options($1)', [o3])).rows.map((r) => r.id);
+  assert.equal(opts[0], byName.id); assert.ok(opts.includes(went.id) && ![toClient.id, other.id, came.id].some((x) => opts.includes(x)));
+  for (const bad of [toClient, other, came]) await assert.rejects(db.query('select public.order_mail_set($1, $2)', [o3, bad.id]), /Choose an email/);
+  await db.query('select public.order_mail_set($1, $2)', [o3, byName.id]);
+  row = await get(o3); assert.equal(row.order_mail_id, byName.id); assert.ok(row.sent_on);
+  await as(S); await db.query('select public.order_mail_set($1, null)', [o3]);
+  row = await get(o3); assert.deepEqual([row.order_mail_id, row.sent_on], [null, null]);
+
+  // A colleague's private mailbox stays private: not offered, not accepted, no link to it.
+  const K = '99999999-9999-4999-8999-999999999999';
+  await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)");
+  await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk') on conflict do nothing", [K]);
+  await db.query("insert into public.profiles (id, full_name, role) values ($1, 'Kate N', 'staff') on conflict (id) do update set role = 'staff'", [K]);
+  await db.exec("update public.mail_accounts set shared = false where address = 'kate@brickandpane.co.uk'");
+  const hers = await mail({ at: ago(5), out: true, account: 'kate', to: ['jan@okna.test'], subject: `Order ${po3}` });
+  await as(S); assert.ok(!(await db.query('select id from public.order_mail_options($1)', [o3])).rows.some((r) => r.id === hers.id));
+  await assert.rejects(db.query('select public.order_mail_set($1, $2)', [o3, hers.id]), /Choose an email/);
+  await as(K); await db.query('select public.order_mail_set($1, $2)', [o3, hers.id]);
+  assert.equal((await mails(o3)).readable, false);
+
+  // Nothing about suppliers for clients, and the columns are set through the functions only.
+  await as(S); await fails(`update public.supplier_quotes set order_mail_id = null where id = '${o}'`);
+  for (const who of [A, C, O]) {
+    await as(who); assert.equal((await db.query('select * from public.supplier_quotes')).rows.length, 0);
+    for (const sql of [`public.order_mails(array['${o}'::uuid])`, `public.order_mail_options('${o}')`, `public.order_mail_set('${o}', null)`, `public.order_mail_sent('${o}', 'x')`, 'public.mail_stats(30)']) await fails(`select * from ${sql}`);
+  }
+});
+
+test('order rules: one task when nobody confirmed in time, not while the email queue already says it', async () => {
+  const { db, as, mail, project, order, ago, rule } = await orders();
+  const p = await project(), tie = async (o, m) => { await as(S); await db.query('select public.order_mail_set($1, $2)', [o, m.id]); };
+  const sent = (days, k, extra = {}) => mail({ at: ago(days), out: true, to: ['jan@okna.test'], subject: `Order ${k}`, ...extra });
+  // Sent before the rules started: never chased.
+  const old = await order(p); await tie(old, await sent(20, 'old'));
+  assert.equal((await rule('order_unconfirmed')).length, 0);
+  await db.exec("reset role; update crm_private.order_rules_start set at = now() - interval '24 days'");
+  await db.query('delete from public.supplier_quotes where id = $1', [old]);
+  const silent = await sent(20, 'silent'), o = await order(p); await tie(o, silent);
+  assert.equal((await rule('order_unconfirmed')).length, 0); // "the supplier is silent" is on the list in Email
+  await as(S); await db.query('update public.mail_messages set handled_at = now() where id = $1', [silent.id]);
+  const made = await rule('order_unconfirmed');
+  assert.equal(made.length, 1); assert.match(made[0].title, /^Chase the supplier: order PO-T-\d+ not confirmed \(Okna Demo\)$/); assert.deepEqual([made[0].assignee_id, made[0].project_id], [S, p]);
+  assert.equal((await rule('order_unconfirmed')).length, 1); // once per order
+  // Nobody is chased when it is confirmed, on its way, just sent, never sent, or the project is a test, closed or archived.
+  await order(p, "sent_on = current_date - 15, confirmed_on = current_date"); await order(p, 'sent_on = current_date - 15, shipped_on = current_date'); await order(p, 'sent_on = current_date'); await order(p);
+  await order(await project('Hill (TEST)'), 'sent_on = current_date - 15'); await order(await project('Shut', 'closed'), 'sent_on = current_date - 15');
+  const gone = await project('Gone'); await order(gone, 'sent_on = current_date - 15'); await db.query('update public.projects set archived_at = now() where id = $1', [gone]);
+  assert.equal((await rule('order_unconfirmed')).length, 1);
+  await order(p, 'sent_on = current_date - 15'); // tied to no email: the day it was sent is enough
+  assert.equal((await rule('order_unconfirmed')).length, 2);
+});
+
+test('order rules: a late delivery makes one task; old dates, delivered orders and other projects make none', async () => {
+  const { db, as, project, order, rule } = await orders();
+  const p = await project(), eta = (n, more = '') => `eta = current_date - ${n}${more}`;
+  await order(p, eta(-1)); await order(p, eta(30)); await order(p, eta(3, ', delivered_on = current_date - 1')); await order(p);
+  await order(await project('Barn (TEST)'), eta(3)); await order(await project('Done', 'completed'), eta(3));
+  const from = await project('Merged'); await order(from, eta(3)); await db.query('update public.projects set merged_into = $2 where id = $1', [from, p]);
+  assert.equal((await rule('order_late')).length, 0);
+  await order(p, eta(3));
+  const made = await rule('order_late'); assert.equal(made.length, 1); assert.match(made[0].title, /^Order PO-T-\d+ is late: ask Okna Demo for a delivery date$/);
+  assert.equal((await rule('order_late')).length, 1);
+  // The number of days is the team's; the last 14 days count from there.
+  await as(S); await db.query("update public.automation_rules set days = 12 where id = 'order_late'");
+  await order(p, eta(10)); assert.equal((await rule('order_late')).length, 1);
+  await order(p, eta(20)); assert.equal((await rule('order_late')).length, 2);
+});
+
+test('mail stats: working time from the first unanswered email to the full answer; honest when there is little to count', async () => {
+  const { db, as, mail, ago } = await orders();
+  const mins = async (a, b) => { await db.exec('reset role'); return (await db.query('select crm_private.uk_work_minutes($1, $2) n', [a, b])).rows[0].n; };
+  assert.equal(await mins('2026-06-02T09:00:00Z', '2026-06-02T10:30:00Z'), 90);
+  assert.equal(await mins('2026-06-05T15:30:00Z', '2026-06-08T08:30:00Z'), 60); // Friday 16:30 to Monday 9:30 in London
+  assert.equal(await mins('2026-06-06T10:00:00Z', '2026-06-07T10:00:00Z'), 0);
+  assert.equal(await mins('2026-12-24T16:00:00Z', '2026-12-29T10:00:00Z'), 120); // over Christmas, the 28th in lieu
+  const stats = async () => { await as(S); return (await db.query('select public.mail_stats(30) s')).rows[0].s; };
+  const start = async (days) => { await db.exec('reset role'); await db.query('update crm_private.mail_queue_start set at = $1', [ago(days)]); };
+  await start(20);
+  const zero = await stats();
+  assert.deepEqual(zero.now, { waiting: 0, overdue: 0, oldest_days: null, suppliers: 0, loose: 0 }); assert.deepEqual([zero.last.answers, zero.last.minutes, zero.before], [0, null, null]);
+  let n = 0; const file = [{ name: 'q.pdf', type: 'application/pdf' }];
+  // One client writes twice, gets an acknowledgement, then the full answer: one answer, measured from the first email.
+  const talk = async (asked, answered, extra = {}) => { const k = `T${n += 1}`, from = `c${n}@home.test`, a = await mail({ at: ago(asked), from, subject: k }); await mail({ at: ago(asked - 0.01), out: true, to: [from], subject: `Re: ${k}`, re: a.message_id }); await mail({ at: ago(asked - 0.02), from, subject: `Re: ${k}`, re: a.message_id }); if (answered != null) await mail({ at: ago(answered), out: true, to: [from], subject: `Re: ${k}`, re: a.message_id, files: file, ...extra }); return a; };
+  const first = await talk(9, 8);
+  for (let i = 0; i < 3; i += 1) await talk(9, 8);
+  let s = await stats(); assert.deepEqual([s.last.answers, s.last.minutes, s.last.in_time], [4, null, null]); // too few to say
+  await talk(12, 1);
+  s = await stats(); assert.equal(s.last.answers, 5); assert.equal(s.last.minutes, await mins(ago(9), ago(8))); assert.ok(s.last.in_time <= 80);
+  assert.equal(s.last.conversations, 5); assert.equal(s.now.waiting, 0);
+  // "No reply needed" pressed after our answer does not wipe the answer.
+  await as(S); await db.query('update public.mail_messages set handled_at = now() where id = $1', [first.id]); assert.equal((await stats()).last.answers, 5);
+  // Waiting now: a client nobody answered. A supplier, spam, a test project and what came before the start do not count as clients.
+  await talk(10, null); await mail({ at: ago(15), out: true, to: ['jan@okna.test'], subject: 'Prices?' }); await mail({ at: ago(0.01), out: true, to: ['jan@okna.test'], subject: 'Glass?' });
+  const junk = await mail({ at: ago(5), from: 'junk@spam.test', subject: 'Buy' }); await db.query('update public.mail_messages set dismissed = true, spam_at = now() where id = $1', [junk.id]);
+  await mail({ at: ago(25), from: 'early@home.test', subject: 'Early' }); await mail({ at: ago(3), out: true, to: ['early@home.test'], subject: 'Re: Early', files: file });
+  const t = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) stats', $1) returning id", [S])).rows[0].id;
+  const tm = await mail({ at: ago(4), from: 'test@home.test', subject: 'Test' }); await db.query('update public.mail_messages set project_id = $2 where id = $1', [tm.id, t]);
+  s = await stats();
+  assert.deepEqual([s.now.waiting, s.now.overdue, s.now.oldest_days, s.now.suppliers], [2, 2, s.now.oldest_days, 1]); // the client, and the supplier silent since day 15
+  assert.ok(s.now.oldest_days >= 9 && s.now.oldest_days <= 12); assert.equal(s.last.answers, 5); assert.equal(s.last.conversations, 6); assert.equal(s.now.loose, 7);
+  // Who answered: the owner of the mailbox, the person the CRM's log names, or not recorded for the shared one.
+  assert.deepEqual(s.people.map((x) => [x.name, x.answers]), [['', 5]]);
+  const cm = await talk(3, null), out = await mail({ at: ago(2), out: true, folder: 'CRM', to: [`c${n}@home.test`], subject: `Re: T${n}`, re: cm.message_id, full: true });
+  await db.query("insert into public.mail_outbox (account, to_addrs, status, message_id, approved_by) values ('contact@brickandpane.co.uk', '{c@home.test}', 'sent', $1, $2)", [out.message_id, S]);
+  assert.deepEqual((await stats()).people.map((x) => [x.name, x.answers]), [['', 5], ['Tom', 1]]);
+  // The 30 days before are there once the queue has run that long.
+  await start(70); s = await stats(); assert.equal(typeof s.before.answers, 'number');
+  assert.ok(!JSON.stringify(s).includes('@'));
 });

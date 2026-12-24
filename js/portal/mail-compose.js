@@ -594,7 +594,7 @@ function drawReview(panel) {
       if (res?.error) throw new Error(res.error);
       if (res?.conflict) { held(res.conflict); return; }
       const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
-      if (after) Promise.resolve(after()).catch(() => {});
+      if (after) Promise.resolve(after(res)).catch(() => {}); // res: which email it was (an order keeps it, 0091)
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (st0.toPortal && (st0.portalWho || []).length && answerText(st0.text)) store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
     } catch (err) {

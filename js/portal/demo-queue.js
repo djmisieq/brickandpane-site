@@ -54,3 +54,39 @@ export function demoStates(s) {
   });
   return out;
 }
+
+// mail_stats() (0091) in demo mode: the same figures from the list the queues show. No bank holidays, as above.
+const workMinutes = (a, b) => {
+  let n = 0; const end = new Date(b);
+  for (const d = new Date(new Date(a).setHours(0, 0, 0, 0)); d <= end; d.setDate(d.getDate() + 1)) {
+    if (d.getDay() % 6) n += Math.max(0, Math.min(end, new Date(d).setHours(17, 0, 0, 0)) - Math.max(new Date(a), new Date(d).setHours(9, 0, 0, 0))) / 60e3;
+  }
+  return Math.round(n);
+};
+export function demoMailStats(s, list, days) {
+  const now = Date.now(), iso = (d) => new Date(now - d * 864e5).toISOString(), from = s.mailQueueFrom || iso(0), test = new Set(s.projects.filter((p) => p.is_test || /\(test\)/i.test(p.name)).map((p) => p.id));
+  const by = new Map(); list.forEach((m) => { by.set(m.thread_id, [...(by.get(m.thread_id) || []), m]); });
+  const ts = [...by.values()].map((ms) => ms.sort((a, b) => a.sent_at.localeCompare(b.sent_at))).filter((ms) => !ms.some((m) => m.projects.some((p) => test.has(p))));
+  const supplier = (m) => (m.direction === 'out' ? [...m.to_addrs, ...(m.cc_addrs || [])] : [m.from_addr]).some((a) => (s.mailContacts || []).some((c) => c.kind === 'supplier' && (a.toLowerCase() === c.match || (c.match.startsWith('@') && a.toLowerCase().endsWith(c.match)))));
+  const live = ts.filter((ms) => !ms.every((m) => m.dismissed) && !ms.every((m) => m.archived_at)).map((ms) => ({ q: ms[0].queue, ball: ms[0].queue.snooze_until ? null : ms[0].queue.ball, loose: ms.some((m) => m.direction === 'in') && ms.every((m) => !m.projects.length) }));
+  const us = live.filter((t) => t.ball === 'us'), answers = [], first = [];
+  ts.forEach((ms) => {
+    const f = ms.filter((m) => !m.dismissed && !(m.direction === 'in' && (OURS.test(m.from_addr) || ROBOT.test(m.from_addr)))); let asked = null;
+    if (f[0]?.direction === 'in' && !supplier(f[0])) first.push(f[0].sent_at);
+    f.filter((m) => !supplier(m)).forEach((m) => {
+      if (m.direction === 'in') { asked ||= m; return; }
+      if (!(m.full_reply || m.sent_at < from || (m.attachments || []).some((a) => !a.inline))) return;
+      if (asked && asked.sent_at >= from && !(asked.handled_at && asked.handled_at <= m.sent_at)) answers.push({ at: m.sent_at, mins: workMinutes(asked.sent_at, m.sent_at), ok: m.sent_at <= dueAfter(asked.sent_at, 1), who: m.folder === 'CRM' ? m.from_name : s.users.find((u) => u.role === 'staff' && u.email.toLowerCase() === m.from_addr.toLowerCase())?.full_name || '' });
+      asked = null;
+    });
+  });
+  const sum = (a) => { const x = a.map((y) => y.mins).sort((p, q) => p - q), h = x.length >> 1, few = x.length < 5; return { answers: x.length, minutes: few ? null : Math.round(x.length % 2 ? x[h] : (x[h - 1] + x[h]) / 2), in_time: few ? null : Math.round((100 * a.filter((y) => y.ok).length) / x.length) }; };
+  const span = (a, b) => ({ ...sum(answers.filter((x) => x.at >= a && x.at < b)), conversations: first.filter((x) => x >= a && x >= from && x < b).length });
+  const recent = answers.filter((x) => x.at >= iso(days));
+  return {
+    days, counted_from: from, since: [iso(days), from].sort().pop(),
+    now: { waiting: us.length, overdue: us.filter((t) => Date.parse(t.q.due_at) < now).length, oldest_days: us.length ? Math.floor((now - Math.min(...us.map((t) => Date.parse(t.q.ball_since)))) / 864e5) : null, suppliers: live.filter((t) => t.ball === 'supplier').length, loose: live.filter((t) => t.loose).length },
+    last: span(iso(days), new Date(now + 1).toISOString()), before: from <= iso(2 * days) ? span(iso(2 * days), iso(days)) : null,
+    people: [...new Set(recent.map((x) => x.who))].map((name) => ({ name, ...sum(recent.filter((x) => x.who === name)) })).sort((a, b) => b.answers - a.answers),
+  };
+}

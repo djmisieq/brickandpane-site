@@ -2,7 +2,7 @@
 // One call (owner_dashboard) gives every figure: where work comes from, how fast we answer and quote, what is in
 // play, what we won and lost and why, the margin, the money in and due, and who carries what.
 import { store } from './store.js';
-import { esc, fmtMoney, $$, STAGES } from './core.js';
+import { esc, fmtMoney, fmtDate, $$, STAGES } from './core.js';
 import { tr, locale } from './i18n.js';
 import { workloadSection } from './u3.js';
 
@@ -32,6 +32,7 @@ const bars = (rows, max) => `<ul class="dash-bars">${rows.map(([label, n, text])
 export async function dashboardView(app, nav) {
   document.title = `${tr('Dashboard')} | CRM`;
   let d = null, err = '';
+  const mailP = store.mailStats ? store.mailStats(30).catch(() => null) : null; // asked together with the rest
   try { d = store.ownerDashboard ? await store.ownerDashboard(period) : null; } catch (e) { err = e.message; }
   const head = `<div class="dash-head"><div><h1 class="app-h1">${tr('Dashboard')}</h1></div>
     <div class="board-tools">${nav}<div class="seg" role="group" aria-label="${tr('Period')}">${[30, 90, 365].map((n) => `<button type="button" data-days="${n}" class="${period === n ? 'is-on' : ''}" aria-pressed="${period === n}">${tr('{n} days', { n })}</button>`).join('')}</div></div></div>`;
@@ -63,6 +64,7 @@ export async function dashboardView(app, nav) {
       ${tile('Due in 30 days', esc(fmtMoney(d.due_30)))}
       ${tile('Overdue', esc(fmtMoney(d.overdue)), '', Number(d.overdue) > 0)}
     </div>
+    ${mailSection(await mailP)}
     <div class="dash-grid dash-row">
       <section class="ctl"><h2 class="panel-h">${tr('From enquiry to order')}</h2>${funnelBars(funnel, fMax)}
         <p class="note">${d.projects_new ? esc(tr('{pct}% of new projects were won', { pct: Math.min(100, Math.round((d.won / d.projects_new) * 100)) })) : ''}</p></section>
@@ -80,6 +82,33 @@ export async function dashboardView(app, nav) {
     ${await mismatchSection()}
   </div>`;
   bind(app, nav);
+}
+// Email (0091): who waits now, each figure with the queue behind it, and how fast clients get their full answer. Under
+// five answers there is a dash and the reason instead of a figure that would mislead.
+const ENOUGH = 5;
+const workTime = (min) => (min == null ? '—' : min < 60 ? tr('{n} min', { n: min }) : tr('{n} h', { n: Math.round(min / 6) / 10 }));
+function mailSection(m) {
+  if (!m) return `<section class="dash-mail" id="dash-mail"><h2 class="panel-h">${tr('Email')}</h2><p class="hint">${tr('The email figures are not available right now.')}</p></section>`;
+  const w = m.now, last = m.last, was = m.before, few = (x) => x && x.answers < ENOUGH;
+  const cell = (x, v) => `<td class="num">${!x ? '—' : few(x) ? `—<br><span class="note">${esc(tr('not enough data yet'))}</span>` : esc(v(x))}</td>`;
+  const line = (label, v) => `<tr><th scope="row">${esc(tr(label))}</th>${cell(last, v)}${cell(was, v)}</tr>`;
+  const count = (label, k) => `<tr><th scope="row">${esc(tr(label))}</th><td class="num">${last[k]}</td><td class="num">${was ? was[k] : '—'}</td></tr>`;
+  return `<section class="dash-mail" id="dash-mail" aria-labelledby="dash-mail-h"><h2 class="panel-h" id="dash-mail-h">${tr('Email')}</h2>
+    <div class="dash-tiles">
+      ${tile('Emails waiting for us', num(w.waiting), '', w.waiting > 0 && 'warn', '#/mail?queue=us')}
+      ${tile('Overdue answers', num(w.overdue), esc(tr('of those waiting for us')), w.overdue > 0, '#/mail?queue=us')}
+      ${tile('Waiting the longest', w.oldest_days == null ? '—' : esc(tr('{n} d', { n: w.oldest_days })), '', false, '#/mail?queue=us')}
+      ${tile('Waiting for suppliers', num(w.suppliers), '', false, '#/mail?queue=supplier')}
+      ${tile('Not on a project', num(w.loose), '', false, '#/mail?queue=loose')}
+    </div>
+    <div class="dash-grid dash-mail-g">
+      <section class="ctl"><h3 class="panel-h">${tr('How fast clients are answered')}</h3><div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('What is counted')}</th><th scope="col" class="num">${tr('Last 30 days')}</th><th scope="col" class="num">${tr('30 days before')}</th></tr></thead><tbody>
+        ${line('Time to the full answer, median', (x) => workTime(x.minutes))}${line('Answered within the deadline', (x) => `${x.in_time}%`)}${count('Full answers', 'answers')}${count('New conversations from clients', 'conversations')}</tbody></table></div>
+        <p class="note">${esc(tr('Counted from {date}, when the email queue started. Only the hours from 9:00 to 17:00 count, Monday to Friday without bank holidays, from the client’s first unanswered email to our full answer. The deadline is the same as in the Email queue.', { date: fmtDate(m.counted_from) }))}${was ? '' : ` ${esc(tr('The 30 days before show once the queue has run for 60 days.'))}`}</p></section>
+      <section class="ctl"><h3 class="panel-h">${tr('Who answered, last 30 days')}</h3>${m.people.length ? `<div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Person')}</th><th scope="col" class="num">${tr('Full answers')}</th><th scope="col" class="num">${tr('Median time')}</th><th scope="col" class="num">${tr('Within the deadline')}</th></tr></thead><tbody>
+        ${m.people.map((x) => `<tr><th scope="row">${esc(x.name || tr('Not recorded'))}</th><td class="num">${x.answers}</td>${cell(x, (y) => workTime(y.minutes))}${cell(x, (y) => `${y.in_time}%`)}</tr>`).join('')}</tbody></table></div>` : `<p class="hint">${tr('No full answers in the last 30 days yet.')}</p>`}
+        <p class="note">${tr('Emails sent from the CRM and from a person’s own mailbox. From contact@ in Zimbra the person is not recorded. Suppliers, spam and test projects are left out, and so are private mailboxes you cannot read.')}</p></section>
+    </div></section>`;
 }
 // Instalments that do not add up to the quotation in force (BP-K-43): listed for the team to put right by hand, project by
 // project; nothing is changed for them.

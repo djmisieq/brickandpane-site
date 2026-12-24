@@ -245,6 +245,12 @@ export const store = {
   async placeOrder(id) { const po = ok(await sb.rpc('place_order', { sq: id })); emit(); return po; },
   // An order's dates (0075): confirmed, promised delivery, sent, on its way, delivered. Only the fields given change.
   async updateCostOrder(id, patch = {}) { const up = {}; ['confirmed_on', 'eta', 'sent_on', 'shipped_on', 'delivered_on'].forEach((k) => { if (k in patch) up[k] = patch[k] || null; }); ok(await sb.from('supplier_quotes').update(up).eq('id', id)); emit(); },
+  // The email an order went with (0091): when, and the last answer since; tied by the CRM as it goes, or by a person.
+  async orderMails(ids) { return ids.length ? ok(await sb.rpc('order_mails', { oids: ids })) || [] : []; },
+  async orderMailOptions(id) { return ok(await sb.rpc('order_mail_options', { oid: id })) || []; },
+  async setOrderMail(id, mailId) { ok(await sb.rpc('order_mail_set', { oid: id, mid: mailId || null })); emit(); },
+  async orderEmailed(id, messageId) { ok(await sb.rpc('order_mail_sent', { oid: id, msg: messageId })); emit(); },
+  async ordersOfMail(ids) { return ok(await sb.from('supplier_quotes').select('id, project_id, supplier, po_number, sent_on, confirmed_on, eta, shipped_on, delivered_on').in('order_mail_id', ids)) || []; },
   // Every order placed, over all projects (the Purchases screen).
   async listOrders() { return ok(await sb.from('supplier_quotes').select('*, project:projects(id, ref, name, archived_at)').not('po_number', 'is', null).order('ordered_at', { ascending: false }).limit(1000)) || []; },
   async stageOf(pid) { return ok(await sb.from('projects').select('stage').eq('id', pid).maybeSingle())?.stage || null; },
@@ -276,6 +282,8 @@ export const store = {
   },
   // The owner's dashboard: every figure from one function (migration 0043, staff only).
   async ownerDashboard(days = 90) { return ok(await sb.rpc('owner_dashboard', { days })); },
+  // How many conversations wait and how fast clients are answered (0091): numbers only.
+  async mailStats(days = 30) { return ok(await sb.rpc('mail_stats', { days })); },
   async search(q) { return ok(await sb.rpc('crm_search', { q, lim: 30 })) || []; },
   // The pipeline report (top-CRM audit 28.11.2026): every stage change and every instalment, in pages; staff only.
   async stageHistory() { return every(() => sb.from('stage_events').select('project_id, to_stage, created_at').order('created_at').order('id')); },

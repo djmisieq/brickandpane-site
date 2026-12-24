@@ -4,7 +4,7 @@
 import { stage, decisionRights, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
 import { demoFile } from './demo-files.js';
-import { demoStates, demoKnown, demoOnProject, demoSpam } from './demo-queue.js';
+import { demoStates, demoKnown, demoOnProject, demoSpam, demoMailStats, dueAfter } from './demo-queue.js';
 
 const KEY = 'bp-portal-demo-v5'; // v5: a second staff member and the stage playbook (projects audit 26.11.2026)
 const SESSION = 'bp-portal-demo-session';
@@ -139,9 +139,9 @@ const CHECKLISTS = {
   'installation|Handover: openings checked, photos taken': ['Every sash opens, closes and locks', 'Drainage and seals checked', 'Glass checked for scratches and labels removed', 'Photos of every opening fitted', 'Site cleaned, packaging removed', 'Client shown how to use and clean', 'Handover record signed'],
   'handover|Send the O&M manual, warranty and final invoice': ['O&M manual uploaded to Documents', 'Declarations of performance uploaded', 'Warranty sent', 'Final invoice sent'],
 };
-// The five automation rules of migration 0051, with the same defaults.
-const RULES = [['enquiry_unanswered', 1], ['client_silent', 7], ['chase_date', 0], ['booking_confirm', 1], ['payment_late', 3]];
-const rules = (s) => { if (!s.rules) s.rules = RULES.map(([id, days]) => ({ id, days, active: true })); return s.rules; };
+// The automation rules of migrations 0051 and 0091, with the same defaults.
+const RULES = [['enquiry_unanswered', 1], ['client_silent', 7], ['chase_date', 0], ['booking_confirm', 1], ['payment_late', 3], ['order_unconfirmed', 3], ['order_late', 1]]; // the last two: 0091
+const rules = (s) => { s.rules ||= []; RULES.forEach(([id, days]) => { if (!s.rules.some((r) => r.id === id)) s.rules.push({ id, days, active: true }); }); return s.rules; };
 const playbook = (s) => { if (!s.playbook) s.playbook = PLAYBOOK.map(([to_stage, title, kind, offset_days], i) => ({ id: `pb-${i + 1}`, to_stage, title, kind, offset_days, sort: i, active: true })); return s.playbook; };
 const addWorkdays = (n) => { const d = new Date(); let left = Math.max(n, 0); while (left > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) left--; } while (!(d.getDay() % 6)) d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const taskFor = (s, t) => { // on_task_assigned: a task given to someone else tells them
@@ -183,6 +183,13 @@ function demoMail(s) {
   s.mail.find((x) => x.id === 'mail-3').fresh = true; // came after the team's last look: unread (0061)
   s.mailContacts = [];
 }
+// An email of ours to somebody other than the project's client, about this order (order_mail_fits, 0091).
+const demoClient = (s, pid, a) => [...s.members.filter((m) => m.project_id === pid).map((m) => s.users.find((u) => u.id === m.user_id && u.role !== 'staff')?.email), ...s.invites.filter((i) => i.project_id === pid).map((i) => i.email), ...(s.requests || []).filter((r) => r.project_id === pid).map((r) => r.email)].some((x) => x && x.toLowerCase() === a.toLowerCase());
+const orderMailFits = (s, c, m) => {
+  const to = [...(m.to_addrs || []), ...(m.cc_addrs || [])].map((a) => a.toLowerCase()).filter((a) => !/@brickandpane\.co\.uk$/.test(a)), co = (s.companies || []).find((x) => x.id === c.company_id);
+  const theirs = [co?.email, ...(s.people || []).filter((p) => co && p.company_id === co.id).map((p) => p.email)].map((x) => String(x || '').toLowerCase()).filter(Boolean);
+  return m.direction === 'out' && !m.dismissed && !!c.po_number && to.some((a) => !demoClient(s, c.project_id, a)) && (m.project_id === c.project_id || m.subject.toLowerCase().includes(c.po_number.toLowerCase()) || to.some((a) => theirs.includes(a)));
+};
 const needStaff = (s) => { const u = need(s); if (u.role !== 'staff') throw new Error('Staff only.'); return u; };
 const demoDeals = () => [
   { id: '9001', name: 'BP-261018-3F2A · Jo Bennett · Walthamstow, E17', stage: 'appointmentscheduled', stageLabel: 'Enquiry', closed: false, ref: 'BP-261018-3F2A', created: daysAgo(20), url: null, source: 'website', portal: 'BP-2026-0001', test: false,
@@ -314,6 +321,34 @@ export const store = {
     save(s);
   },
   async listOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ ...c, project: s.projects.find((p) => p.id === c.project_id) })).sort((a, b) => String(b.ordered_at).localeCompare(String(a.ordered_at))); },
+  // The email an order went with (0091), as order_mails(), order_mail_options() and order_mail_set() do it.
+  async orderMails(ids) {
+    const s = load(); needStaff(s); demoMail(s); const st = demoStates(s);
+    return (s.costs || []).filter((c) => ids.includes(c.id)).map((c) => ({ c, m: s.mail.find((x) => x.id === c.order_mail_id) })).filter((x) => x.m).map(({ c, m }) => {
+      const ins = s.mail.filter((x) => x.direction === 'in' && !x.dismissed && x.sent_at > m.sent_at && st.get(x.id)?.thread_id === st.get(m.id)?.thread_id && !demoClient(s, c.project_id, x.from_addr) && !/(^|[._-])(no-?reply|mailer-daemon|postmaster)/i.test(x.from_addr));
+      return { order_id: c.id, mail_id: m.id, sent_at: m.sent_at, replied_at: ins.map((x) => x.sent_at).sort().pop() || null, bounced: false, readable: true };
+    });
+  },
+  async orderMailOptions(id) {
+    const s = load(); needStaff(s); demoMail(s); const c = (s.costs || []).find((x) => x.id === id); if (!c) return [];
+    const has = (m) => m.subject.toLowerCase().includes(c.po_number.toLowerCase());
+    return s.mail.filter((m) => orderMailFits(s, c, m)).sort((a, b) => has(b) - has(a) || b.sent_at.localeCompare(a.sent_at)).slice(0, 30).map(({ id: mid, sent_at, to_addrs, subject }) => ({ id: mid, sent_at, to_addrs, subject }));
+  },
+  async setOrderMail(id, mailId) {
+    const s = load(); needStaff(s); demoMail(s); const c = (s.costs || []).find((x) => x.id === id), m = s.mail.find((x) => x.id === (mailId || c?.order_mail_id));
+    if (!c?.po_number) throw new Error('That order is not there.');
+    if (mailId && !(m && orderMailFits(s, c, m))) throw new Error('Choose an email we sent about this order.');
+    if (mailId) c.sent_on = m.sent_at.slice(0, 10); else if (m && c.sent_on === m.sent_at.slice(0, 10)) c.sent_on = null;
+    c.order_mail_id = mailId || null; save(s);
+  },
+  async orderEmailed(id, messageId) {
+    const s = load(); needStaff(s); const c = (s.costs || []).find((x) => x.id === id), m = (s.mail || []).find((x) => x.message_id === messageId && x.folder === 'CRM');
+    if (!m) throw new Error('Choose an email we sent about this order.');
+    if (!c?.po_number) throw new Error('That order is not there.');
+    c.order_mail_id = m.id; c.sent_on = m.sent_at.slice(0, 10); save(s);
+  },
+  async ordersOfMail(ids) { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number && ids.includes(c.order_mail_id)); },
+  async mailStats(days = 30) { const list = await store.listMail(), s = load(); return demoMailStats(s, list, days); },
   async stageOf(pid) { return load().projects.find((p) => p.id === pid)?.stage || null; },
   async listPayments(pid) { const s = load(); return (s.payments || []).filter((x) => x.project_id === pid); },
   async paymentsMismatch() { return []; },
@@ -514,7 +549,7 @@ export const store = {
   },
   async deleteBooking(id) { const s = load(); needStaff(s); const b = (s.bookings || []).find((x) => x.id === id); s.bookings = (s.bookings || []).filter((x) => x.id !== id); if (b) log(s, b.project_id, 'booking', id, 'removed', `${b.kind} · ${b.starts_on}`, null); save(s); },
   async listPlaybook() { const s = load(); needStaff(s); return [...playbook(s)]; }, // read only: saving here would redraw the page
-  // Automation rules (migration 0051): the same five rules as run_rules(), run here when someone asks.
+  // Automation rules (migration 0051): the same rules as run_rules(), run here when someone asks.
   async listRules() { const s = load(); needStaff(s); return rules(s).map((r) => ({ ...r })); },
   async saveRule(id, patch) {
     const s = load(); needStaff(s); const r = rules(s).find((x) => x.id === id); if (!r) return;
@@ -545,6 +580,15 @@ export const store = {
     r = on('payment_late');
     if (r) (s.payments || []).filter((y) => !y.paid_at && y.due_date && ago(y.due_date, r.days) && !ago(y.due_date, 60) && !done(r.id, y.id))
       .forEach((y) => { const p = s.projects.find((x) => x.id === y.project_id); make(r.id, y.id, '', { title: `Payment reminder: ${y.label}`, kind: 'email', project_id: y.project_id, assignee_id: p?.assignee_id || null }); });
+    // Orders (0091): not confirmed in time, unless the email queue already says it; late by the promised day.
+    const orders = (s.costs || []).filter((c) => c.po_number && c.status === 'accepted' && !c.delivered_on).map((c) => ({ c, p: s.projects.find((x) => x.id === c.project_id) })).filter(({ p }) => p && !p.archived_at && !p.is_test && !/\(test\)/i.test(p.name) && !['completed', 'closed', 'on_hold'].includes(p.stage));
+    r = on('order_unconfirmed');
+    if (r) { demoMail(s); const st = demoStates(s); orders.filter(({ c }) => c.sent_on && !c.confirmed_on && !c.shipped_on && !done(r.id, c.id)).forEach(({ c, p }) => {
+      const m = s.mail.find((x) => x.id === c.order_mail_id), q = m && st.get(m.id), at = [m?.sent_at || `${c.sent_on}T00:00:00.000Z`, q?.ball === 'supplier' ? q.ball_since : ''].sort().pop();
+      if (q?.ball !== 'us' && dueAfter(at, Math.max(1, r.days)) <= now()) make(r.id, c.id, '', { title: `Chase the supplier: order ${c.po_number} not confirmed (${c.supplier})`, kind: 'call', project_id: p.id, assignee_id: p.assignee_id || null });
+    }); }
+    r = on('order_late');
+    if (r) { const d = Math.max(1, r.days); orders.filter(({ c }) => c.eta && c.eta <= plus(-d) && c.eta > plus(-d - 14) && !done(r.id, c.id)).forEach(({ c, p }) => make(r.id, c.id, '', { title: `Order ${c.po_number} is late: ask ${c.supplier} for a delivery date`, kind: 'call', project_id: p.id, assignee_id: p.assignee_id || null })); }
     if (n) save(s);
     return n;
   },

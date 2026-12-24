@@ -10,6 +10,7 @@ import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
 import { askText } from './flows.js';
 import { threads } from './mail-threads.js';
+import { orderBadge } from './costs.js';
 import { compose, currentOffer, offerText, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
 
 const KINDS = { client: 'Client', supplier: 'Supplier', other: 'Other' };
@@ -375,6 +376,7 @@ function pane(t, projects) {
         <p class="mx-th-tags">${ps.length ? ps.map((p) => `<a class="mx-ptag" href="#/p/${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</a>`).join(' ') : `<span class="mx-loose">${tr('Not on a project')}</span>`}
           ${t.ms.length > 1 ? `<span class="mx-pill">${tr('{n} emails', { n: t.ms.length })}</span>` : ''}</p>
         ${ps.length === 1 ? projLine(ps[0]) : ''}
+        <p class="mx-proj" data-mx-order hidden></p>
         <label class="mx-owner"><span>${tr('Answered by')}</span><select data-mx-owner aria-label="${esc(tr('Who answers this email'))}"><option value="">${tr('Nobody yet')}</option>${team.map((u) => `<option value="${esc(u.id)}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.full_name || u.email)}${u.id === me?.id ? ` (${tr('me')})` : ''}</option>`).join('')}</select></label>
       </div>
       ${(lastIn && (t.closed || t.ball === 'us')) || ofSupplier(t) || (t.closed && t.tid) ? `<button type="button" class="btn btn-sm btn-ghost mx-th-done" data-mx-handled="${t.closed ? '' : '1'}" aria-label="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}" title="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}">${t.closed ? MI.undo : MI.done}<span aria-hidden="true">${tr(t.closed ? 'Mark as waiting for us' : 'No reply needed')}</span></button>` : ''}
@@ -605,6 +607,8 @@ export async function mailView(app, switcher) {
         const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = Math.max(0, (+n.textContent || 0) - 1); if (v) n.textContent = v; else n.remove(); }
       }).catch((err) => console.warn('mark read', err?.message || err)); // said, not swallowed (BP-K-06)
     }
+    // The supplier's order this conversation is about (0091), and the way to it: a person confirms it there.
+    if (store.ordersOfMail) store.ordersOfMail(t.ms.map((m) => m.id)).then((list) => { const el = $('[data-mx-order]', read); if (!el || !list.length) return; el.innerHTML = list.map((o) => `<a href="#/p/${esc(o.project_id)}?tab=money">${esc(tr('Order {po}', { po: o.po_number }))}</a> ${orderBadge(o)}`).join(' '); el.hidden = false; }).catch(() => {});
     // Put off until a day, bring back, "that was the full answer", the history (0078).
     const act = async (go, said) => { try { await go(); toast(said, { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } };
     const later = (d) => { d.setHours(8, 0, 0, 0); return act(() => store.snoozeMail(t.tid, d.toISOString()), tr('Put off until {date}', { date: fmtDay(d) })); };

@@ -15,6 +15,8 @@ const RULE_TITLES = [
   [/^Chase (the client|the supplier|the subcontractor|them)$/, (m) => tr('Chase {who}', { who: m[1] === 'the subcontractor' ? (LANG === 'pl' ? 'podwykonawcę' : m[1]) : tr(m[1]) })],
   [/^Confirm the (survey|delivery|fitting) on (.*) with the client and the crew$/, (m) => tr('Confirm the {what} on {date} with the client and the crew', { what: tr(m[1]), date: m[2] })],
   [/^Payment reminder: (.*)$/, (m) => tr('Payment reminder: {label}', { label: m[1] })],
+  [/^Chase the supplier: order (\S+) not confirmed \((.*)\)$/, (m) => tr('Chase the supplier: order {po} not confirmed ({who})', { po: m[1], who: m[2] })],
+  [/^Order (\S+) is late: ask (.*) for a delivery date$/, (m) => tr('Order {po} is late: ask {who} for a delivery date', { po: m[1], who: m[2] })],
 ];
 // A stage's own task (template_id, 0050) reads in the CRM's language (BP-K-14); one a person typed stays as typed.
 // A title the database wrote with no template ("Confirm the order with the client", 0072, created by nobody) reads in the

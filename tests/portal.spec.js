@@ -367,7 +367,7 @@ test('owner dashboard: one page with enquiries, quotes, wins, money and workload
   await page.goto('/admin.html#/owner');
   const dash = page.locator('#dashboard');
   await expect(page.locator('h1')).toHaveText('Dashboard');
-  for (const t of ['New enquiries', 'First reply, median', 'Quotes in play', 'Won', 'Paid in', 'Due in 30 days', 'Overdue']) await expect(dash.locator('.dash-tiles')).toContainText(t);
+  for (const t of ['New enquiries', 'First reply, median', 'Quotes in play', 'Won', 'Paid in', 'Due in 30 days', 'Overdue']) await expect(dash.locator('> .dash-tiles')).toContainText(t);
   await expect(dash).toContainText('From enquiry to order');
   await expect(dash).toContainText('Who carries what');
   await dash.locator('[data-days="365"]').click();
@@ -1462,7 +1462,7 @@ test('U1: a card dragged to another column opens the stage dialog', async ({ pag
 test('U2: automations make tasks for people, once; a rule switched off makes none', async ({ page }) => {
   await staffOn(page, '#/automations');
   await expect(page.locator('h1')).toHaveText('Automations');
-  await expect(page.locator('.rule')).toHaveCount(5);
+  await expect(page.locator('.rule')).toHaveCount(7); // two about orders since 0091
   await page.locator('[data-rule-on="enquiry_unanswered"]').uncheck();
   await expect(page.locator('.rule[data-rule="enquiry_unanswered"]')).toHaveClass(/is-off/);
   await page.locator('[data-rules-run]').click();
