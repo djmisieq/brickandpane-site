@@ -571,9 +571,16 @@ export const store = {
   },
   // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
   // attachments as references (as mail-send keeps them, migration 0059).
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm }) {
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
+    // Mirrors mail_reply_check() (0084).
+    if (reply_to && check_reply && !send_anyway) {
+      const st = demoStates(s), tid = st.get(reply_to)?.thread_id, ms = s.mail.filter((x) => x.id === reply_to || (tid && st.get(x.id)?.thread_id === tid)), it = s.mail.find((x) => x.id === reply_to);
+      const writing = (await store.listMailReplying()).filter((r) => ms.some((x) => x.id === r.thread_key)).map((r) => r.name);
+      const ans = ms.filter((x) => x.direction === 'out' && !known.includes(x.id) && x.id !== reply_to && x.sent_at > it.sent_at && [...(x.to_addrs || []), ...(x.cc_addrs || [])].some((a) => a.toLowerCase() === it.from_addr.toLowerCase())).sort((a, b) => b.sent_at.localeCompare(a.sent_at))[0];
+      if (writing.length || ans) return { conflict: { writing, answered: ans ? { name: ans.from_name || ans.from_addr, at: ans.sent_at } : null } };
+    }
     const list = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;\s]+/)).map((x) => String(x).trim()).filter(Boolean);
     if (attachments.length > 10) throw new Error('Up to 10 attachments.');
     const kept = attachments.map((r) => {
@@ -585,7 +592,13 @@ export const store = {
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
     s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
-    save(s); return { result: 'sent', message_id, appended_to: 'Sent' };
+    save(s);
+    // Mirrors crm_private.offer_went() (0083): an email with a quotation in force moves the project to "Quote issued".
+    const outs = [...list(to), ...list(cc)].filter((a) => !/@brickandpane\.co\.uk$/i.test(a) && !s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a.toLowerCase() || (c.match.startsWith('@') && a.toLowerCase().endsWith(c.match)))));
+    const offer = outs.length && s.documents.find((d) => d.kind === 'quote' && Number(d.amount) > 0 && !d.superseded_at && kept.some((k) => k.document_id === d.id));
+    const pr = offer && s.projects.find((p) => p.id === offer.project_id);
+    if (pr && ['submitted', 'in_review', 'clarification'].includes(pr.stage)) await store.setStage(pr.id, 'quote_issued', { note: 'Quotation is in Documents.', visible: offer.visible_to_client, next_step: 'Review the quotation and accept it, or ask for changes.' });
+    return { result: 'sent', message_id, appended_to: 'Sent' };
   },
   // Opening an attachment in demo mode: a small PDF or Word file made in the browser (nothing is stored).
   async mailAttachment(messageId, index, depth = 0) {
@@ -645,7 +658,8 @@ export const store = {
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
   async setMailAssignee(ids, assigneeId) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
   async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
-  async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id); },
+  async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id).map((r) => ({ ...r, name: s.users.find((x) => x.id === r.user_id)?.full_name || '' })); },
+  onReplying(cb) { const on = (e) => { if (e.key === KEY) cb(); }; addEventListener('storage', on); return () => removeEventListener('storage', on); },
   async syncMailNow() { const s = load(); needStaff(s); s.mailSyncedAt = now(); save(s); return { saved: 0 }; },
   async unpinMail(ids) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) { m.project_id = null; m.auto_off = true; } }); save(s); },
   async archiveMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.archived_at = on ? now() : null; }); save(s); },
@@ -654,6 +668,25 @@ export const store = {
   async loadMailDraft() { const s = load(); const u = needStaff(s); return (s.mailDrafts || {})[u.id] || null; },
   async saveMailDraft(d) { const s = load(); const u = needStaff(s); s.mailDrafts ||= {}; if (d) s.mailDrafts[u.id] = d; else delete s.mailDrafts[u.id]; mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
+  // Mirrors mail_new_project() (0082).
+  async projectFromMail(id, name = '') {
+    const s = load(); const staff = needStaff(s); demoMail(s);
+    const m = s.mail.find((x) => x.id === id), a = m.from_addr.toLowerCase(), tid = demoStates(s).get(id).thread_id, st = demoStates(s), ms = s.mail.filter((x) => st.get(x.id).thread_id === tid);
+    if (ms.some((x) => x.project_id)) throw new Error('This conversation is already on a project.');
+    if (/@brickandpane\.co\.uk$/.test(a) || s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a || (c.match.startsWith('@') && a.endsWith(c.match))))) throw new Error('A project starts from a client’s email, not from a supplier’s or our own.');
+    if ((s.requests || []).some((r) => r.email.toLowerCase() === a && !r.project_id && ['new', 'replied'].includes(r.status))) throw new Error('This person has sent an enquiry from the website. Make the project from it, under Enquiries: this email will join it.');
+    const client = s.users.find((u) => u.email.toLowerCase() === a && u.role !== 'staff'), pid = uid(), t = now(), ref = `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`;
+    const nm = name.trim() || String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').trim() || m.from_name || a;
+    s.projects.push({ id: pid, ref, name: nm, owner_id: client?.id || staff.id, assignee_id: null, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: '', riba_stage: '', building_type: '', systems: [], start_window: '', brief: '' });
+    if (client) s.members.push({ project_id: pid, user_id: client.id, role: 'owner' }); else s.invites.push({ id: uid(), project_id: pid, email: a, role: 'owner', invited_by: staff.id, created_at: t });
+    s.internal[pid] = { value_gbp: null, probability: null, notes: '', source: 'email' };
+    s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
+    s.people ||= []; let pe = s.people.find((x) => String(x.email || '').toLowerCase() === a); if (!pe) { pe = { id: uid(), full_name: m.from_name || a, job_title: '', email: a, phone: '', notes: '', created_at: t }; s.people.push(pe); }
+    (s.projectPeople ||= []).push({ project_id: pid, person_id: pe.id, role: 'contact', is_main: true, created_at: t });
+    ms.forEach((x) => { if (!x.dismissed) { x.project_id = pid; x.auto_off = false; } });
+    (s.mailLog ||= []).unshift({ tid, at: t, actor: staff.full_name, kind: 'state', data: { project: ref } });
+    notifyStaff(s, pid, 'new_project', `New project: ${nm}`, ref); save(s); return { id: pid, ref, name: nm };
+  },
   async markSpam(id) {
     const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id), a = m.from_addr.toLowerCase();
     if (demoKnown(s, a)) throw new Error('We know this sender or have written to them, so their emails do not go to Spam.');

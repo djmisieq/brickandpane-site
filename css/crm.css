@@ -1697,6 +1697,7 @@ body.crm .mx-att-s{flex:none;font-size:.75rem;color:var(--muted)}
 body.crm .mx-att-hint{margin:10px 0 0}
 body.crm .mx-warn{margin:10px 0 0;padding:10px 12px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.8125rem;font-weight:600;list-style:none}
 body.crm ul.mx-warn{display:grid;gap:4px}
+body.crm .mx-compose .mx-pens{margin:10px 16px 0;flex:none}
 body.crm .mx-copy{margin:14px 0 0;align-items:center}
 body.crm .mx-c-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--card-line);background:var(--card)}
 body.crm .mx-c-foot .btn:last-child{min-width:160px;justify-content:center}
@@ -1710,7 +1711,7 @@ body.crm .mx-rv-files{list-style:none;margin:0;padding:0;display:grid;gap:6px;wi
 body.crm .mx-rv-files li{display:flex;align-items:center;gap:10px;min-width:0}
 body.crm .mx-rv-files li>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:.875rem}
 body.crm .mx-rv-files .mx-fb{min-width:28px;height:28px}
-body.crm .mx-rv-text{margin:14px 0 10px;padding:14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-height:40vh;overflow-y:auto}
+body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-height:40vh;overflow-y:auto}
 @media (max-width:767px){
   .mx-cwrap{align-items:flex-end;justify-content:stretch}
   body.crm .mx-compose{width:100%;height:auto;max-height:94dvh;border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);animation:mx-up .24s var(--ease,ease);transition:transform .2s ease}
@@ -1773,6 +1774,9 @@ body.crm .mx-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin
 }
 body.crm .mx-state.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-state p{margin:0;flex:1 1 220px}
+body.crm .mx-made{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 20px 12px;padding:8px 12px;border-radius:var(--r-s);background:var(--c-ok-bg);color:var(--c-ok-fg);font-size:.8125rem;font-weight:600}
+body.crm .mx-made input{flex:1 1 200px;min-width:0}
+@media (max-width:767px){body.crm .mx-made{margin:0 14px 10px}}
 body.crm .mx-later{position:relative}
 body.crm .mx-later .mx-more-m{top:calc(100% + 6px);bottom:auto} /* also on a phone, where the other menu opens upwards from the bottom edge */
 body.crm .mx-later-d span{white-space:nowrap}

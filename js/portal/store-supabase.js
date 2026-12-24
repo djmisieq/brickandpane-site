@@ -21,6 +21,8 @@ const cached = (key, ms, read) => { const hit = memo.get(key); if (hit && Date.n
 const forget = (...keys) => keys.forEach((k) => memo.delete(k));
 const listeners = new Set();
 const emit = () => listeners.forEach((cb) => cb());
+// Who is writing a reply (0084): its own listeners, so a colleague's open reply never redraws the page.
+const penListeners = new Set();
 let channel = null;
 
 const subscribe = () => {
@@ -32,6 +34,7 @@ const subscribe = () => {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => penListeners.forEach((cb) => cb()));
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => forget('companies'));
   channel.subscribe((status) => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { const c = channel; channel = null; sb.removeChannel(c).catch(() => {}); setTimeout(subscribe, 3000); } });
   watchNotes();
@@ -406,15 +409,14 @@ export const store = {
   async mailReplying(threadKey, on = true) {
     const { data: { user } } = await authUser();
     if (!user || !threadKey) return;
-    // Through the database function (0073, BP-K-09); a failure is said in the console, not swallowed.
-    const { error } = await sb.rpc('mail_replying_set', { key: threadKey, on_off: !!on });
-    if (error) console.warn('mail_replying_set', error.message);
+    // Through the database function (0073, BP-K-09). A failure is thrown: the reply window says it (0084).
+    ok(await sb.rpc('mail_replying_set', { key: threadKey, on_off: !!on }));
   },
+  onReplying(cb) { penListeners.add(cb); subscribe(); return () => penListeners.delete(cb); },
   // The others only: who else has a reply open (last 3 minutes). Through a function (0074, BP-R4-04); a failure is
-  // said in the console instead of passing for "nobody".
+  // thrown and said on the screen instead of passing for "nobody" (0084).
   async listMailReplying() {
-    const { data, error } = await sb.rpc('mail_replying_list');
-    if (error) { console.warn('mail_replying_list', error.message); return []; }
+    const data = ok(await sb.rpc('mail_replying_list'));
     const staff = await this.listStaff().catch(() => []);
     return (data || []).map((r) => ({ ...r, name: staff.find((s) => s.id === r.user_id)?.full_name || '' }));
   },
@@ -457,7 +459,8 @@ export const store = {
     const { data, error } = await sb.functions.invoke('mail-send', { body: payload });
     if (error) { let msg = error.message; try { msg = (await error.context?.json())?.error || msg; } catch { /* plain */ } throw new Error(msg); }
     if (data?.error) throw new Error(data.error);
-    emit(); return data;
+    if (!data?.conflict) emit();
+    return data; // { conflict }: somebody else is on this email, nothing was sent (0084)
   },
   // The mailboxes I may send from (0072, BP-R3-05): mine and the shared ones (contact@), not a colleague's.
   async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
@@ -481,6 +484,8 @@ export const store = {
   async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
   async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
+  // A project from an email (0082): { id, ref, name }.
+  async projectFromMail(id, name = '') { const p = ok(await sb.rpc('mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
   // Spam is a sender's (0081): by one of their emails; back by the address.
   async markSpam(id) { const a = ok(await sb.rpc('mail_mark_spam', { mid: id })); emit(); return a; },
   async notSpam(addr) { ok(await sb.rpc('mail_not_spam', { sender: addr })); emit(); },

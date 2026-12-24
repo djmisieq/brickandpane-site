@@ -1932,3 +1932,176 @@ test('mail spam: nobody we know, nothing on a project, and only for the team', a
   await fails("select public.mail_not_spam('new@one.test')"); await fails('select * from public.mail_spam_list()');
   await fails(`select public.mail_mark_spam('${z.id}')`);
 });
+
+// ---------- a project from an email (0082) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0082_mail_new_project.sql', import.meta.url), 'utf8'));
+
+test('mail project: one click files the whole conversation on a new project; answers follow it, other emails do not', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const make = async (m, name = '', who = S) => { await as(who); return (await db.query('select public.mail_new_project($1, $2) p', [m.id, name])).rows[0].p; };
+  const on = async (m) => { await db.exec('reset role'); return (await db.query('select project_id from public.mail_messages where id = $1', [m.id])).rows[0].project_id; };
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'New@one.test', subject: 'RE: Fwd:  Six   windows ' });
+  const ack = await mail({ at: '2026-06-02T11:00:00Z', out: true, to: ['new@one.test'], subject: 'Re: Six windows', re: a.message_id });
+  const apart = await mail({ at: '2026-06-02T12:00:00Z', from: 'other@one.test', subject: 'Six windows' });
+  const p = await make(a);
+  assert.equal(p.name, 'Six windows'); assert.match(p.ref, /^BP-/);
+  await db.exec('reset role');
+  const row = (await db.query('select * from public.projects where id = $1', [p.id])).rows[0];
+  assert.deepEqual([row.stage, row.assignee_id, row.owner_id, row.ref], ['submitted', null, S, p.ref]);
+  assert.equal((await db.query('select count(*)::int n from public.project_owners where project_id = $1', [p.id])).rows[0].n, 0);
+  // Not in the portal yet: the invitation is written down, not sent.
+  assert.deepEqual((await db.query('select email, make_owner, emailed_at from public.project_invites where project_id = $1', [p.id])).rows, [{ email: 'new@one.test', make_owner: true, emailed_at: null }]);
+  assert.equal((await db.query('select count(*)::int n from public.project_members where project_id = $1', [p.id])).rows[0].n, 0);
+  assert.equal((await db.query('select source from public.project_internal where project_id = $1', [p.id])).rows[0].source, 'email');
+  assert.deepEqual((await db.query('select pe.email, l.is_main from public.project_people l join public.people pe on pe.id = l.person_id where l.project_id = $1', [p.id])).rows, [{ email: 'new@one.test', is_main: true }]);
+  assert.deepEqual([await on(a), await on(ack), await on(apart)], [p.id, p.id, null]);
+  assert.equal((await state(a)).ball, 'us'); // whose move it is does not change
+  const tid = (await state(a)).id;
+  await as(S);
+  const log = (await db.query('select * from public.mail_thread_log($1)', [tid])).rows[0];
+  assert.equal(log.data.project, p.ref); assert.ok(log.actor);
+  await as(S);
+  await assert.rejects(make(a), /already on a project/); await assert.rejects(make(ack), /already on a project/);
+  // A second project of the same client, with a name of its own: answers stay with the conversation they answer.
+  const b = await mail({ at: '2026-06-05T10:00:00Z', from: 'new@one.test', subject: 'Another house' });
+  const p2 = await make(b, '  (TEST) House in Barnet ');
+  assert.equal(p2.name, '(TEST) House in Barnet');
+  await db.exec('reset role');
+  assert.equal((await db.query('select is_test from public.projects where id = $1', [p2.id])).rows[0].is_test, true);
+  assert.equal((await db.query("select count(*)::int n from public.people where lower(email) = 'new@one.test'")).rows[0].n, 1);
+  assert.equal(await on(await mail({ at: '2026-06-06T10:00:00Z', from: 'new@one.test', subject: 'A new subject', re: a.message_id })), p.id);
+  assert.equal(await on(await mail({ at: '2026-06-06T11:00:00Z', from: 'new@one.test', subject: 'Re: Another house', refs: `<gone@x> ${b.message_id}` })), p2.id);
+  assert.equal(await on(await mail({ at: '2026-06-06T12:00:00Z', from: 'new@one.test', subject: 'Another house' })), null); // the subject alone decides nothing
+  // Taken off the project by hand: its answers are not put back.
+  await db.query('update public.mail_messages set project_id = null, auto_off = true where id = $1', [b.id]);
+  assert.equal(await on(await mail({ at: '2026-06-07T12:00:00Z', from: 'new@one.test', subject: 'Re: Another house', re: b.message_id })), null);
+});
+
+test('mail project: a client with an account owns it; no supplier, no second enquiry, nobody outside the team', async () => {
+  const { mail, db, as, fails } = await queue();
+  const make = async (m, who = S) => { await as(who); return (await db.query('select public.mail_new_project($1) p', [m.id])).rows[0].p; };
+  const c = await mail({ at: '2026-06-02T10:00:00Z', from: 'client@x.com', subject: '' });
+  await db.exec("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier'); insert into public.contact_requests (name, email, consent_at) values ('Eve', 'Eve@form.test', now())");
+  const p = await make(c);
+  await db.exec('reset role');
+  assert.equal((await db.query('select owner_id from public.projects where id = $1', [p.id])).rows[0].owner_id, C);
+  assert.equal((await db.query('select count(*)::int n from public.project_invites where project_id = $1', [p.id])).rows[0].n, 0);
+  assert.ok(p.name.length > 0); // no subject: the sender
+  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/], ['eve@form.test', /enquiry from the website/]]) {
+    const m = await mail({ at: '2026-06-03T10:00:00Z', from, subject: `From ${from}` });
+    await assert.rejects(make(m), why, from);
+  }
+  await db.exec('reset role');
+  const n = (await db.query('select count(*)::int n from public.projects')).rows[0].n;
+  const x = await mail({ at: '2026-06-03T10:00:00Z', from: 'x@y.test', subject: 'Doors' });
+  await assert.rejects(make(x, A), /not on your list/);
+  await db.exec('reset role; set role anon');
+  await fails(`select public.mail_new_project('${x.id}')`);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.projects')).rows[0].n, n);
+});
+
+// ---------- the price rule: "Quote issued" only with an emailed quotation (0083) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0083_mail_offer_rule.sql', import.meta.url), 'utf8'));
+
+async function offers() {
+  const x = await queue(); const { db, as } = x; let n = 0;
+  const now = (await db.query("select now() - interval '1 hour' t")).rows[0].t.toISOString();
+  const project = async (stage = 'in_review') => { await as(S); const id = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) offer', $1) returning id", [S])).rows[0].id; if (stage !== 'submitted') await db.query('select public.set_stage($1, $2)', [id, stage]); return id; };
+  const doc = async (pid, { amount = 1000, kind = 'quote', path = 'q.pdf', version = '', quote = null, visible = true } = {}) => { await as(S); return (await db.query("insert into public.documents (project_id, kind, title, version, amount, storage_path, uploaded_by, quote_id, visible_to_client, approval) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending') returning id", [pid, kind, `Quotation ${n += 1}`, version, amount, `${pid}/${path}`, S, quote, visible])).rows[0].id; };
+  const send = (docId, extra = {}) => x.mail({ at: now, out: true, folder: 'CRM', subject: `Quotation ${n += 1}`, to: ['client@example.test'], files: [{ kind: 'doc', document_id: docId, name: 'q.pdf', type: 'application/pdf' }], ...extra });
+  const stage = async (pid) => { await db.exec('reset role'); return (await db.query('select stage from public.projects where id = $1', [pid])).rows[0].stage; };
+  return { ...x, now, project, doc, send, stage };
+}
+
+test('mail offer: only an emailed quotation with an amount and its PDF moves the project, and only forward', async () => {
+  const { db, project, doc, send, stage } = await offers();
+  const p = await project(), d = await doc(p);
+  assert.equal(await stage(p), 'in_review'); // saved in the CRM: nothing has gone to the client yet
+  await send(d);
+  assert.equal(await stage(p), 'quote_issued');
+  const e = (await db.query('select from_stage, to_stage, visible_to_client v from public.stage_events where project_id = $1 order by created_at desc limit 1', [p])).rows[0];
+  assert.deepEqual(e, { from_stage: 'in_review', to_stage: 'quote_issued', v: true });
+  const row = (await db.query('select next_step, next_step_stage from public.projects where id = $1', [p])).rows[0];
+  assert.match(row.next_step, /^Review the quotation/); assert.equal(row.next_step_stage, 'quote_issued');
+  await send(d); // sent again: no second event
+  assert.equal((await db.query("select count(*)::int n from public.stage_events where project_id = $1 and to_stage = 'quote_issued'", [p])).rows[0].n, 1);
+  // No amount, an amount of 0, not a PDF, not a quotation, an old revision.
+  for (const [bad, why] of [[{ amount: null }, 'no amount'], [{ amount: 0 }, 'zero'], [{ path: 'q.docx' }, 'not a PDF'], [{ kind: 'drawing' }, 'a drawing']]) {
+    const q = await project(); await send(await doc(q, bad)); assert.equal(await stage(q), 'in_review', why);
+  }
+  const r = await project(), old = await doc(r); await db.exec('reset role'); await db.query('update public.documents set superseded_at = now() where id = $1', [old]); await send(old);
+  assert.equal(await stage(r), 'in_review');
+  // Never back, never out of a stop.
+  for (const s of ['accepted', 'production', 'on_hold', 'closed']) { const q = await project(s); await send(await doc(q)); assert.equal(await stage(q), s); }
+  // Not seen by the client: the stage moves, the client is told nothing about Documents.
+  const h = await project('submitted'); await send(await doc(h, { visible: false }));
+  assert.equal(await stage(h), 'quote_issued');
+  assert.deepEqual((await db.query("select note, visible_to_client v from public.stage_events where project_id = $1 and to_stage = 'quote_issued'", [h])).rows, [{ note: 'Quotation sent by email.', v: false }]);
+});
+
+test('mail offer: not to a supplier or to ourselves; a client’s own email never counts', async () => {
+  const { db, project, doc, send, stage, mail, now } = await offers();
+  await db.exec("reset role; insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  const p = await project(), d = await doc(p);
+  await send(d, { to: ['jan@okna.test'] }); assert.equal(await stage(p), 'in_review');
+  await send(d, { to: ['kate@brickandpane.co.uk'] }); assert.equal(await stage(p), 'in_review');
+  await mail({ at: now, from: 'client@example.test', files: [{ kind: 'doc', document_id: d, name: 'q.pdf' }] }); assert.equal(await stage(p), 'in_review');
+  await send(d, { to: ['jan@okna.test', 'client@example.test'] }); assert.equal(await stage(p), 'quote_issued');
+});
+
+test('mail offer: a quotation sent from Zimbra is known by its file name, recorded before or after', async () => {
+  const { db, as, project, doc, stage, mail, now } = await offers();
+  const recorded = async (pid, ref, name) => {
+    await as(S); const q = (await db.query("insert into public.quotes (id, reference, data) values (gen_random_uuid(), $1, '{}') returning id", [ref])).rows[0].id;
+    await db.query("insert into public.quote_sends (quote_id, project_id, reference, revision, kind, total, vat_rate, pdf_path, pdf_name, snapshot, sent_on) select $1, $2, $3, '00', 'new', 1200, 20, 'q/x.pdf', $4, '{}', current_date", [q, pid, ref, name]);
+    return q;
+  };
+  const zimbra = (name, extra = {}) => mail({ at: now, out: true, to: ['client@example.test'], subject: name, files: [{ name, type: 'application/pdf', part: '2' }], ...extra });
+  const a = await project(), qa = await recorded(a, 'BPQ-7001', 'Brick-and-Pane-BPQ-7001-rev00.pdf'); await doc(a, { quote: qa });
+  await zimbra('Drawings.pdf'); assert.equal(await stage(a), 'in_review');
+  await zimbra('Brick-and-Pane-BPQ-7001-rev00.pdf'); assert.equal(await stage(a), 'quote_issued');
+  // Sent first, put on the project afterwards.
+  const b = await project(); await zimbra('Brick-and-Pane-BPQ-7002-rev00.pdf');
+  await doc(b, { quote: await recorded(b, 'BPQ-7002', 'Brick-and-Pane-BPQ-7002-rev00.pdf') });
+  assert.equal(await stage(b), 'quote_issued');
+  // A name without the number says nothing unless the email is on that project.
+  const c = await project(); const m = await zimbra('estimate.pdf');
+  const qc = await recorded(c, 'BPQ-7003', 'estimate.pdf'); await doc(c, { quote: qc });
+  assert.equal(await stage(c), 'in_review');
+  await db.exec('reset role; alter table public.mail_messages disable trigger user'); await db.query('update public.mail_messages set project_id = $1 where id = $2', [c, m.id]); await db.exec('alter table public.mail_messages enable trigger user');
+  await doc(c, { quote: qc });
+  assert.equal(await stage(c), 'quote_issued');
+});
+
+// ---------- two people on one email (0084) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0084_mail_reply_lock.sql', import.meta.url), 'utf8'));
+
+test('mail lock: the server names who is writing and an answer sent meanwhile, only to the sending function', async () => {
+  const { mail, db, as, fails } = await queue();
+  const K = '99999999-9999-4999-8999-999999999999';
+  await db.exec(`insert into auth.users (id, email) values ('${K}', 'kate@brickandpane.co.uk') on conflict do nothing`);
+  await db.query("insert into public.profiles (id, full_name, role) values ($1, 'Kate N', 'staff') on conflict (id) do update set full_name = 'Kate N', role = 'staff'", [K]);
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'ola@home.test', subject: 'Six windows' });
+  const before = await mail({ at: '2026-06-02T11:00:00Z', out: true, to: ['ola@home.test'], subject: 'Re: Six windows', re: a.message_id });
+  const check = async (known, m = a, who = S) => { await db.exec('reset role'); return (await db.query('select public.mail_reply_check($1, $2, $3) c', [m.id, known, who])).rows[0].c; };
+  assert.deepEqual(await check([a.id, before.id]), { writing: [], answered: null });
+  // Kate opens a reply on any email of the conversation; my own open reply is not "somebody else".
+  await as(S); await db.query('select public.mail_replying_set($1)', [a.id]);
+  await as(K); await db.query('select public.mail_replying_set($1)', [before.id]);
+  assert.deepEqual((await check([a.id, before.id])).writing, ['Kate N']);
+  assert.notDeepEqual((await check([a.id, before.id], a, K)).writing, ['Kate N']);
+  await db.query("update public.mail_replying set at = now() - interval '4 minutes' where user_id = $1", [K]);
+  assert.deepEqual((await check([a.id, before.id])).writing, []);
+  // A question to a supplier in the same conversation is not an answer; a reply to the client is.
+  await mail({ at: '2026-06-02T12:00:00Z', out: true, to: ['jan@okna.test'], subject: 'Fwd: Six windows', re: a.message_id });
+  assert.equal((await check([a.id, before.id])).answered, null);
+  await mail({ at: '2026-06-02T13:00:00Z', out: true, account: 'kate', to: ['Ola@home.test'], subject: 'Re: Six windows', re: a.message_id });
+  const c = (await check([a.id, before.id])).answered;
+  assert.equal(c.name, 'Kate N'); assert.equal(new Date(c.at).toISOString(), '2026-06-02T13:00:00.000Z');
+  // Another conversation is not touched by it.
+  const other = await mail({ at: '2026-06-02T10:00:00Z', from: 'x@y.test', subject: 'Doors' });
+  assert.deepEqual(await check([], other), { writing: [], answered: null });
+  await as(S); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
+  await db.exec('reset role; set role anon'); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
+});

@@ -1939,7 +1939,15 @@ Object.assign(PL, PL_MAILTOOLS);
 
 const PL_Q1 = {
   "Up to 50 MB a file. For email, 10 MB in all is the safe size.": "Do 50 MB na plik. Do maila bezpiecznie 10 MB łącznie.",
-  "Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.",
+  "Saved and on the project: the client can accept it in Documents. Now email it: the stage moves to “Quote issued” when it goes.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.",
+  // The price rule (0083)
+  "Reply with the quotation": "Odpowiedz z ofertą",
+  "Quotation sent by email.": "Oferta wysłana mailem.",
+  "{amount} net": "{amount} netto",
+  "When this goes, the project moves to “Quote issued”, if it was earlier.": "Po wysłaniu projekt przejdzie na etap „Oferta wysłana”, jeśli był wcześniej.",
+  "“{name}” has no amount, so the project’s stage will not change.": "„{name}” nie ma kwoty, więc etap projektu się nie zmieni.",
+  "“{name}” was replaced or withdrawn: it is not the current quotation, and the stage will not change.": "„{name}” została zastąpiona lub wycofana: to nie jest aktualna oferta i etap się nie zmieni.",
+  "This project has no current quotation with an amount. Make one in Quotes and put it on the project.": "Ten projekt nie ma aktualnej oferty z kwotą. Zrób ją w Ofertach i wstaw do projektu.",
 };
 Object.assign(PL, PL_Q1);
 
@@ -2279,6 +2287,24 @@ Object.assign(PL, {
   "That conversation is not on your list.": "Tego wątku nie ma na Twojej liście.",
   "Choose a day in the next 12 months.": "Wybierz dzień w ciągu 12 miesięcy.",
   "Only an email we sent can be the full answer.": "Pełną odpowiedzią może być tylko nasz mail.",
+  // A project from an email (0082)
+  "Start a project": "Załóż projekt",
+  "Start a new project": "Załóż nowy projekt",
+  "Project {ref} started": "Założono projekt {ref}",
+  "Project {ref} started.": "Założono projekt {ref}.",
+  "Project {ref} started. Saving the files…": "Założono projekt {ref}. Zapisuję pliki…",
+  "Project {ref} started. Its name:": "Założono projekt {ref}. Nazwa:",
+  "Project name saved.": "Nazwa projektu zapisana.",
+  "{ref}: files saved in Documents (team only): {n}.": "{ref}: pliki zapisane w Dokumentach (tylko dla zespołu): {n}.",
+  "Not saved in the project’s Documents: {names}. Save them from the email.": "Nie zapisano w Dokumentach projektu: {names}. Zapisz je z maila.",
+  "This conversation is already on a project.": "Ten wątek jest już przypisany do projektu.",
+  "A project starts from a client’s email, not from a supplier’s or our own.": "Projekt zakłada się z maila klienta, nie dostawcy ani naszego.",
+  "This person has sent an enquiry from the website. Make the project from it, under Enquiries: this email will join it.": "Ta osoba wysłała zapytanie ze strony. Załóż projekt z niego, w Zapytaniach: ten mail sam do niego trafi.",
+  // Two people on one email (0084)
+  "Your colleagues may not see that you are writing this reply: the connection failed. We keep trying.": "Inni mogą nie widzieć, że piszesz tę odpowiedź: połączenie nie działa. Próbujemy dalej.",
+  "We can’t check whether a colleague is answering this email too. We keep trying.": "Nie możemy sprawdzić, czy ktoś z zespołu też odpowiada na ten mail. Próbujemy dalej.",
+  "{name} has already answered this email, on {when}. Nothing of yours has gone yet.": "Ten mail ma już odpowiedź ({name}, {when}). Twoja jeszcze nie wyszła.",
+  "We could not check whether a colleague has answered this email. Nothing has gone yet.": "Nie udało się sprawdzić, czy ktoś z zespołu już odpowiedział. Nic jeszcze nie wyszło.",
   // Spam (0081)
   "Not spam": "To nie spam",
   "Moved to Spam": "Przeniesione do spamu",
