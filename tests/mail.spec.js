@@ -180,16 +180,20 @@ test('mail client: the draft stays in this browser until it is sent or discarded
   await page.keyboard.press('Escape');
   await expect(c).toHaveCount(0);
   await page.reload();
+  // Opened from the list of drafts (0090).
   await page.locator('[data-mx-resume]').click();
+  await page.locator('dialog.mx-drafts [data-draft-open]', { hasText: 'Survey date' }).click();
   await expect(c.locator('#mx-c-subj')).toHaveValue('Survey date');
   await expect(c.locator('#mx-c-text')).toHaveValue('Hi Jo, would Tuesday suit?');
   await expect(c.locator('.mx-rchip')).toHaveText([/jo@example\.com/]);
-  // A new email does not overwrite the draft in silence: it asks (BP-MAIL-07).
+  // A new email leaves the draft where it is, without a question (0090).
   await page.keyboard.press('Escape');
   await page.locator('[data-mx-new]').click();
-  const ask = page.locator('dialog.mx-ask');
-  await expect(ask).toBeVisible();
-  await ask.locator('[data-a="keep"]').click();
+  await expect(c.locator('#mx-c-subj')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-mx-resume]').click();
+  await expect(page.locator('dialog.mx-drafts [data-draft]')).toHaveCount(1);
+  await page.locator('dialog.mx-drafts [data-draft-open]').click();
   await expect(c.locator('#mx-c-subj')).toHaveValue('Survey date');
   // Discard asks once more before the typed text is gone.
   await c.locator('[data-mx-discard]').click();

@@ -2,8 +2,8 @@
 // kate@ never downloaded, each mail kept once. Run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
 import { deepStrictEqual as eq, ok as assert } from 'node:assert/strict';
 import { Imap, imapDate, type Conn } from './imap.ts';
-import { directionOf, flat, reportedId, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
-import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, qpDecode, safeResponseType } from './mime.ts';
+import { directionOf, fallbackAttachments, flat, reportedId, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
+import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, isPhoto, qpDecode, safeResponseType } from './mime.ts';
 import { cleanRef, FileError, Loader } from './mail-files.ts';
 
 const enc = new TextEncoder();
@@ -363,6 +363,19 @@ Deno.test('mime: BODYSTRUCTURE gives each attachment its section, name, type and
   eq(attachmentsOf(bodystructureOf('* 1 FETCH (UID 1 BODYSTRUCTURE ("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" 5 1 NIL NIL NIL NIL))')), []);
   eq(displayName('../../etc‮/passwd.pdf'), 'etc-passwd.pdf');
   eq(decodeWords('=?iso-8859-2?Q?Wycena_=B3=F3d=BC?= =?UTF-8?B?LnBkZg==?='), 'Wycena łódź.pdf');
+});
+
+// A photo pasted into the text (iPhone, Outlook) next to a small logo: both keep their section and the inline mark, so an
+// email of ours with a big picture in the signature still is not "a file was sent" (mail_thread_facts); the size tells them apart.
+Deno.test('mime: photos in the text of an email are listed with their section; without BODYSTRUCTURE the photo stays, the logo does not', () => {
+  const part = (name: string, id: string, size: number, type = 'JPEG') => `("IMAGE" "${type}" ("NAME" "${name}") "<${id}>" NIL "BASE64" ${size} NIL ("INLINE" ("FILENAME" "${name}")) NIL NIL)`;
+  const root = bodystructureOf(`* 3 FETCH (UID 9 BODYSTRUCTURE (("TEXT" "HTML" ("CHARSET" "utf-8") NIL NIL "7BIT" 20 1 NIL NIL NIL NIL)${part('IMG_1.jpeg', 'p@x', 400000)}${part('logo.png', 'l@x', 6000, 'PNG')} "RELATED" ("BOUNDARY" "b") NIL NIL NIL))`);
+  const list = attachmentsOf(root);
+  eq(list.map((a) => [a.part, a.name, a.inline, isPhoto(a.type, a.size)]), [['2', 'IMG_1.jpeg', true, true], ['3', 'logo.png', true, false]]);
+  eq([isPhoto('image/heic', 30_000), isPhoto('image/png', 29_999), isPhoto('image/gif', 90_000), isPhoto('application/pdf', 90_000), isPhoto()], [true, false, false, false, false]);
+  const pic = (filename: string, mimeType: string, n: number) => ({ filename, mimeType, content: new ArrayBuffer(n), disposition: 'inline', contentId: '<x>' });
+  eq(fallbackAttachments({ attachments: [pic('', 'image/jpeg', 50_000), pic('logo.png', 'image/png', 4_000), { filename: 'plan.pdf', mimeType: 'application/pdf', content: new ArrayBuffer(9), disposition: 'attachment' }] }), [
+    { name: 'attachment.jpg', inline: true, type: 'image/jpeg', size: 50_000, part: null, path: null }, { name: 'plan.pdf', type: 'application/pdf', size: 9, part: null, path: null }]);
 });
 
 Deno.test('mime: base64 and quoted-printable decode byte for byte; headers for the browser; references checked', () => {

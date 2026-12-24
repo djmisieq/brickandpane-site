@@ -138,6 +138,10 @@ export const displayName = (name: string, fallback = 'attachment') => (decodeWor
 // text, is. Pictures referenced from the HTML (multipart/related with a Content-ID) are kept as inline:true with
 // their cid, so a viewer can hide them. A forwarded mail (message/rfc822) is one attachment, not opened up.
 const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'message/rfc822': 'eml', 'text/calendar': 'ics' };
+// What a part without a name is called.
+export const unnamed = (type: string) => `${type === 'message/rfc822' ? 'forwarded-message' : 'attachment'}${EXT[type] ? `.${EXT[type]}` : ''}`;
+// A picture in the text that is a photo and not a logo or an icon of a signature: js/portal/mail.js has the same rule.
+export const isPhoto = (type?: string, size?: number) => /^image\/(jpe?g|png|hei[cf])$/i.test(type ?? '') && (size ?? 0) >= 30_000;
 export function attachmentsOf(root: BsNode | null): AttachmentMeta[] {
   const out: AttachmentMeta[] = [];
   const walk = (n: BsNode, related: boolean) => {
@@ -146,9 +150,8 @@ export function attachmentsOf(root: BsNode | null): AttachmentMeta[] {
     const isBody = n.type.startsWith('text/') && !named && n.disposition !== 'attachment' && n.type !== 'text/calendar';
     if (isBody || n.type === 'application/pgp-signature' || n.type === 'application/pkcs7-signature') return;
     const inline = n.disposition === 'inline' || (!n.disposition && related && !!n.id);
-    const fallback = `${n.type === 'message/rfc822' ? 'forwarded-message' : 'attachment'}${EXT[n.type] ? `.${EXT[n.type]}` : ''}`;
     out.push({
-      name: displayName(named, fallback), type: /^[\w.+-]+\/[\w.+-]+$/.test(n.type) ? n.type : 'application/octet-stream',
+      name: displayName(named, unnamed(n.type)), type: /^[\w.+-]+\/[\w.+-]+$/.test(n.type) ? n.type : 'application/octet-stream',
       size: decodedSize(n.size, n.encoding), part: n.section, enc: n.encoding,
       ...(n.id ? { cid: n.id.slice(0, 200) } : {}), ...(inline && n.id ? { inline: true } : {}), path: null,
     });

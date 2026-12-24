@@ -8,7 +8,7 @@
 // downloaded": a delivery failure, to see which email it is about; it is kept only when that email is in the CRM.
 import PostalMime from 'npm:postal-mime@4.1.4';
 import { type Fetched, Imap, imapDate, ImapError } from './imap.ts';
-import { attachmentsOf, decodePart, displayName, textPartOf } from './mime.ts';
+import { attachmentsOf, decodePart, displayName, isPhoto, textPartOf, unnamed } from './mime.ts';
 
 export const HOST = 'imap.mail.ovh.net';
 export const OUR_DOMAIN = '@brickandpane.co.uk';
@@ -78,10 +78,12 @@ export const safeName = (name: string) => (name || 'attachment').normalize('NFKC
 
 // Without a BODYSTRUCTURE (a server that does not answer it): the names the parser saw, with no section;
 // mail-attachment then finds the part by its name when someone opens it.
+// A picture in the text of the email: a photo is listed (inline, as attachmentsOf lists it), a logo is left out.
+const picture = (att: { disposition?: string; contentId?: string }) => att.disposition === 'inline' && !!att.contentId;
 // deno-lint-ignore no-explicit-any
 export const fallbackAttachments = (parsed: any) => ((parsed?.attachments ?? []) as { filename?: string; mimeType?: string; content?: ArrayBuffer; disposition?: string; contentId?: string }[])
-  .filter((att) => !(att.disposition === 'inline' && att.contentId))
-  .map((att) => ({ name: displayName(att.filename ?? ''), type: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType! : 'application/octet-stream', size: (att.content as ArrayBuffer)?.byteLength ?? 0, part: null, path: null }))
+  .filter((att) => !picture(att) || isPhoto(att.mimeType, att.content?.byteLength))
+  .map((att) => ({ name: displayName(att.filename ?? '', picture(att) ? unnamed(att.mimeType ?? '') : undefined), ...(picture(att) ? { inline: true } : {}), type: /^[\w.+-]+\/[\w.+-]+$/.test(att.mimeType ?? '') ? att.mimeType! : 'application/octet-stream', size: (att.content as ArrayBuffer)?.byteLength ?? 0, part: null, path: null }))
   .slice(0, 50);
 
 // Only retain headers used by mail rules. Other headers can contain personal

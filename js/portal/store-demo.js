@@ -4,7 +4,7 @@
 import { stage, decisionRights, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
 import { demoFile } from './demo-files.js';
-import { demoStates, demoKnown, demoOnProject, demoSpam } from './demo-queue.js';
+import { demoStates, demoKnown, demoOnProject, demoSpam, demoMailStats, dueAfter } from './demo-queue.js';
 
 const KEY = 'bp-portal-demo-v5'; // v5: a second staff member and the stage playbook (projects audit 26.11.2026)
 const SESSION = 'bp-portal-demo-session';
@@ -22,6 +22,7 @@ const load = () => {
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { if (mem) return mem; }
   const s = seed(); save(s); return s;
 };
+const quiet = (s) => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } }; // kept without redrawing this page
 const save = (s) => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } emit(); };
 // Quotes from the CRM's quote builder: their own key and no emit(), so typing a quote never redraws other tabs.
 const QKEY = 'bp-portal-demo-quotes';
@@ -139,9 +140,9 @@ const CHECKLISTS = {
   'installation|Handover: openings checked, photos taken': ['Every sash opens, closes and locks', 'Drainage and seals checked', 'Glass checked for scratches and labels removed', 'Photos of every opening fitted', 'Site cleaned, packaging removed', 'Client shown how to use and clean', 'Handover record signed'],
   'handover|Send the O&M manual, warranty and final invoice': ['O&M manual uploaded to Documents', 'Declarations of performance uploaded', 'Warranty sent', 'Final invoice sent'],
 };
-// The five automation rules of migration 0051, with the same defaults.
-const RULES = [['enquiry_unanswered', 1], ['client_silent', 7], ['chase_date', 0], ['booking_confirm', 1], ['payment_late', 3]];
-const rules = (s) => { if (!s.rules) s.rules = RULES.map(([id, days]) => ({ id, days, active: true })); return s.rules; };
+// The automation rules of migrations 0051 and 0091, with the same defaults.
+const RULES = [['enquiry_unanswered', 1], ['client_silent', 7], ['chase_date', 0], ['booking_confirm', 1], ['payment_late', 3], ['order_unconfirmed', 3], ['order_late', 1]]; // the last two: 0091
+const rules = (s) => { s.rules ||= []; RULES.forEach(([id, days]) => { if (!s.rules.some((r) => r.id === id)) s.rules.push({ id, days, active: true }); }); return s.rules; };
 const playbook = (s) => { if (!s.playbook) s.playbook = PLAYBOOK.map(([to_stage, title, kind, offset_days], i) => ({ id: `pb-${i + 1}`, to_stage, title, kind, offset_days, sort: i, active: true })); return s.playbook; };
 const addWorkdays = (n) => { const d = new Date(); let left = Math.max(n, 0); while (left > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) left--; } while (!(d.getDay() % 6)) d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const taskFor = (s, t) => { // on_task_assigned: a task given to someone else tells them
@@ -183,6 +184,13 @@ function demoMail(s) {
   s.mail.find((x) => x.id === 'mail-3').fresh = true; // came after the team's last look: unread (0061)
   s.mailContacts = [];
 }
+// An email of ours to somebody other than the project's client, about this order (order_mail_fits, 0091).
+const demoClient = (s, pid, a) => [...s.members.filter((m) => m.project_id === pid).map((m) => s.users.find((u) => u.id === m.user_id && u.role !== 'staff')?.email), ...s.invites.filter((i) => i.project_id === pid).map((i) => i.email), ...(s.requests || []).filter((r) => r.project_id === pid).map((r) => r.email)].some((x) => x && x.toLowerCase() === a.toLowerCase());
+const orderMailFits = (s, c, m) => {
+  const to = [...(m.to_addrs || []), ...(m.cc_addrs || [])].map((a) => a.toLowerCase()).filter((a) => !/@brickandpane\.co\.uk$/.test(a)), co = (s.companies || []).find((x) => x.id === c.company_id);
+  const theirs = [co?.email, ...(s.people || []).filter((p) => co && p.company_id === co.id).map((p) => p.email)].map((x) => String(x || '').toLowerCase()).filter(Boolean);
+  return m.direction === 'out' && !m.dismissed && !!c.po_number && to.some((a) => !demoClient(s, c.project_id, a)) && (m.project_id === c.project_id || m.subject.toLowerCase().includes(c.po_number.toLowerCase()) || to.some((a) => theirs.includes(a)));
+};
 const needStaff = (s) => { const u = need(s); if (u.role !== 'staff') throw new Error('Staff only.'); return u; };
 const demoDeals = () => [
   { id: '9001', name: 'BP-261018-3F2A · Jo Bennett · Walthamstow, E17', stage: 'appointmentscheduled', stageLabel: 'Enquiry', closed: false, ref: 'BP-261018-3F2A', created: daysAgo(20), url: null, source: 'website', portal: 'BP-2026-0001', test: false,
@@ -314,6 +322,34 @@ export const store = {
     save(s);
   },
   async listOrders() { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number).map((c) => ({ ...c, project: s.projects.find((p) => p.id === c.project_id) })).sort((a, b) => String(b.ordered_at).localeCompare(String(a.ordered_at))); },
+  // The email an order went with (0091), as order_mails(), order_mail_options() and order_mail_set() do it.
+  async orderMails(ids) {
+    const s = load(); needStaff(s); demoMail(s); const st = demoStates(s);
+    return (s.costs || []).filter((c) => ids.includes(c.id)).map((c) => ({ c, m: s.mail.find((x) => x.id === c.order_mail_id) })).filter((x) => x.m).map(({ c, m }) => {
+      const ins = s.mail.filter((x) => x.direction === 'in' && !x.dismissed && x.sent_at > m.sent_at && st.get(x.id)?.thread_id === st.get(m.id)?.thread_id && !demoClient(s, c.project_id, x.from_addr) && !/(^|[._-])(no-?reply|mailer-daemon|postmaster)/i.test(x.from_addr));
+      return { order_id: c.id, mail_id: m.id, sent_at: m.sent_at, replied_at: ins.map((x) => x.sent_at).sort().pop() || null, bounced: false, readable: true };
+    });
+  },
+  async orderMailOptions(id) {
+    const s = load(); needStaff(s); demoMail(s); const c = (s.costs || []).find((x) => x.id === id); if (!c) return [];
+    const has = (m) => m.subject.toLowerCase().includes(c.po_number.toLowerCase());
+    return s.mail.filter((m) => orderMailFits(s, c, m)).sort((a, b) => has(b) - has(a) || b.sent_at.localeCompare(a.sent_at)).slice(0, 30).map(({ id: mid, sent_at, to_addrs, subject }) => ({ id: mid, sent_at, to_addrs, subject }));
+  },
+  async setOrderMail(id, mailId) {
+    const s = load(); needStaff(s); demoMail(s); const c = (s.costs || []).find((x) => x.id === id), m = s.mail.find((x) => x.id === (mailId || c?.order_mail_id));
+    if (!c?.po_number) throw new Error('That order is not there.');
+    if (mailId && !(m && orderMailFits(s, c, m))) throw new Error('Choose an email we sent about this order.');
+    if (mailId) c.sent_on = m.sent_at.slice(0, 10); else if (m && c.sent_on === m.sent_at.slice(0, 10)) c.sent_on = null;
+    c.order_mail_id = mailId || null; save(s);
+  },
+  async orderEmailed(id, messageId) {
+    const s = load(); needStaff(s); const c = (s.costs || []).find((x) => x.id === id), m = (s.mail || []).find((x) => x.message_id === messageId && x.folder === 'CRM');
+    if (!m) throw new Error('Choose an email we sent about this order.');
+    if (!c?.po_number) throw new Error('That order is not there.');
+    c.order_mail_id = m.id; c.sent_on = m.sent_at.slice(0, 10); save(s);
+  },
+  async ordersOfMail(ids) { const s = load(); needStaff(s); return (s.costs || []).filter((c) => c.po_number && ids.includes(c.order_mail_id)); },
+  async mailStats(days = 30) { const list = await store.listMail(), s = load(); return demoMailStats(s, list, days); },
   async stageOf(pid) { return load().projects.find((p) => p.id === pid)?.stage || null; },
   async listPayments(pid) { const s = load(); return (s.payments || []).filter((x) => x.project_id === pid); },
   async paymentsMismatch() { return []; },
@@ -514,7 +550,7 @@ export const store = {
   },
   async deleteBooking(id) { const s = load(); needStaff(s); const b = (s.bookings || []).find((x) => x.id === id); s.bookings = (s.bookings || []).filter((x) => x.id !== id); if (b) log(s, b.project_id, 'booking', id, 'removed', `${b.kind} · ${b.starts_on}`, null); save(s); },
   async listPlaybook() { const s = load(); needStaff(s); return [...playbook(s)]; }, // read only: saving here would redraw the page
-  // Automation rules (migration 0051): the same five rules as run_rules(), run here when someone asks.
+  // Automation rules (migration 0051): the same rules as run_rules(), run here when someone asks.
   async listRules() { const s = load(); needStaff(s); return rules(s).map((r) => ({ ...r })); },
   async saveRule(id, patch) {
     const s = load(); needStaff(s); const r = rules(s).find((x) => x.id === id); if (!r) return;
@@ -545,6 +581,15 @@ export const store = {
     r = on('payment_late');
     if (r) (s.payments || []).filter((y) => !y.paid_at && y.due_date && ago(y.due_date, r.days) && !ago(y.due_date, 60) && !done(r.id, y.id))
       .forEach((y) => { const p = s.projects.find((x) => x.id === y.project_id); make(r.id, y.id, '', { title: `Payment reminder: ${y.label}`, kind: 'email', project_id: y.project_id, assignee_id: p?.assignee_id || null }); });
+    // Orders (0091): not confirmed in time, unless the email queue already says it; late by the promised day.
+    const orders = (s.costs || []).filter((c) => c.po_number && c.status === 'accepted' && !c.delivered_on).map((c) => ({ c, p: s.projects.find((x) => x.id === c.project_id) })).filter(({ p }) => p && !p.archived_at && !p.is_test && !/\(test\)/i.test(p.name) && !['completed', 'closed', 'on_hold'].includes(p.stage));
+    r = on('order_unconfirmed');
+    if (r) { demoMail(s); const st = demoStates(s); orders.filter(({ c }) => c.sent_on && !c.confirmed_on && !c.shipped_on && !done(r.id, c.id)).forEach(({ c, p }) => {
+      const m = s.mail.find((x) => x.id === c.order_mail_id), q = m && st.get(m.id), at = [m?.sent_at || `${c.sent_on}T00:00:00.000Z`, q?.ball === 'supplier' ? q.ball_since : ''].sort().pop();
+      if (q?.ball !== 'us' && dueAfter(at, Math.max(1, r.days)) <= now()) make(r.id, c.id, '', { title: `Chase the supplier: order ${c.po_number} not confirmed (${c.supplier})`, kind: 'call', project_id: p.id, assignee_id: p.assignee_id || null });
+    }); }
+    r = on('order_late');
+    if (r) { const d = Math.max(1, r.days); orders.filter(({ c }) => c.eta && c.eta <= plus(-d) && c.eta > plus(-d - 14) && !done(r.id, c.id)).forEach(({ c, p }) => make(r.id, c.id, '', { title: `Order ${c.po_number} is late: ask ${c.supplier} for a delivery date`, kind: 'call', project_id: p.id, assignee_id: p.assignee_id || null })); }
     if (n) save(s);
     return n;
   },
@@ -576,6 +621,7 @@ export const store = {
   async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false, send_id = null }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     // Mirrors mail-send (0085): the same press again never sends twice; "mailUnclear" is a mail server that does not confirm.
+    if (send_id && (s.mailSent || []).includes(send_id)) return { result: 'sent', repeated: true };
     if (send_id && (s.mailSends || []).includes(send_id)) throw Object.assign(new Error(UNCLEAR), { unclear: true });
     if (s.mailUnclear) { s.mailUnclear = false; s.mailSends = [...(s.mailSends || []), send_id]; save(s); throw Object.assign(new Error(UNCLEAR), { unclear: true }); }
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
@@ -597,6 +643,7 @@ export const store = {
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
     s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
+    if (send_id) (s.mailSent ||= []).push(send_id);
     save(s);
     // Mirrors crm_private.offer_went() (0083): an email with a quotation in force moves the project to "Quote issued".
     const outs = [...list(to), ...list(cc)].filter((a) => !/@brickandpane\.co\.uk$/i.test(a) && !s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a.toLowerCase() || (c.match.startsWith('@') && a.toLowerCase().endsWith(c.match)))));
@@ -688,6 +735,15 @@ export const store = {
   async mailUnfetched() { const s = load(); needStaff(s); return s.mailUnfetched || []; },
   async mailUnfetchedChecked(id) { const s = load(); needStaff(s); s.mailUnfetched = (s.mailUnfetched || []).filter((x) => x.id !== id); save(s); },
   async snoozeMail(tid, until) { const s = load(); const u = needStaff(s); s.mailSnooze ||= {}; if (until) s.mailSnooze[tid] = { until, at: now() }; else delete s.mailSnooze[tid]; (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: until ? 'snoozed' : 'woken', data: until ? { until } : {} }); save(s); },
+  // Mirrors mail_thread_remind() (0089).
+  async remindMail(tid, { until = null, days = null } = {}) {
+    const s = load(); const u = needStaff(s); demoMail(s); s.mailRemind ||= {}; const d = days ? dueAfter(now(), days) : until;
+    if (d && d <= now()) throw new Error('Choose a day in the next 12 months.');
+    const st = [...demoStates(s).values()].find((x) => x.thread_id === tid);
+    if (d && st?.ball !== 'client' && st?.reason !== 'client_silent') throw new Error('A reminder is for a conversation that waits for the client.');
+    if (d) { s.mailRemind[tid] = { until: d, at: now() }; delete (s.mailSnooze || {})[tid]; } else delete s.mailRemind[tid];
+    (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: d ? 'remind' : 'remind_off', data: d ? { until: d } : {} }); save(s); return d;
+  },
   async markFullReply(id, on = true) { const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { (s.mailLog ||= []).unshift({ tid: demoStates(s).get(id).thread_id, at: now(), actor: u.full_name, kind: 'full_reply', data: { on } }); m.full_reply = on; } save(s); },
   async mailThreadLog(tid) { const s = load(); needStaff(s); return (s.mailLog || []).filter((x) => x.tid === tid); },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
@@ -702,16 +758,38 @@ export const store = {
   async archiveMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.archived_at = on ? now() : null; }); save(s); },
   async mailSettings() { const s = load(); const u = needStaff(s); return (s.mailSettings || {})[u.id] || { signature: '', templates: [] }; },
   async saveMailSettings(v) { const s = load(); const u = needStaff(s); s.mailSettings ||= {}; s.mailSettings[u.id] = { signature: v.signature || '', templates: v.templates || [] }; save(s); },
-  async loadMailDraft() { const s = load(); const u = needStaff(s); return (s.mailDrafts || {})[u.id] || null; },
-  async saveMailDraft(d) { const s = load(); const u = needStaff(s); s.mailDrafts ||= {}; if (d) s.mailDrafts[u.id] = d; else delete s.mailDrafts[u.id]; mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
+  // Mirrors 0090: every email being written; the one draft of 0069 (mailDrafts) is taken over once.
+  async listMailDrafts() {
+    const s = load(); const u = needStaff(s), old = (s.mailDrafts || {})[u.id]; s.mailDraftItems ||= []; s.mailDraftsMoved ||= {};
+    if (old?.touched && s.mailDraftsMoved[u.id] !== JSON.stringify(old)) { s.mailDraftsMoved[u.id] = JSON.stringify(old); s.mailDraftItems.push({ user_id: u.id, id: uid(), data: { send_id: uid(), ...old }, version: uid(), writer: uid(), updated_at: now() }); }
+    s.mailDraftItems = s.mailDraftItems.filter((d) => !(s.mailSent || []).includes(d.data.send_id)); quiet(s);
+    return s.mailDraftItems.filter((d) => d.user_id === u.id);
+  },
+  async saveMailDraft({ id, data, version, base = null, writers }) {
+    const s = load(); const u = needStaff(s), mine = (s.mailDraftItems ||= []).filter((d) => d.user_id === u.id), cur = mine.find((d) => d.id === id), at = now();
+    if (!cur && base) return { gone: true };
+    if (!cur && mine.length >= 30) return { full: 30 };
+    if (cur && cur.version !== base && !writers.includes(cur.writer)) return { newer: cur };
+    s.mailDraftItems = [...s.mailDraftItems.filter((d) => d !== cur), { user_id: u.id, id, data: JSON.parse(JSON.stringify(data)), version, writer: writers[writers.length - 1], updated_at: at }]; quiet(s);
+    return { saved: at };
+  },
+  async removeMailDraft({ id, base = null, writers = [] }) {
+    const s = load(); const u = needStaff(s), cur = (s.mailDraftItems ||= []).find((d) => d.user_id === u.id && d.id === id);
+    if (cur && cur.version !== base && !writers.includes(cur.writer)) return false;
+    s.mailDraftItems = s.mailDraftItems.filter((d) => d !== cur); quiet(s); return true;
+  },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
-  // Mirrors mail_new_project() (0082).
-  async projectFromMail(id, name = '') {
+  // Mirrors mail_new_project() (0082) and mail_new_project_one() (0089).
+  async projectFromMail(id, name = '', { one = false } = {}) {
     const s = load(); const staff = needStaff(s); demoMail(s);
     const m = s.mail.find((x) => x.id === id), a = m.from_addr.toLowerCase(), tid = demoStates(s).get(id).thread_id, st = demoStates(s), ms = s.mail.filter((x) => st.get(x.id).thread_id === tid);
-    if (ms.some((x) => x.project_id)) throw new Error('This conversation is already on a project.');
+    if (m.spam_at || (one && m.dismissed)) throw new Error('This email is in Spam or hidden, so no project starts from it.');
+    if (one && m.project_id && (s.mailLog || []).some((x) => x.data?.mail === id)) throw new Error('This email has already started a project.');
+    if (!one && ms.some((x) => x.project_id)) throw new Error('This conversation is already on a project.');
     if (/@brickandpane\.co\.uk$/.test(a) || s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a || (c.match.startsWith('@') && a.endsWith(c.match))))) throw new Error('A project starts from a client’s email, not from a supplier’s or our own.');
     if ((s.requests || []).some((r) => r.email.toLowerCase() === a && !r.project_id && ['new', 'replied'].includes(r.status))) throw new Error('This person has sent an enquiry from the website. Make the project from it, under Enquiries: this email will join it.');
+    // The rest of the conversation stays where it is shown now, although the address is about to be known on the new project.
+    const was = !one ? {} : Object.fromEntries((await store.listMail()).filter((x) => st.get(x.id)?.thread_id === tid && !x.project_id && !x.auto_off).map((x) => [x.id, x.projects]));
     const client = s.users.find((u) => u.email.toLowerCase() === a && u.role !== 'staff'), pid = uid(), t = now(), ref = `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`;
     const nm = name.trim() || String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').trim() || m.from_name || a;
     s.projects.push({ id: pid, ref, name: nm, owner_id: client?.id || staff.id, assignee_id: null, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: '', riba_stage: '', building_type: '', systems: [], start_window: '', brief: '' });
@@ -720,8 +798,8 @@ export const store = {
     s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
     s.people ||= []; let pe = s.people.find((x) => String(x.email || '').toLowerCase() === a); if (!pe) { pe = { id: uid(), full_name: m.from_name || a, job_title: '', email: a, phone: '', notes: '', created_at: t }; s.people.push(pe); }
     (s.projectPeople ||= []).push({ project_id: pid, person_id: pe.id, role: 'contact', is_main: true, created_at: t });
-    ms.forEach((x) => { if (!x.dismissed) { x.project_id = pid; x.auto_off = false; } });
-    (s.mailLog ||= []).unshift({ tid, at: t, actor: staff.full_name, kind: 'state', data: { project: ref } });
+    ms.forEach((x) => { if (one ? x === m : !x.dismissed) { x.project_id = pid; x.auto_off = false; } else if (was[x.id] && was[x.id].length < 2) { x.project_id = was[x.id][0] || null; x.auto_off = !was[x.id].length; } });
+    (s.mailLog ||= []).unshift({ tid, at: t, actor: staff.full_name, kind: 'state', data: { project: ref, ...(one ? { mail: id } : {}) } });
     notifyStaff(s, pid, 'new_project', `New project: ${nm}`, ref); save(s); return { id: pid, ref, name: nm };
   },
   async markSpam(id) {

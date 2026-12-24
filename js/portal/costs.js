@@ -46,7 +46,45 @@ export async function loadCosts(pid) {
     store.listCosts ? store.listCosts(pid).catch(() => null) : null,
     store.projectMargin ? store.projectMargin(pid).catch(() => null) : null,
   ]);
+  await withMails(costs);
   return { costs, margin };
+}
+// Each order with the email it went with (0091). A hiccup leaves the day it was sent, without the link.
+async function withMails(list) {
+  const ids = (list || []).filter((c) => c.po_number).map((c) => c.id);
+  if (!ids.length || !store.orderMails) return;
+  const by = new Map((await store.orderMails(ids).catch(() => [])).map((m) => [m.order_id, m]));
+  list.forEach((c) => { c.mail = by.get(c.id) || null; });
+}
+// When it went and whether anybody answered in that conversation since. An answer is only said here: a person confirms.
+function sentLine(c) {
+  const m = c.mail;
+  if (!m) return esc(c.sent_on ? tr('sent {d}', { d: fmtDate(c.sent_on) }) : tr('not sent yet'));
+  const day = tr('Sent by email on {date}', { date: fmtDate(m.sent_at) });
+  const then = m.replied_at ? tr('an answer came on {date}', { date: fmtDate(m.replied_at) }) : m.bounced ? tr('it was not delivered: check the address') : tr('no answer in that conversation yet');
+  return `<span data-order-mail>${m.readable ? `<a href="#/mail/${esc(m.mail_id)}">${esc(day)}</a>` : `${esc(day)} (${esc(tr('from a colleague’s private mailbox'))})`} · <span class="${m.bounced && !m.replied_at ? 'q-warn' : ''}">${esc(then)}</span></span>`;
+}
+// The supplier confirmed: a person says so, with the delivery date if they gave one. Undone from the toast.
+async function confirmOrder(c, after = () => {}) {
+  const eta = await askText(tr('Has {who} confirmed order {po}?', { who: c.supplier || tr('the supplier'), po: c.po_number }), [], { type: 'date', value: c.eta || '', optional: true, label: tr('Delivery promised for'), note: tr('Leave the date empty if they gave none.') });
+  if (eta === null) return;
+  const was = { confirmed_on: c.confirmed_on || null, eta: c.eta || null };
+  try {
+    await store.updateCostOrder(c.id, { confirmed_on: today(), eta: eta || null }); await after();
+    toast(tr('Order {po} confirmed.', { po: c.po_number }), { tone: 'ok', undo: () => store.updateCostOrder(c.id, was).then(after).catch((err) => toast(tr(err.message), { tone: 'error' })) });
+  } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+}
+// An order sent from Zimbra: a person picks the email of ours it went with, or takes a wrong one off.
+async function tieOrder(c) {
+  const list = await store.orderMailOptions(c.id);
+  if (!list.length && !c.mail) { toast(tr('No email of ours to this supplier or on this project in the mailboxes you can read. An email with {po} in its subject shows up here too.', { po: c.po_number }), { tone: 'error' }); return; }
+  const options = [...(c.mail ? [['', tr('None: it did not go with an email')]] : []), ...list.map((m) => [m.id, [fmtDate(m.sent_at, true), (m.to_addrs || []).join(', '), m.subject || tr('(no subject)')].join(' · ')])];
+  if (c.mail && !list.some((m) => m.id === c.mail.mail_id)) options.push([c.mail.mail_id, tr('Sent by email on {date}', { date: fmtDate(c.mail.sent_at) })]);
+  const pick = await askText(tr('Which email did order {po} go with?', { po: c.po_number }), [], { text: false, note: tr('The day of that email becomes the day the order was sent.'), choices: [{ name: 'mail', label: tr('Email'), value: c.mail?.mail_id || options[0][0], options }] });
+  if (!pick || (pick.mail || null) === (c.mail?.mail_id || null)) return;
+  await store.setOrderMail(c.id, pick.mail || null);
+  const back = async () => { await store.setOrderMail(c.id, c.mail?.mail_id || null); if (c.sent_on && !c.mail) await store.updateCostOrder(c.id, { sent_on: c.sent_on }); };
+  toast(tr(pick.mail ? 'The order is tied to that email.' : 'The order is no longer tied to an email.'), { tone: 'ok', undo: () => back().catch((err) => toast(tr(err.message), { tone: 'error' })) });
 }
 
 function saleLine(m) {
@@ -87,13 +125,15 @@ function row(c, best) {
   // ERP audit 28.11.2026: the order to the supplier, its number, the supplier's confirmation and the delivery date
   // they promised (each change of that date is in the project's history).
   const order = c.po_number ? `<form class="cost-po" data-cost-po novalidate>
-      <span class="tag tone-ok">${esc(c.po_number)}</span> ${orderBadge(c)} <span class="note">${esc(tr('placed {d}', { d: fmtDate(c.ordered_at) }))}${c.sent_on ? ` · ${esc(tr('sent {d}', { d: fmtDate(c.sent_on) }))}` : ` · ${esc(tr('not sent yet'))}`}</span>
+      <span class="tag tone-ok">${esc(c.po_number)}</span> ${orderBadge(c)} <span class="note">${esc(tr('placed {d}', { d: fmtDate(c.ordered_at) }))} · ${sentLine(c)}</span>
       <label>${tr('Confirmed by the supplier on')} <input type="date" name="confirmed_on" value="${esc(c.confirmed_on || '')}"></label>
       <label>${tr('Delivery promised for')} <input type="date" name="eta" value="${esc(c.eta || '')}"></label>
       <label>${tr('On its way since')} <input type="date" name="shipped_on" value="${esc(c.shipped_on || '')}"></label>
       <label>${tr('Delivered on')} <input type="date" name="delivered_on" value="${esc(c.delivered_on || '')}"></label>
       <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
-      <button class="btn btn-sm" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
+      ${c.confirmed_on || c.delivered_on ? '' : `<button class="btn btn-sm" type="button" data-cost-confirm>${tr('Supplier confirmed')}</button>`}
+      <button class="btn btn-sm${c.sent_on || c.mail ? ' btn-ghost' : ''}" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
+      ${store.setOrderMail ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-tie>${tr(c.mail ? 'Change the email' : 'Choose the email it went with')}</button>` : ''}
       ${c.eta ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-client-date="${esc(c.eta)}">${tr('Make it the client’s delivery date')}</button>` : ''}
       ${c.po_number && !c.confirmed_on && daysSince(String(c.ordered_at || '').slice(0, 10)) > 3 ? `<span class="note q-warn">${tr('Not confirmed by the supplier yet')}</span>` : ''}
     </form>` : '';
@@ -273,8 +313,11 @@ export function bindCosts(root, pid) {
     if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
     const { compose } = await import('./mail-compose.js');
     // A supplier gets the order and supplier files only; the client's quotation stays out (BP-R4-16).
-    compose({ mode: 'new', to, pid, subject: `${T('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true, onSent: () => store.updateCostOrder(c.id, { sent_on: new Date().toISOString().slice(0, 10) }) });
+    compose({ mode: 'new', to, pid, subject: `${T('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true, order: c.id });
   }));
+  const orderOf = async (b) => { const id = b.closest('[data-cost]').dataset.cost, c = ((await store.listCosts(pid)) || []).find((x) => x.id === id); if (c) await withMails([c]); return c; };
+  $$('[data-cost-confirm]', box).forEach((b) => b.addEventListener('click', async () => { try { const c = await orderOf(b); if (c) await confirmOrder(c); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-cost-tie]', box).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { const c = await orderOf(b); if (c) await tieOrder(c); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; } }));
   // The supplier's promised date becomes the client's delivery date in one click (BP-R3-13); the client is told.
   $$('[data-cost-client-date]', box).forEach((b) => b.addEventListener('click', async () => {
     try { await store.updateProject(pid, { delivery_at: new Date(`${b.dataset.costClientDate}T09:00:00`).toISOString() }); toast(tr('The client sees delivery on {date}.', { date: fmtDay(b.dataset.costClientDate) }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
@@ -305,20 +348,21 @@ export async function purchasesView(app, nav = '') {
   const all = await store.listOrders();
   const today = new Date().toISOString().slice(0, 10);
   const shown = all.filter((c) => (ordersFilter === 'all' ? true : ordersFilter === 'late' ? !c.delivered_on && c.eta && c.eta < today : !c.delivered_on));
+  await withMails(shown);
   const seg = [['open', 'Still to come'], ['late', 'Late'], ['all', 'All']];
   app.innerHTML = `<div class="container-wide section-tight" id="purchases">
     <div class="dash-head"><div><h1 class="app-h1">${tr('Purchases')}</h1><p class="note">${tr('Orders placed with suppliers, over all projects. A new order is placed on its project, under Quotes and costs.')}</p></div><div class="board-tools">${nav}</div></div>
     <div class="board-tools"><div class="seg" role="group" aria-label="${tr('Show')}">${seg.map(([k, l]) => `<button type="button" data-of="${k}" aria-pressed="${ordersFilter === k}" class="${ordersFilter === k ? 'is-on' : ''}">${esc(tr(l))}</button>`).join('')}</div></div>
     ${shown.length ? `<div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Order')}</th><th scope="col">${tr('Project')}</th><th scope="col">${tr('Supplier')}</th><th scope="col" class="num">${tr('Net, £')}</th><th scope="col">${tr('Status')}</th><th scope="col">${tr('Delivery promised for')}</th><th scope="col"><span class="visually-hidden">${tr('Actions')}</span></th></tr></thead><tbody>
-      ${shown.map((c) => `<tr data-order="${esc(c.id)}"><th scope="row">${esc(c.po_number)}</th><td>${c.project ? `<a href="#/p/${esc(c.project.id)}?tab=money">${esc(c.project.ref)} · ${esc(c.project.name)}</a>` : '—'}</td><td>${esc(c.supplier || '')}</td><td class="num">${esc(money(netOf(c), 'GBP'))}</td><td>${orderBadge(c)}</td><td>${c.eta ? esc(fmtDay(`${c.eta}T12:00:00`)) : '—'}</td>
+      ${shown.map((c) => `<tr data-order="${esc(c.id)}"><th scope="row">${esc(c.po_number)}</th><td>${c.project ? `<a href="#/p/${esc(c.project.id)}?tab=money">${esc(c.project.ref)} · ${esc(c.project.name)}</a>` : '—'}</td><td>${esc(c.supplier || '')}</td><td class="num">${esc(money(netOf(c), 'GBP'))}</td><td>${orderBadge(c)}${c.mail ? `<br><span class="note">${sentLine(c)}</span>` : ''}</td><td>${c.eta ? esc(fmtDay(`${c.eta}T12:00:00`)) : '—'}</td>
         <td>${c.delivered_on ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-order-step="${c.shipped_on ? 'delivered_on' : c.confirmed_on ? 'shipped_on' : 'confirmed_on'}">${esc(tr(c.shipped_on ? 'Mark delivered' : c.confirmed_on ? 'Mark on its way' : 'Mark confirmed'))}</button>`}</td></tr>`).join('')}
     </tbody></table></div>` : `<p class="note">${tr(ordersFilter === 'late' ? 'No order is late.' : 'No orders here.')}</p>`}</div>`;
   $$('[data-of]', app).forEach((b) => b.addEventListener('click', () => { ordersFilter = b.dataset.of; purchasesView(app, nav); }));
   $$('[data-order-step]', app).forEach((b) => b.addEventListener('click', async () => {
     const id = b.closest('[data-order]').dataset.order, field = b.dataset.orderStep;
-    const day = await askText(tr('On which day?'), [], { note: tr('Type the date as YYYY-MM-DD, or leave today.') }).catch(() => null);
-    if (day === null) return;
-    const on = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '').trim()) ? String(day).trim() : today;
+    if (field === 'confirmed_on') { await confirmOrder(all.find((c) => c.id === id), () => purchasesView(app, nav)); return; }
+    const on = await askText(tr('On which day?'), [], { type: 'date', value: today });
+    if (!on) return;
     try { await store.updateCostOrder(id, { [field]: on }); toast(tr('Saved.'), { tone: 'ok' }); purchasesView(app, nav); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
 }
