@@ -305,7 +305,7 @@ async function today() {
   const SECTIONS = [
     ['answer', 'Waiting for our answer', answer, ({ t, x, at }) => {
       const ps = (t ? t.projects : [x.project_id]).map(pOf).filter(Boolean), where = ps.length > 1 ? esc(tr('Fits {n} projects', { n: ps.length })) : ps[0] ? pname(ps[0]) : esc(tr('Not on a project'));
-      return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : ''}`, age: days(at), late: t.late })
+      return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : t.reason === 'client_silent' ? ` · ${esc(tr('no answer from the client'))}` : ''}`, age: days(at), late: t.late })
         : row({ href: esc(portalHref(x)), title: esc(`${x.who}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 90)}`), sub: `${where} · ${esc(portalKind(x))}`, age: days(at), late: portalLate(x) });
     }, 'Nobody is waiting for our answer.'],
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],

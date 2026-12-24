@@ -382,6 +382,8 @@ export const store = {
     const { data: { user } } = await authUser();
     // What is in Spam (0081). Asked apart: without the migration only this answer is empty, the newest 1000 are enough.
     const spamP = pid ? [] : sb.from('mail_messages').select('id, spam_at').not('spam_at', 'is', null).order('spam_at', { ascending: false }).limit(1000).then(({ data }) => data || []);
+    // Reminders a person set (0089): a few rows. Without the migration there are none.
+    const remindP = pid ? [] : sb.from('mail_threads').select('id, remind_at').not('remind_at', 'is', null).limit(1000).then(({ data }) => data || []);
     // All parts at once (audit 24.12.2026: one after another made the list wait for ten answers in a row).
     await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
       const part = ids.slice(i * 100, (i + 1) * 100);
@@ -395,6 +397,7 @@ export const store = {
       r.forEach((m) => reads.set(m.message_id, [...(reads.get(m.message_id) || []), m]));
     }));
     const states = await statesP, spam = new Map((await spamP).map((m) => [m.id, m.spam_at]));
+    const remind = new Map((await remindP).map((x) => [x.id, x.remind_at])); states.forEach((x) => { x.remind_at = remind.get(x.thread_id) || null; });
     const from0061 = Date.parse('2026-11-29T14:00:00Z'); // mail_read_from(): emails the CRM had before 0061 count as read
     // Direction from the mailbox and the folder (BP-MAIL-01): older rows marked every mail from @brickandpane.co.uk as
     // outgoing, so a colleague's mail in contact@'s INBOX showed only under Sent and Reply went to contact@ itself.
@@ -465,6 +468,8 @@ export const store = {
   async markMailHandled(id, on = true) { const { data: { user } } = await authUser(); ok(await sb.from('mail_messages').update({ handled_at: on ? new Date().toISOString() : null, handled_by: on ? user.id : null }).eq('id', id)); emit(); },
   // The queue "Waiting for us" (0078): put a conversation off until a day (null brings it back), say an email of ours was the full answer.
   async snoozeMail(threadId, until) { ok(await sb.rpc('mail_thread_snooze', { tid: threadId, until })); emit(); },
+  // Remind me if the client does not answer (0089): { days } counted by the server, or { until }; neither takes it off. Gives the day.
+  async remindMail(threadId, { until = null, days = null } = {}) { const d = ok(await sb.rpc('mail_thread_remind', { tid: threadId, until, days })); emit(); return d; },
   async markFullReply(id, on = true) { ok(await sb.rpc('mail_full_reply', { mid: id, on_off: on })); emit(); },
   async mailThreadLog(threadId) { return ok(await sb.rpc('mail_thread_log', { tid: threadId })) || []; },
   // Notifications put off until later (0053).
@@ -518,8 +523,8 @@ export const store = {
   async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
   async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
-  // A project from an email (0082): { id, ref, name }.
-  async projectFromMail(id, name = '') { const p = ok(await sb.rpc('mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
+  // A project from an email (0082): { id, ref, name }. one: only this email of its conversation (0089).
+  async projectFromMail(id, name = '', { one = false } = {}) { const p = ok(await sb.rpc(one ? 'mail_new_project_one' : 'mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
   // Spam is a sender's (0081): by one of their emails; back by the address.
   async markSpam(id) { const a = ok(await sb.rpc('mail_mark_spam', { mid: id })); emit(); return a; },
   async notSpam(addr) { ok(await sb.rpc('mail_not_spam', { sender: addr })); emit(); },
