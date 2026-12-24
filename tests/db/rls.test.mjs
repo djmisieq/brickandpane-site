@@ -1713,7 +1713,7 @@ test('mail queue: suppliers, the team, automatic replies and bounces', async () 
   await db.query("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
   const o = await mail({ at: '2026-06-02T10:00:00Z', out: true, to: ['jan@okna.test'], subject: 'Order' });
   let s = await state(o);
-  assert.deepEqual([s.ball, s.due], ['supplier', '2026-06-05T10:00:00.000Z']);
+  assert.deepEqual([s.ball, s.supplier_silent, s.since], ['us', true, '2026-06-05T10:00:00.000Z']); // long past its 3 working days (0079)
   await mail({ at: '2026-06-03T10:00:00Z', from: 'jan@okna.test', subject: 'Re: Order' });
   assert.deepEqual([(await state(o)).ball, (await state(o)).reason], ['us', 'supplier_replied']);
   // Asking the supplier does not take the client off our list.
@@ -1795,4 +1795,57 @@ test('mail queue: put off, no reply needed, answered in Zimbra, a late first ema
   await fails('select id from public.mail_waiting()');
   await fails('select * from public.mail_thread_messages'); await fails('select * from public.thread_events');
   await fails("select public.mail_thread_snooze($1, now() + interval '1 day')", [tid]);
+});
+
+// ---------- a silent supplier comes back to us (0079) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0079_mail_supplier_silent.sql', import.meta.url), 'utf8'));
+
+test('mail queue: a supplier silent for 3 working days comes back to us; a reminder, an answer or "no reply needed" ends it', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  await db.query("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  const tick = async () => { await db.exec('reset role'); return (await db.query('select crm_private.mail_queue_tick() n')).rows[0].n; };
+  const due = async (at, n) => (await db.query('select crm_private.uk_due($1, $2) d', [at, n])).rows[0].d.toISOString();
+  // Just written to: their move. Then the time passes without any email (the row is aged; only the clock runs).
+  const o = await mail({ at: ago(0.01), out: true, to: ['jan@okna.test'], subject: 'Order' });
+  let s = await state(o);
+  assert.deepEqual([s.ball, s.supplier_silent], ['supplier', false]);
+  assert.equal(await tick(), 0);
+  const sent = ago(20);
+  await db.query('update public.mail_messages set sent_at = $2 where id = $1', [o.id, sent]);
+  await db.query("update public.mail_threads set ball_since = $2, due_at = crm_private.uk_due($2, 3) where id = $1", [s.id, sent]);
+  assert.equal((await state(o)).ball, 'supplier');
+  assert.equal(await tick(), 1);
+  s = await state(o);
+  assert.deepEqual([s.ball, s.supplier_silent, s.since, s.due], ['us', true, await due(sent, 3), await due(await due(sent, 3), 1)]);
+  assert.equal(await tick(), 0); // once, not every quarter of an hour
+  await as(S);
+  assert.equal((await db.query('select reason from public.mail_states($1)', [[o.id]])).rows[0].reason, 'supplier_silent');
+  assert.ok((await db.query('select id from public.mail_waiting()')).rows.some((r) => r.id === o.id));
+  assert.equal((await db.query('select data from public.mail_thread_log($1)', [s.id])).rows[0].data.reason, 'supplier_silent');
+  await fails('select crm_private.mail_queue_tick()');
+  // Reminded: their move again, with new 3 days. Answered: ours, for the usual reason.
+  await mail({ at: ago(0.005), out: true, to: ['jan@okna.test'], subject: 'Re: Order' });
+  assert.deepEqual([(await state(o)).ball, (await state(o)).supplier_silent], ['supplier', false]);
+  await mail({ at: ago(0.001), from: 'jan@okna.test', subject: 'Re: Order' });
+  assert.deepEqual([(await state(o)).ball, (await state(o)).reason, (await state(o)).supplier_silent], ['us', 'supplier_replied', false]);
+  // A thank-you needs no answer: closed on our own email, and the clock leaves it alone; their next email opens it.
+  const thanks = await mail({ at: sent, out: true, to: ['eva@okna.test'], subject: 'Thanks' });
+  assert.equal((await state(thanks)).supplier_silent, true);
+  await as(S);
+  await db.query('update public.mail_messages set handled_at = now(), handled_by = $2 where id = $1', [thanks.id, S]);
+  s = await state(thanks);
+  assert.deepEqual([s.ball, s.closed_no_reply, s.supplier_silent], [null, true, false]);
+  assert.equal(await tick(), 0);
+  await mail({ at: ago(0.001), from: 'eva@okna.test', subject: 'Re: Thanks' });
+  assert.equal((await state(thanks)).reason, 'supplier_replied');
+  // The client's email comes first; a client who is silent is not chased; old correspondence stays where it was.
+  const c = await mail({ at: ago(19), subject: 'Price?' });
+  await mail({ at: ago(18), out: true, to: ['jan@okna.test'], subject: 'Fwd: Price?', re: c.message_id });
+  assert.equal((await state(c)).reason, 'new');
+  const q = await mail({ at: sent, out: true, to: ['x@example.test'], subject: 'Quotation', full: true });
+  await db.exec("update crm_private.mail_queue_start set at = now() - interval '10 days'");
+  const old = await mail({ at: sent, out: true, to: ['old@okna.test'], subject: 'Old order' });
+  assert.equal(await tick(), 0);
+  assert.deepEqual([(await state(q)).ball, (await state(old)).ball, (await state(old)).supplier_silent], ['client', 'supplier', false]);
 });
