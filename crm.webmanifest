@@ -1,7 +1,7 @@
 {
   "name": "Brick & Pane CRM",
   "short_name": "B&P CRM",
-  "start_url": "admin.html#/today",
+  "start_url": "admin.html#/mail",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f6f4ef",

@@ -120,7 +120,7 @@ test('Polish staff CRM', async ({ page }) => {
   await expect(page).toHaveURL(/\/pl\/login\.html/);
   await page.locator('[data-demo-login="staff"]').click();
   await expect(page).toHaveURL(/\/pl\/admin\.html/);
-  await expect(page.locator('h1')).toHaveText('Dziś'); // the CRM opens on Today
+  await expect(page.locator('h1')).toHaveText('Poczta'); // the CRM opens on Email
   await page.goto('/pl/admin.html#/board');
   await expect(page.locator('h1')).toHaveText('Projekty');
   await expect(page.locator('.appbar-title')).toHaveText('CRM projektów');
