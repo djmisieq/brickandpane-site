@@ -195,3 +195,88 @@ test('mail queue: a silent supplier comes back to us; the reminder goes to them,
   await page.locator('[data-mx-send]').click();
   await expect(page.locator('[data-mx-state]')).toContainText('Waiting for the supplier');
 });
+
+test('mail spam: one click moves the sender’s emails out of the queue; undo, "Not spam" and the settings bring them back', async ({ page }) => {
+  await start(page, [
+    { h: 30, who: 'ann@ads.example', subject: 'Batteries' }, { h: 5, who: 'ann@ads.example', subject: 'More batteries' },
+    { h: 4, who: 'jo@example.com', subject: 'Sliding doors' },
+  ]);
+  const settle = (n) => expect(page.locator('.mx-row')).toHaveCount(n);
+  const mark = async (subject) => { await page.locator('.mx-row').filter({ has: page.getByText(subject, { exact: true }) }).click(); await page.locator('[data-mx-spam]').click(); };
+  await settle(3);
+  await mark('Batteries');
+  await expect(page.locator('.toast')).toContainText('Moved to Spam, with every other email from ann@ads.example');
+  await settle(1);
+  await expect(row(page, 'Sliding doors')).toBeVisible();
+  await page.locator('.toast-btn', { hasText: 'Undo' }).click();
+  await settle(3);
+  await mark('More batteries');
+  await settle(1);
+  // "All" leaves Spam out, a search finds it.
+  await q(page, 'all').click(); await expect(row(page, 'batteries')).toHaveCount(0);
+  await page.locator('#mx-q').fill('batteries'); await settle(2);
+  await expect(row(page, 'More batteries').locator('.mx-pill')).toHaveText('Spam');
+  await q(page, 'spam').click(); await settle(2);
+  await expect(page.locator('.mx-spam-hint')).toContainText('30 days');
+  await expect(q(page, 'spam').locator('.mx-tn')).toHaveText('2');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/spam-list-${page.viewportSize().width}.png` });
+  await row(page, 'More batteries').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('every email from ann@ads.example goes here');
+  await expect(page.locator('[data-mx-pin], [data-mx-spam]')).toHaveCount(0);
+  await page.locator('[data-mx-log] summary').click();
+  await expect(page.locator('[data-mx-log] li').first()).toContainText('Moved to Spam');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/spam-open-${page.viewportSize().width}.png` });
+  await page.locator('[data-mx-not-spam]').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('Waiting for us');
+  await back(page);
+  await expect(page.locator('.mx-none')).toHaveText('No spam from the last 30 days.');
+  await q(page, 'us').click(); await settle(3);
+  // The same from the settings.
+  await mark('Batteries'); await settle(1);
+  await page.locator('[data-mx-settings]').click();
+  await expect(page.locator('[data-spam-sender]')).toContainText('ann@ads.example');
+  await expect(page.locator('[data-spam-sender]')).toContainText('emails: 2');
+  await page.locator('[data-spam-off]').click();
+  await expect(page.locator('[data-spam-sender]')).toHaveCount(0);
+  await settle(3);
+});
+
+test('mail spam: the next email of a marked sender goes there by itself; people we know can not be marked', async ({ page }) => {
+  await start(page, [
+    { h: 30, who: 'ann@ads.example', subject: 'Batteries' }, { h: 3, who: 'jan@okna.example', subject: 'Price list' },
+    { h: 2, who: 'pat@studio.example', subject: 'Question' }, { h: 9, who: 'jo@example.com', subject: 'Answered' }, { h: 8, out: true, who: 'jo@example.com', subject: 'Re: Answered' },
+  ], { contacts: [{ id: 'c1', match: '@okna.example', kind: 'supplier', label: 'Okna', project_id: null }, { id: 'c2', match: 'pat@studio.example', kind: 'client', label: 'Pat', project_id: null }] });
+  // Not offered for a supplier or a conversation we have answered.
+  for (const s of ['Price list', 'Answered']) { await row(page, s).click(); await expect(page.locator('#mx-subj')).toHaveText(s); await expect(page.locator('[data-mx-spam]')).toHaveCount(0); await back(page); }
+  await row(page, 'Question').click();
+  // The bar of actions fits, down to the narrowest phone.
+  if (!wide(page)) { const size = page.viewportSize(); await page.setViewportSize({ width: 320, height: 640 }); expect(await page.locator('.mx-acts .mx-more').evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(320); if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/spam-bar-320-${size.width}.png` }); await page.setViewportSize(size); }
+  await page.locator('[data-mx-spam]').click();
+  await expect(page.locator('.toast')).toContainText('We know this sender');
+  await expect(page.locator('[data-mx-state]')).toContainText('Waiting for us');
+  await back(page);
+  await row(page, 'Batteries').click(); await page.locator('[data-mx-spam]').click();
+  await expect(row(page, 'Batteries')).toHaveCount(0);
+  await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), at = (h) => new Date(Date.now() - h * 3600e3).toISOString(), old = s.mail.find((m) => m.subject === 'Batteries');
+    s.mail.push({ ...old, id: 'late', subject: 'New batteries', sent_at: at(0.1), dismissed: false, spam_at: null });
+    old.spam_at = at(24 * 31); // out of the queue after 30 days, still found by a search
+    localStorage.setItem(k, JSON.stringify(s));
+  }, KEY);
+  await page.reload();
+  await expect(page.locator('[data-mx]')).toBeVisible();
+  await expect(row(page, 'atteries')).toHaveCount(0);
+  await q(page, 'spam').click();
+  await expect(page.locator('.mx-row-subj')).toHaveText(['New batteries']);
+  await page.locator('#mx-q').fill('batteries');
+  await expect(page.locator('.mx-row')).toHaveCount(2);
+});
+
+test('mail spam: in Polish', async ({ page }) => {
+  await start(page, [{ h: 30, who: 'ann@ads.example', subject: 'Batteries' }], { path: '/pl/admin.html' });
+  await row(page, 'Batteries').click(); await page.locator('[data-mx-spam]').click();
+  await expect(page.locator('.toast')).toContainText('Przeniesione do spamu razem z innymi mailami od ann@ads.example');
+  await q(page, 'spam').click(); await row(page, 'Batteries').click();
+  await expect(page.locator('[data-mx-state]')).toContainText('trafiają tu wszystkie maile od ann@ads.example');
+  await expect(page.locator('[data-mx-not-spam]')).toHaveText('To nie spam');
+});

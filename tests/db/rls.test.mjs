@@ -1849,3 +1849,86 @@ test('mail queue: a supplier silent for 3 working days comes back to us; a remin
   assert.equal(await tick(), 0);
   assert.deepEqual([(await state(q)).ball, (await state(old)).ball, (await state(old)).supplier_silent], ['client', 'supplier', false]);
 });
+
+// ---------- Spam (0081) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0081_mail_spam.sql', import.meta.url), 'utf8'));
+
+test('mail spam: a sender goes to Spam with every email, those to come too, and comes back whole', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const row = async (m) => { await db.exec('reset role'); return (await db.query('select dismissed, spam_at from public.mail_messages where id = $1', [m.id])).rows[0]; };
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'Ann@ads.test', subject: 'Batteries' });
+  const b = await mail({ at: '2026-06-03T10:00:00Z', from: 'ann@ads.test', subject: 'More batteries' });
+  const hidden = await mail({ at: '2026-06-03T11:00:00Z', from: 'ann@ads.test', subject: 'Hidden before' });
+  const other = await mail({ at: '2026-06-03T12:00:00Z', from: 'bob@ads.test', subject: 'Doors' });
+  await db.query('update public.mail_messages set dismissed = true where id = $1', [hidden.id]);
+  await as(S);
+  assert.equal((await db.query('select public.mail_mark_spam($1) a', [a.id])).rows[0].a, 'ann@ads.test');
+  for (const m of [a, b]) { assert.ok((await row(m)).spam_at); assert.equal((await state(m)).ball, null); }
+  assert.equal((await row(hidden)).spam_at, null);
+  assert.equal((await state(other)).ball, 'us'); // the address, not the whole domain
+  // Still on the list for the Spam queue, however old; the history says what happened and who did it.
+  await as(S);
+  assert.ok((await db.query('select id from public.mail_waiting()')).rows.some((r) => r.id === a.id));
+  const tid = (await state(a)).id;
+  await as(S);
+  const log = (await db.query('select * from public.mail_thread_log($1)', [tid])).rows;
+  assert.equal(log[0].data.spam, true); assert.ok(log[0].actor);
+  assert.deepEqual((await db.query('select addr, n from public.mail_spam_list()')).rows, [{ addr: 'ann@ads.test', n: 2 }]);
+  // The next email goes straight there; somebody else's does not.
+  const next = await mail({ at: '2026-06-04T10:00:00Z', from: 'ANN@ads.test', subject: 'Again' });
+  assert.ok((await row(next)).spam_at); assert.equal((await state(next)).ball, null);
+  assert.equal((await row(await mail({ at: '2026-06-04T10:00:00Z', from: 'client@example.test', subject: 'Hello' }))).spam_at, null);
+  // After 30 days it leaves the queue; nothing is deleted.
+  await db.query("update public.mail_messages set spam_at = now() - interval '31 days' where id = $1", [b.id]);
+  await as(S);
+  assert.ok(!(await db.query('select id from public.mail_waiting()')).rows.some((r) => r.id === b.id));
+  // Not spam: all of them are back, waiting since they came; what was hidden before stays hidden.
+  await db.query("select public.mail_not_spam(' Ann@ads.test ')");
+  for (const m of [a, b, next]) { assert.deepEqual(await row(m), { dismissed: false, spam_at: null }); assert.equal((await state(m)).ball, 'us'); }
+  assert.equal((await state(a)).since, '2026-06-02T10:00:00.000Z');
+  assert.equal((await row(hidden)).dismissed, true);
+  await as(S);
+  assert.equal((await db.query('select * from public.mail_spam_list()')).rows.length, 0);
+  assert.equal((await db.query('select data from public.mail_thread_log($1)', [tid])).rows[0].data.spam, false);
+  assert.equal((await row(await mail({ at: '2026-06-05T10:00:00Z', from: 'ann@ads.test', subject: 'Last' }))).spam_at, null);
+  // Only through the functions: nobody writes the column or the list by hand.
+  await as(S);
+  await fails(`update public.mail_messages set spam_at = now() where id = '${a.id}'`);
+  await fails("insert into public.mail_spam_senders (addr) values ('x@y.test')");
+  await fails('select * from public.mail_spam_senders');
+});
+
+test('mail spam: nobody we know, nothing on a project, and only for the team', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const P = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) Spam', $1) returning id", [S])).rows[0].id;
+  await db.exec("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  await db.exec("insert into public.people (full_name, email) values ('Pat', 'Pat@people.test')");
+  await db.exec("insert into public.companies (name, email) values ('Arch', 'office@arch.test')");
+  await db.exec("insert into public.contact_requests (name, email, consent_at) values ('Eve', 'eve@form.test', now())");
+  await mail({ at: '2026-06-01T10:00:00Z', out: true, to: ['wrote@to.test'], subject: 'Quotation' });
+  const mark = async (m, who = S) => { await as(who); return db.query('select public.mail_mark_spam($1)', [m.id]); };
+  for (const from of ['jan@okna.test', 'pat@people.test', 'office@arch.test', 'eve@form.test', 'wrote@to.test', 'kate@brickandpane.co.uk', 'mailer-daemon@host.test']) {
+    const m = await mail({ at: '2026-06-02T10:00:00Z', from, subject: `From ${from}` });
+    await assert.rejects(mark(m), /We know this sender/, from);
+  }
+  const x = await mail({ at: '2026-06-02T10:00:00Z', from: 'new@one.test', subject: 'Site visit' });
+  await db.query('update public.mail_messages set project_id = $2 where id = $1', [x.id, P]);
+  await assert.rejects(mark(x), /on a project/);
+  await db.exec('reset role');
+  await db.query("insert into public.mail_keywords (project_id, keyword) values ($1, 'Avon Run')", [P]);
+  // Marked by another email: the one on the project stays, and so does a new one that names the site.
+  const y = await mail({ at: '2026-06-03T10:00:00Z', from: 'new@one.test', subject: 'Offer' });
+  await mark(y);
+  assert.equal((await state(x)).ball, 'us'); assert.equal((await state(y)).ball, null);
+  assert.equal((await state(await mail({ at: '2026-06-04T10:00:00Z', from: 'new@one.test', subject: 'About Avon Run' }))).ball, 'us');
+  // A blocked sender whom we later write to is somebody we know: the next email comes in.
+  await mail({ at: '2026-06-05T10:00:00Z', out: true, to: ['new@one.test'], subject: 'Your offer' });
+  assert.equal((await state(await mail({ at: '2026-06-06T10:00:00Z', from: 'new@one.test', subject: 'Thanks' }))).ball, 'us');
+  const z = await mail({ at: '2026-06-02T10:00:00Z', from: 'z@ads.test', subject: 'Sale' });
+  await assert.rejects(mark(z, A), /not on your list/);
+  await assert.rejects(db.query("select public.mail_not_spam('new@one.test')"), /Staff only/);
+  assert.equal((await db.query('select * from public.mail_spam_list()')).rows.length, 0);
+  await db.exec('reset role; set role anon');
+  await fails("select public.mail_not_spam('new@one.test')"); await fails('select * from public.mail_spam_list()');
+  await fails(`select public.mail_mark_spam('${z.id}')`);
+});

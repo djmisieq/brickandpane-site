@@ -4,7 +4,7 @@
 import { stage, decisionRights, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
 import { demoFile } from './demo-files.js';
-import { demoStates } from './demo-queue.js';
+import { demoStates, demoKnown, demoOnProject, demoSpam } from './demo-queue.js';
 
 const KEY = 'bp-portal-demo-v5'; // v5: a second staff member and the stage playbook (projects audit 26.11.2026)
 const SESSION = 'bp-portal-demo-session';
@@ -171,7 +171,7 @@ const threadKey = (m) => `${String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|
 function demoMail(s) {
   s.mailQueueFrom ||= new Date().toISOString(); // our emails before the queue count as full answers (0078)
   // Attachments stay in the mailbox (0059): they carry their MIME section, and opening one makes a demo file.
-  if (s.mail) { s.mailContacts ||= []; s.mail.forEach((m) => { if (DEMO_ATTS[m.id] && !(m.attachments || []).some((a) => a.part)) m.attachments = DEMO_ATTS[m.id]; }); return; }
+  if (s.mail) { s.mailContacts ||= []; s.mail.forEach((m) => { if (DEMO_ATTS[m.id] && !(m.attachments || []).some((a) => a.part)) m.attachments = DEMO_ATTS[m.id]; }); if (s.mailSpam) demoSpam(s); return; }
   const anna = s.users.find((u) => u.id === 'u-anna')?.email || 'anna@example-studio.co.uk';
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const m = (id, direction, from_addr, from_name, to, subject, body, h, attachments = []) => ({ id, account: direction === 'out' ? 'kate@brickandpane.co.uk' : 'contact@brickandpane.co.uk', folder: direction === 'out' ? 'Sent' : 'INBOX', direction, from_addr, from_name, to_addrs: to, cc_addrs: [], subject, sent_at: at(h), body_text: body, attachments, too_large: false, message_id: id + '@demo', in_reply_to: null, dismissed: false, project_id: null });
@@ -654,6 +654,21 @@ export const store = {
   async loadMailDraft() { const s = load(); const u = needStaff(s); return (s.mailDrafts || {})[u.id] || null; },
   async saveMailDraft(d) { const s = load(); const u = needStaff(s); s.mailDrafts ||= {}; if (d) s.mailDrafts[u.id] = d; else delete s.mailDrafts[u.id]; mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
+  async markSpam(id) {
+    const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id), a = m.from_addr.toLowerCase();
+    if (demoKnown(s, a)) throw new Error('We know this sender or have written to them, so their emails do not go to Spam.');
+    if (demoOnProject(s, m)) throw new Error('This email is on a project, so it does not go to Spam.');
+    (s.mailSpam ||= {})[a] = { since: now(), by_name: u.full_name };
+    const moved = demoSpam(s, [a]), st = demoStates(s); [...new Set(moved.map((x) => st.get(x).thread_id))].forEach((tid) => (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: 'state', data: { spam: true } }));
+    save(s); return a;
+  },
+  async notSpam(addr) {
+    const s = load(); const u = needStaff(s); demoMail(s); const a = addr.toLowerCase(); if (s.mailSpam) delete s.mailSpam[a];
+    const back = s.mail.filter((m) => m.spam_at && m.from_addr.toLowerCase() === a); back.forEach((m) => { m.dismissed = false; m.spam_at = null; });
+    const st = demoStates(s); [...new Set(back.map((m) => st.get(m.id).thread_id))].forEach((tid) => (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: 'state', data: { spam: false } }));
+    save(s);
+  },
+  async listSpamSenders() { const s = load(); needStaff(s); demoMail(s); return Object.entries(s.mailSpam || {}).map(([a, v]) => ({ addr: a, ...v, n: s.mail.filter((m) => m.spam_at && m.from_addr.toLowerCase() === a).length })).sort((x, y) => y.since.localeCompare(x.since)); },
   async listMailContacts() { const s = load(); needStaff(s); demoMail(s); return [...s.mailContacts]; },
   async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); s.mailContacts.push({ id: uid(), ...c, created_at: now() }); save(s); },
   async deleteMailContact(id) { const s = load(); needStaff(s); s.mailContacts = (s.mailContacts || []).filter((x) => x.id !== id); save(s); },

@@ -11,6 +11,20 @@ export const dueAfter = (iso, n) => {
   return d.toISOString();
 };
 
+// Spam (0081): who can not be marked, and the emails of a marked sender. A copy of mail_known_sender() and the trigger.
+const onProject = (s, m) => !!m.project_id || (s.mailKeywords || []).some((k) => String(m.subject || '').toLowerCase().includes(k.keyword.toLowerCase()));
+export function demoKnown(s, a) {
+  const list = [...(s.mailContacts || []).map((c) => c.match), ...s.users.map((u) => u.email), ...s.invites.map((i) => i.email), ...(s.requests || []).filter((r) => r.status !== 'spam').map((r) => r.email), ...(s.people || []).map((p) => p.email), ...(s.companies || []).map((c) => c.email)].map((x) => String(x || '').toLowerCase()).filter(Boolean);
+  return OURS.test(a) || /^(mailer-daemon|postmaster)@/.test(a) || list.some((x) => x === a || (x.startsWith('@') && a.endsWith(x)))
+    || s.mail.some((m) => m.direction === 'out' && [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((x) => x.toLowerCase() === a));
+}
+export function demoSpam(s, addrs = Object.keys(s.mailSpam || {}), at = new Date().toISOString()) {
+  const bad = new Set(addrs.filter((a) => !demoKnown(s, a))), moved = [];
+  s.mail.forEach((m) => { if (m.direction === 'in' && !m.dismissed && bad.has(m.from_addr.toLowerCase()) && !onProject(s, m)) { m.dismissed = true; m.spam_at = at; moved.push(m.id); } });
+  return moved;
+}
+export const demoOnProject = onProject;
+
 // The state of every conversation, on each of its emails: { thread_id, ball, reason, ball_since, due_at, closed, snooze_until }.
 export function demoStates(s) {
   const supplier = (addrs) => addrs.some((a) => (s.mailContacts || []).some((c) => c.kind === 'supplier' && (a === c.match || (c.match.startsWith('@') && a.endsWith(c.match)))));
