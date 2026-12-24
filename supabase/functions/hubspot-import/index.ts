@@ -7,12 +7,12 @@
 // marked source "cold" (the campaign list). An open sales deal with no project becomes a project (owner and account
 // manager Kate, as on the deals; no client; stage New, or Quote issued when the deal is at Quote sent). Lost deals and
 // test deals are skipped. A second run adds nothing.
-// HubSpot is switched off (HUBSPOT=off, 0040); this import uses the token on purpose, once.
+// The retired import shares the integration's disabled credential lookup.
 // Call: POST {"mode":"dry"} to count, {"mode":"run"} to write, with header x-import-key = secret IMPORT_KEY.
 // DONE 25.11.2026: run once (1080 companies, 1143 people, 13 projects made, 3 deals linked to existing projects);
 // the IMPORT_KEY secret and the deployed function were removed straight after. Kept here as the record.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
-import { hs } from '../_shared/hubspot.ts';
+import { hs, hubspotToken } from '../_shared/hubspot.ts';
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const PURCHASING = '4327288052';
@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const key = Deno.env.get('IMPORT_KEY');
   if (req.method !== 'POST' || !key || req.headers.get('x-import-key') !== key) return reply(403, { error: 'forbidden' });
-  const token = Deno.env.get('HUBSPOT_TOKEN'); if (!token) return reply(200, { error: 'no token' });
+  const token = hubspotToken(); if (!token) return reply(200, { skipped: 'disabled' });
   const mode = (await req.json().catch(() => ({})))?.mode === 'run' ? 'run' : 'dry';
   try {
     const [companies, contacts, deals] = await Promise.all([

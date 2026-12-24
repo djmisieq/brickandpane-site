@@ -1,22 +1,15 @@
-// HubSpot CRM sync for website enquiries: one contact_requests row becomes a contact, a company (if known),
-// a deal and a note with the full enquiry. contact-submit calls it in the background after saving the request,
-// so the form never waits for HubSpot and never fails because of it; hubspot-retry repeats failed ones.
-// Secret: HUBSPOT_TOKEN (private app token); without it nothing happens. Optional HUBSPOT_OWNER_ID (default Kate).
+// Historical HubSpot CRM sync for website enquiries. The integration entry points
+// remain compatible with older clients and scheduled jobs.
 // Properties it expects in HubSpot: contact bp_product_interest (multi-select), bp_segment; deal bp_enquiry_ref,
 // bp_product_type, bp_material, bp_source, bp_utm_source/medium/campaign, bp_landing_page. Properties the leads script owns (bp_ball_*, bp_quote_*, bp_followup_*,
 // bp_last_*, bp_overdue, bp_reply_task_id, bp_lost_reason) are never written here.
 // The result goes to hubspot_* columns (migrations 0015, 0016). Nothing personal is ever logged.
 
-// Supabase Edge Runtime global (keeps the function alive for background work); declared for type checks.
-declare global {
-  const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
-}
-
 const API = 'https://api.hubapi.com';
 export const SITE = 'https://brickandpane.co.uk';
-// One switch for every HubSpot path (owner, 25.11.2026: HubSpot is being dropped for the company's own CRM).
-// Secret HUBSPOT=off: no function talks to HubSpot, every one returns as if there were no token. Unset it to undo.
-export const hubspotToken = () => (Deno.env.get('HUBSPOT') === 'off' ? undefined : Deno.env.get('HUBSPOT_TOKEN'));
+// The CRM no longer synchronizes with HubSpot. Keep old entry points compatible
+// while the historical migrations and deployed job definitions are retired.
+export const hubspotToken = (): string | undefined => undefined;
 // Website deals belong to Kate (owner decision 01.11.2026); a new contact gets her only if it has no owner yet.
 const owner = () => Deno.env.get('HUBSPOT_OWNER_ID') ?? '39646197';
 
