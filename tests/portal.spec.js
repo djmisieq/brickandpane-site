@@ -338,11 +338,16 @@ test('tasks: a task on the project shows on Today; a logged call plans the next 
   for (const text of ['Send the revised drawings', 'Follow up', 'Client happy with the frames']) await expect(client.locator('body')).not.toContainText(text);
 });
 
-test('CRM: opens on Today; the board is one click away and its breadcrumb leads back to it', async ({ page }) => {
+test('CRM: opens on Email, on who waits for us; the board is one click away and its breadcrumb leads back to it', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html');
+  await expect(page.locator('h1')).toHaveText('Email');
+  await expect(page).toHaveURL(/admin\.html#\/mail$/);
+  await expect(page.locator('[data-mx-queue="us"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.side-nav a.is-on')).toHaveText('Email');
+  await expect(page.locator('.side-nav a.is-on')).toBeVisible(); // on a phone too: on the bar, not under "More"
+  await (await crmNav(page, '#/today')).click();
   await expect(page.locator('h1')).toHaveText('Today');
-  await expect(page.locator('.side-nav a.is-on')).toHaveText('Today');
   await (await crmNav(page, '#/board')).click();
   await expect(page.locator('.board')).toBeVisible();
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
