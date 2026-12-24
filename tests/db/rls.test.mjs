@@ -2105,3 +2105,83 @@ test('mail lock: the server names who is writing and an answer sent meanwhile, o
   await as(S); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
   await db.exec('reset role; set role anon'); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
 });
+
+// ---------- gaps found by the audit of 24.12.2026 (0085) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0085_mail_sync_gaps.sql', import.meta.url), 'utf8'));
+
+test('mail gaps: the same subject after 30 quiet days is a new conversation, an answer or a live one is not', async () => {
+  const { mail, state } = await queue();
+  const tid = async (m) => (await state(m)).id;
+  const a = await mail({ at: '2026-02-02T10:00:00Z', from: 'arch@studio.test', subject: 'Quotation request' });
+  const b = await mail({ at: '2026-02-20T10:00:00Z', from: 'arch@studio.test', subject: 'Quotation request' });
+  assert.equal(await tid(b), await tid(a));
+  const c = await mail({ at: '2026-06-02T10:00:00Z', from: 'arch@studio.test', subject: 'Quotation request' });
+  assert.notEqual(await tid(c), await tid(a));
+  // The next one belongs to the new conversation; "Re:" alone, months later, to the latest one too.
+  const d = await mail({ at: '2026-06-05T10:00:00Z', from: 'arch@studio.test', subject: 'quotation  request' });
+  assert.equal(await tid(d), await tid(c));
+  const e = await mail({ at: '2026-10-05T10:00:00Z', from: 'arch@studio.test', subject: 'Re: Quotation request' });
+  assert.equal(await tid(e), await tid(c));
+  // An answer by its headers goes where the email it answers is, however old.
+  const f = await mail({ at: '2026-10-06T10:00:00Z', from: 'arch@studio.test', subject: 'Other', re: a.message_id });
+  assert.equal(await tid(f), await tid(a));
+});
+
+test('mail gaps: a full answer to the client with a supplier in copy settles the client; to the supplier it stays the supplier’s', async () => {
+  const { mail, state, db } = await queue();
+  await db.exec("reset role; insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  const files = [{ name: 'q.pdf', type: 'application/pdf' }];
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'jo@home.test', subject: 'Doors' });
+  await db.exec('reset role'); const box = (await db.query("select id from public.mail_accounts where address = 'contact@brickandpane.co.uk'")).rows[0].id;
+  const cc = async (at, to, copy, re, f = files) => (await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, in_reply_to, direction, from_addr, to_addrs, cc_addrs, subject, sent_at, attachments)
+    values ($1, 'Sent', 1, $2, $3, $4, 'out', 'contact@brickandpane.co.uk', $5, $6, 'Re: Doors', $7, $8) returning id`, [box, 90000 + Date.parse(at) % 9999, `<cc-${at}@x>`, re, to, copy, at, JSON.stringify(f)])).rows[0];
+  await cc('2026-06-02T12:00:00Z', ['jo@home.test'], ['jan@okna.test'], a.message_id);
+  assert.equal((await state(a)).ball, 'client');
+  // Written to the supplier, the client in copy: now it is the supplier we wait for, and the client is not left "waiting for us".
+  const b = await mail({ at: '2026-06-03T10:00:00Z', from: 'jo@home.test', subject: 'Re: Doors', re: a.message_id });
+  assert.equal((await state(b)).ball, 'us');
+  await cc('2026-06-03T12:00:00Z', ['jan@okna.test'], ['jo@home.test'], b.message_id);
+  assert.notEqual((await state(b)).reason, 'new');
+});
+
+test('mail gaps: an email two mailboxes hold is seen by whoever may read either; kate@’s own stays hers', async () => {
+  const { mail, db, as } = await queue();
+  const K = '99999999-9999-4999-8999-999999999999';
+  await db.exec(`reset role; insert into auth.users (id, email) values ('${K}', 'kate@brickandpane.co.uk') on conflict do nothing`);
+  await db.query("insert into public.profiles (id, full_name, role) values ($1, 'Kate N', 'staff') on conflict (id) do update set role = 'staff'", [K]);
+  await db.exec("update public.mail_accounts set shared = false where address = 'kate@brickandpane.co.uk'");
+  const both = await mail({ at: '2026-06-02T10:00:00Z', account: 'kate', from: 'ola@home.test', subject: 'Both' }), hers = await mail({ at: '2026-06-02T11:00:00Z', account: 'kate', from: 'eve@home.test', subject: 'Hers' });
+  const seen = async (who) => { await as(who); return (await db.query('select id from public.mail_list(null, false, 100)')).rows.map((r) => r.id); };
+  const waits = async (who) => { await as(who); return (await db.query('select id from public.mail_waiting()')).rows.map((r) => r.id); };
+  assert.deepEqual([(await seen(S)).includes(both.id), (await seen(K)).includes(both.id)], [false, true]);
+  await db.exec('reset role'); await db.query("insert into public.mail_message_boxes (message_id, account_id, folder, uidvalidity, uid) select $1, id, 'INBOX', 1, 5 from public.mail_accounts where address = 'contact@brickandpane.co.uk'", [both.id]);
+  assert.ok((await seen(S)).includes(both.id) && (await waits(S)).includes(both.id));
+  assert.ok(!(await seen(S)).includes(hers.id) && !(await waits(S)).includes(hers.id) && (await seen(K)).includes(hers.id));
+  await as(S); assert.ok((await db.query("select public.mail_new_project($1, '(TEST) both') p", [both.id])).rows[0].p.ref);
+  await assert.rejects(db.query('select public.mail_new_project($1)', [hers.id]), /not on your list/);
+  await assert.rejects(db.query('select public.mail_mark_spam($1)', [hers.id]), /not on your list/);
+});
+
+test('mail gaps: who kate@ may bring in, how each mailbox is doing, and one number for one Send', async () => {
+  const { mail, db, as, fails } = await queue();
+  await mail({ at: '2026-06-02T10:00:00Z', out: true, folder: 'CRM', to: ['Sales@factory.test', 'chris@brickandpane.co.uk'], subject: 'Order' });
+  await mail({ at: '2026-06-02T10:00:00Z', out: true, account: 'kate', to: ['mum@home.test'], subject: 'Sunday' });
+  await db.exec(`reset role; insert into public.companies (name, kind, email, source) values ('Factory', 'supplier', 'Office@okna.test', null), ('Cold one', 'supplier', 'cold@okna.test', 'cold'), ('Studio', 'architect', 'studio@arch.test', 'email')`);
+  await db.exec('reset role; set role service_role');
+  const known = (await db.query('select addr from public.mail_known_addresses()')).rows.map((r) => r.addr);
+  assert.ok(known.includes('sales@factory.test') && known.includes('office@okna.test') && !known.includes('cold@okna.test') && !known.includes('studio@arch.test') && !known.includes('mum@home.test') && !known.some((a) => a.endsWith('@brickandpane.co.uk')));
+  await db.exec('reset role');
+  // Everything known when the migration ran counts as looked up: it brings in no old email by itself.
+  assert.equal((await db.query("select count(*)::int n from public.mail_accounts a, public.mail_project_addresses() k where a.mode = 'known' and k.addr <> '' and not exists (select 1 from public.mail_backfill b where b.account_id = a.id and b.addr = k.addr)")).rows[0].n, 0);
+  await db.exec("update public.mail_accounts set last_error = 'LOGIN: secret detail', last_ok_at = '2026-06-01' where address = 'kate@brickandpane.co.uk'");
+  await as(S);
+  const h = (await db.query('select * from public.mail_health()')).rows;
+  assert.deepEqual(h.map((x) => [x.address.split('@')[0], x.failing]).sort(), [['chris', false], ['contact', false], ['kate', true]]);
+  assert.ok(!JSON.stringify(h).includes('secret'));
+  await fails('select * from public.mail_known_addresses()'); await fails('select * from public.mail_backfill');
+  for (const who of [A, C, O]) { await as(who); assert.equal((await db.query('select * from public.mail_health()')).rows.length, 0); }
+  await db.exec('reset role; set role anon'); await fails('select * from public.mail_health()'); await fails('select * from public.mail_known_addresses()');
+  await db.exec('reset role');
+  const id = '11111111-2222-4333-8444-555555555555', put = () => db.query("insert into public.mail_outbox (account, to_addrs, status, send_state, send_id) values ('contact@brickandpane.co.uk', '{a@b.c}', 'failed', 'sending', $1) on conflict (send_id) do nothing returning id", [id]);
+  assert.deepEqual([(await put()).rows.length, (await put()).rows.length], [1, 0]);
+});

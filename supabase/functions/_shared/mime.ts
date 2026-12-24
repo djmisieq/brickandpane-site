@@ -156,6 +156,16 @@ export function attachmentsOf(root: BsNode | null): AttachmentMeta[] {
   if (root) walk(root, false);
   return out.slice(0, 50);
 }
+// The part with the mail's own words (plain text first, else HTML), for a mail too large to download whole.
+export function textPartOf(root: BsNode | null): BsNode | null {
+  const found: BsNode[] = [];
+  const walk = (n: BsNode) => {
+    if (n.type.startsWith('multipart/')) { n.parts.forEach(walk); return; }
+    if ((n.type === 'text/plain' || n.type === 'text/html') && n.disposition !== 'attachment' && !n.dparams.filename && !n.params.name) found.push(n);
+  };
+  if (root) walk(root);
+  return found.find((n) => n.type === 'text/plain') ?? found[0] ?? null;
+}
 // base64 lines are 76 characters + CRLF for 57 bytes.
 export const decodedSize = (encoded: number, enc: string) => enc === 'base64' ? Math.floor(encoded * 57 / 78) : encoded;
 

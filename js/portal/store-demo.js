@@ -193,6 +193,7 @@ const demoDeals = () => [
     contact: { name: 'Sam Taylor', email: 'sam@example.com', phone: '', company: '', address: '', postcode: '' } },
 ];
 
+const UNCLEAR = 'The mail server did not confirm, so this email may already have gone. Check the Sent folder in Zimbra before you send it again.';
 export const store = {
   mode: 'demo',
   onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
@@ -553,6 +554,7 @@ export const store = {
   // Mail in demo mode: a few made-up mails, matched to projects the way mail_list does it (migration 0035).
   async listMail({ pid = null, unassigned = false } = {}) {
     const s = load(); needStaff(s); demoMail(s);
+    if (s.mailBroken) throw new Error('We can’t reach the portal right now. Check your connection and try again.');
     const addrs = (m) => [m.from_addr, ...m.to_addrs, ...m.cc_addrs].map((a) => a.toLowerCase());
     const known = [
       ...s.members.map((mb) => ({ addr: s.users.find((u) => u.id === mb.user_id && u.role !== 'staff')?.email, pid: mb.project_id })),
@@ -571,8 +573,11 @@ export const store = {
   },
   // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
   // attachments as references (as mail-send keeps them, migration 0059).
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false }) {
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false, send_id = null }) {
     const s = load(); const u = needStaff(s); demoMail(s);
+    // Mirrors mail-send (0085): the same press again never sends twice; "mailUnclear" is a mail server that does not confirm.
+    if (send_id && (s.mailSends || []).includes(send_id)) throw Object.assign(new Error(UNCLEAR), { unclear: true });
+    if (s.mailUnclear) { s.mailUnclear = false; s.mailSends = [...(s.mailSends || []), send_id]; save(s); throw Object.assign(new Error(UNCLEAR), { unclear: true }); }
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
     // Mirrors mail_reply_check() (0084).
     if (reply_to && check_reply && !send_anyway) {
@@ -648,6 +653,7 @@ export const store = {
   async clientDecideHandover(docId, okay, note = '') { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); if (!h) throw new Error('That handover record is not there.'); if (!okay && String(note).trim().length < 3) throw new Error('Write what is wrong.'); Object.assign(h, { client_decision: okay ? 'confirmed' : 'issues', client_note: String(note).trim() || null, client_decided_at: now() }); save(s); },
   async setMyMailboxShared(on) { const s = load(); needStaff(s); s.mailShared = !!on; save(s); },
   async myMailBoxes() { const s = load(), my = me(s); return (await store.mailAccounts()).map((a) => a.address).filter((a) => /^contact@/i.test(a) || (my?.email && a.toLowerCase() === my.email.toLowerCase())); },
+  async mailHealth() { const s = load(); needStaff(s); return s.mailHealth || (await store.mailAccounts()).map((a) => ({ address: a.address, last_ok_at: a.last_run_at, failing: false })); },
   async mailUnfetched() { const s = load(); needStaff(s); return s.mailUnfetched || []; },
   async mailUnfetchedChecked(id) { const s = load(); needStaff(s); s.mailUnfetched = (s.mailUnfetched || []).filter((x) => x.id !== id); save(s); },
   async snoozeMail(tid, until) { const s = load(); const u = needStaff(s); s.mailSnooze ||= {}; if (until) s.mailSnooze[tid] = { until, at: now() }; else delete s.mailSnooze[tid]; (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: until ? 'snoozed' : 'woken', data: until ? { until } : {} }); save(s); },

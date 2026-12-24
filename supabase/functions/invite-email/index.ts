@@ -29,6 +29,9 @@ const TEXT = {
   },
 };
 
+// An answer to this email goes to the shared mailbox the CRM reads, not to the technical sender.
+const REPLY_TO = Deno.env.get('REPLY_TO') ?? 'contact@brickandpane.co.uk';
+
 Deno.serve(async (req) => {
   const payload = await req.json().catch(() => ({}));
   if (typeof payload.invite_id !== 'string') return new Response('ignored', { status: 200 });
@@ -63,7 +66,7 @@ Deno.serve(async (req) => {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), to: inv.email, subject: t.subject(project.ref), html }),
+    body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), reply_to: REPLY_TO, to: inv.email, subject: t.subject(project.ref), html }),
   });
   if (!res.ok) {
     await supabase.from('project_invites').update({ emailed_at: null }).eq('id', inv.id);

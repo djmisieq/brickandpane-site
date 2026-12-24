@@ -2,7 +2,7 @@
 // kate@ never downloaded, each mail kept once. Run: npx -y deno@2 test --node-modules-dir=auto supabase/functions/_shared/
 import { deepStrictEqual as eq, ok as assert } from 'node:assert/strict';
 import { Imap, imapDate, type Conn } from './imap.ts';
-import { directionOf, flat, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
+import { directionOf, flat, reportedId, htmlToText, isKnown, outsiders, safeName, scanHeaders, secretName, syncMail, toRow } from './mail-sync.ts';
 import { attachmentsOf, base64Decode, bodystructureOf, contentDisposition, decodeWords, displayName, qpDecode, safeResponseType } from './mime.ts';
 import { cleanRef, FileError, Loader } from './mail-files.ts';
 
@@ -45,7 +45,10 @@ function fakeServer(folders: Record<string, Msg[]>, log: string[], uidvalidity =
         current = folders[name] ?? [];
         return send(`* ${current.length} EXISTS\r\n* OK [UIDVALIDITY ${uidvalidity}] ok\r\n${tag} OK [READ-ONLY] done\r\n`);
       }
+      if (/^LIST/i.test(cmd)) return send(Object.keys(folders).map((f) => `* LIST (\\HasNoChildren) "/" "${f}"\r\n`).join('') + `${tag} OK\r\n`);
       if (/^UID SEARCH/i.test(cmd)) {
+        const byId = cmd.match(/HEADER Message-ID "([^"]+)"/i)?.[1], who = cmd.match(/OR FROM "([^"]+)"/i)?.[1];
+        if (byId || who) return send(`* SEARCH ${current.filter((x) => byId ? x.raw.includes(`Message-ID: ${byId}`) : x.raw.split('\r\n\r\n')[0].includes(who!)).map((x) => x.uid).join(' ')}\r\n${tag} OK\r\n`);
         const m = cmd.match(/UID (\d+):\*/);
         const from = m ? Number(m[1]) : 0;
         let uids = current.map((x) => x.uid).filter((u) => u >= from);
@@ -97,7 +100,7 @@ function fakeDb(known: string[]) {
       { id: 'a1', address: 'contact@brickandpane.co.uk', mode: 'all', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '1' },
       { id: 'a2', address: 'kate@brickandpane.co.uk', mode: 'known', folders: ['INBOX', 'Sent'], since: '2026-09-01', enabled: true, created_at: '2' },
     ],
-    mail_folder_state: [], mail_messages: [], mail_header_scan: [], mail_message_boxes: [], mail_unfetched: [],
+    mail_folder_state: [], mail_messages: [], mail_header_scan: [], mail_message_boxes: [], mail_unfetched: [], mail_backfill: known.map((addr) => ({ account_id: 'a2', addr })),
   };
   const uploads: string[] = [];
   const q = (name: string) => {
@@ -112,11 +115,12 @@ function fakeDb(known: string[]) {
       neq: (k: string, v: unknown) => { tests.push((r) => r[k] !== v); return b; },
       is: (k: string, v: unknown) => { tests.push((r) => (r[k] ?? null) === v); return b; },
       gte: (k: string, v: string) => { tests.push((r) => String(r[k]) >= v); return b; },
+      in: (k: string, v: unknown[]) => { tests.push((r) => v.includes(r[k])); return b; },
       maybeSingle: async () => ({ data: rows().find(match) ?? null }),
       update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return b; },
       upsert: async (rs: Record<string, unknown> | Record<string, unknown>[], opts: { ignoreDuplicates?: boolean } = {}) => {
         for (const r of Array.isArray(rs) ? rs : [rs]) {
-          const key = (x: Record<string, unknown>) => [x.account_id ?? x.account, x.folder, x.uid ?? ''].join('|');
+          const key = (x: Record<string, unknown>) => [x.account_id ?? x.account, x.folder, x.uid ?? '', x.addr ?? ''].join('|');
           const i = rows().findIndex((x) => key(x) === key(r)); if (i < 0) rows().push({ id: crypto.randomUUID(), ...r }); else if (!opts.ignoreDuplicates) rows()[i] = r;
         }
         return { error: null };
@@ -137,7 +141,7 @@ function fakeDb(known: string[]) {
   return {
     t, uploads,
     from: q,
-    rpc: async (fn: string) => fn === 'mail_project_addresses' ? { data: known.map((addr) => ({ addr })) } : { error: { message: fn } },
+    rpc: async (fn: string) => fn === 'mail_known_addresses' ? { data: known.map((addr) => ({ addr })) } : { error: { message: fn } },
     storage: { from: () => ({ upload: async (p: string) => { uploads.push(p); return { error: null }; } }) },
   };
 }
@@ -406,8 +410,11 @@ function loaderDb(rows: Record<string, Record<string, unknown>[]>, files: Record
   return {
     from: (name: string) => {
       const f: [string, unknown][] = [];
+      const hit = () => (rows[name] ?? []).filter((r) => f.every(([k, v]) => r[k] === v));
       const b = { select: () => b, eq: (k: string, v: unknown) => { f.push([k, v]); return b; },
-        maybeSingle: async () => ({ data: (rows[name] ?? []).find((r) => f.every(([k, v]) => r[k] === v)) ?? null }) };
+        upsert: async (r: Record<string, unknown>) => { (rows[name] ??= []).push(r); return { error: null }; },
+        then: (res: (v: unknown) => void) => res({ data: hit() }),
+        maybeSingle: async () => ({ data: hit()[0] ?? null }) };
       return b;
     },
     storage: { from: (bucket: string) => ({ download: async (p: string) => files[`${bucket}/${p}`] !== undefined ? { data: new Blob([files[`${bucket}/${p}`]], { type: '' }) } : { data: null, error: { message: 'not found' } } }) },
@@ -453,4 +460,86 @@ Deno.test('mail-attachment: one part fetched read only and decoded; old copies a
   // No password for the mailbox.
   const L3 = new Loader(db, connect, () => undefined);
   await L3.mailPart(M, 0).then(() => assert(false), (e) => eq((e as FileError).status, 503));
+});
+
+// ---------- audit of 24.12.2026 ----------
+const reply = (from: string, to: string, subject: string, id: string, answers: string, body = 'Hello') => mail(from, to, subject, id, body).replace('Date:', `In-Reply-To: <${answers}>\r\nReferences: <first@x> <${answers}>\r\nDate:`);
+const K = 'kate@brickandpane.co.uk';
+
+Deno.test('sync: kate@ - an answer to an email the CRM has comes in, whoever writes it; other private mail still does not', async () => {
+  const s = await oneBox(K, { INBOX: [
+    { uid: 1, raw: reply('Factory <sales@factory.example>', K, 'Re: Order', 'r1@x', 'order@brickandpane.co.uk') },
+    { uid: 2, raw: reply('Mum <mum@gmail.com>', K, 'Re: Sunday', 'r2@x', 'private@x', 'PRIVATE') },
+  ], Sent: [] }, ['client@gmail.com']);
+  s.db.t.mail_messages.push({ id: 'o', message_id: '<order@brickandpane.co.uk>', folder: 'CRM', subject: 'Order' });
+  await s.run();
+  eq(s.subjects(), ['Order', 'Re: Order']);
+  assert(!s.box.log.some((c) => /UID FETCH 2 \(UID BODY\.PEEK\[\]\)/.test(c)), 'the private body is never fetched');
+});
+
+const bounce = (to: string, about: string) => `From: Mail Delivery System <MAILER-DAEMON@mx.example>\r\nTo: ${to}\r\nSubject: Undelivered Mail\r\nMessage-ID: <b-${about}>\r\nDate: Mon, 23 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=delivery-status; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\n550 5.1.1 No such user\r\n--B\r\nContent-Type: message/rfc822\r\n\r\nFrom: ${to}\r\nMessage-ID: <${about}>\r\nSubject: Our quotation\r\n\r\nHi\r\n--B--\r\n`;
+Deno.test('sync: a delivery failure is tied to the email it is about; in kate@ one about a private email leaves nothing', async () => {
+  const s = await oneBox(K, { INBOX: [{ uid: 1, raw: bounce(K, 'offer@brickandpane.co.uk') }, { uid: 2, raw: bounce(K, 'private@brickandpane.co.uk') }], Sent: [] });
+  s.db.t.mail_messages.push({ id: 'o', message_id: '<offer@brickandpane.co.uk>', folder: 'CRM', subject: 'Offer' });
+  await s.run();
+  eq(s.db.t.mail_messages.slice(1).map((m) => (m.classification_headers as Record<string, string>)['original-message-id']), ['<offer@brickandpane.co.uk>']);
+  eq(reportedId(enc.encode('Message-ID: <own@x>\r\n\r\nno copy attached'), '<own@x>'), null);
+});
+
+Deno.test('sync: an address the CRM has just learnt: what it wrote before comes in, once', async () => {
+  const s = await oneBox(K, { INBOX: [{ uid: 1, raw: mail('Jan <jan@okna.example>', K, 'Price list', 'j1@x') }, { uid: 2, raw: mail('Mum <mum@gmail.com>', K, 'Lunch', 'p@x') }], Sent: [] });
+  await s.run();
+  eq(s.subjects(), []);
+  eq(s.cursor()[0], 'INBOX:2');
+  s.db.rpc = async () => ({ data: [{ addr: 'jan@okna.example' }] });
+  const r = await s.run();
+  eq([s.subjects(), r.lookedup], [['Price list'], 1]);
+  eq(s.db.t.mail_backfill.map((b) => b.addr), ['jan@okna.example']);
+  const n = s.box.log.length; await s.run();
+  assert(!s.box.log.slice(n).some((c) => /OR FROM/.test(c)), 'looked up once');
+});
+
+Deno.test('sync: Reply-To kept; a very large email still brings its text; one that killed the last run is not downloaded whole again', async () => {
+  const big = mail('Jo <no-reply@forms.example>', ours, 'Drawings', 'big@x', 'x').replace('Subject:', 'Reply-To: Jo <Jo@Example.com>\r\nSubject:');
+  const bs = '(("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "QUOTED-PRINTABLE" 40 2)("APPLICATION" "PDF" ("NAME" "plan.pdf") NIL NIL "BASE64" 30000000 NIL ("ATTACHMENT" ("FILENAME" "plan.pdf"))) "MIXED")';
+  const s = await oneBox(ours, { INBOX: [{ uid: 4, raw: big, bs, parts: { '1': 'Three sashes, =C5=81=C3=B3d=C5=BA' } }], Sent: [] });
+  s.db.t.mail_folder_state.push({ account_id: 'a1', folder: 'INBOX', uidvalidity: 77, last_uid: 0, trying_uid: 4 });
+  await s.run();
+  const m = s.db.t.mail_messages[0];
+  eq(m.reply_to_addrs, ['jo@example.com']);
+  assert(String(m.body_text).startsWith('Three sashes, Łódź\n\n[A very large email'), String(m.body_text));
+  eq((m.attachments as { name: string }[]).map((a) => a.name), ['plan.pdf']);
+  assert(!s.box.log.some((c) => /BODY\.PEEK\[\]/.test(c)), 'not downloaded whole');
+  const acct = s.db.t.mail_accounts[0];
+  assert(acct.last_ok_at && acct.last_ok_at === acct.last_run_at && acct.last_error === null);
+});
+
+Deno.test('text from HTML: links keep their address, prices and Polish letters are readable, nothing decoded twice', () => {
+  eq(htmlToText('<p>Dzie&#324; dobry, <a href="https://wetransfer.example/a?x=1&amp;y=2">Download drawings</a></p>'), 'Dzień dobry, Download drawings (https://wetransfer.example/a?x=1&y=2)');
+  eq(htmlToText('<a href="https://site.example/">site.example</a> <a href="javascript:x()">Click</a> <a href="mailto:a@b.c">a@b.c</a>'), 'site.example Click a@b.c');
+  eq(htmlToText('&pound;1,200 &ndash; &oacute; &#8217; &#x2019; &amp;pound; &nothing;'), '£1,200 – ó ’ ’ &pound; &nothing;');
+});
+
+Deno.test('mail-attachment: an email filed away in Zimbra is found by its Message-ID, or in the other mailbox that has it, and remembered', async () => {
+  const M = '00000000-0000-4000-8000-000000000001';
+  const meta = attachmentsOf(bodystructureOf(`* 3 FETCH (UID 9 BODYSTRUCTURE ${BS})`));
+  const moved = { uid: 41, raw: mail('a@b.c', ours, 'x', 'filed@x'), bs: BS, parts: { '2': b64s('PDF') } };
+  const rows: Record<string, Record<string, unknown>[]> = {
+    mail_accounts: [{ id: 'a1', address: ours }],
+    mail_messages: [{ id: M, account_id: 'a1', folder: 'INBOX', uidvalidity: 77, uid: 3, message_id: '<filed@x>', attachments: meta }],
+    mail_message_boxes: [],
+  };
+  const log: string[] = [];
+  const open = () => new Loader(loaderDb(rows, {}), async () => { const s = fakeServer({ INBOX: [], 'Clients/Smith': [moved] }, log); const imap = new Imap(s.conn); s.hello(); await imap.readResponse(); return imap; }, () => 'pw');
+  const L = open();
+  eq(new TextDecoder().decode((await L.mailPart(M, 0)).bytes), 'PDF');
+  await L.close();
+  eq(rows.mail_message_boxes, [{ message_id: M, account_id: 'a1', folder: 'Clients/Smith', uidvalidity: 77, uid: 41 }]);
+  const n = log.length, L2 = open();
+  await L2.mailPart(M, 0); await L2.close();
+  assert(!log.slice(n).some((c) => /^LIST/.test(c)), 'the second time it goes straight there');
+  assert(!log.some((c) => /STORE|COPY|MOVE|EXPUNGE|APPEND|DELETE|SELECT |\bBODY\[/i.test(c)), log.join(' | '));
+  rows.mail_message_boxes = []; moved.raw = mail('a@b.c', ours, 'x', 'other@x');
+  const L3 = open();
+  await L3.mailPart(M, 0).then(() => assert(false), (e) => eq((e as FileError).status, 404)); await L3.close();
 });

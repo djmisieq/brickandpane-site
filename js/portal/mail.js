@@ -163,6 +163,16 @@ let mailLim = 500;
 async function fetchMail() {
   return store.listMail ? store.listMail({ lim: mailLim }) : [];
 }
+let lastMail = null; // the last list that loaded: shown, with a warning, when the next one does not
+// Mailboxes the CRM has not been able to read for a quarter of an hour (0085). Said on Email and on Today: until then
+// the screen looked healthy while no enquiry came in.
+const DOWN_MS = 15 * 60e3;
+export async function mailDownHtml() {
+  const list = store.mailHealth ? await store.mailHealth().catch(() => []) : [];
+  const down = list.filter((a) => (a.last_ok_at ? Date.now() - Date.parse(a.last_ok_at) > DOWN_MS : a.failing));
+  return down.length ? `<div class="callout tone-danger" role="alert" data-mail-down><p><strong>${esc(tr('New emails are not coming in from: {list}.', { list: down.map((a) => a.address).join(', ') }))}</strong> ${esc(down[0].last_ok_at ? tr('Last read {date}.', { date: fmtDate(down[0].last_ok_at, true) }) : '')} ${esc(tr('Until this is fixed, look in Zimbra as well. The usual cause is a changed password.'))}</p></div>` : '';
+}
+export const mailFailedHtml = () => `<div class="callout tone-danger" role="alert" data-mail-failed><p><strong>${esc(tr('The emails could not be loaded, so this list may not be complete.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>`;
 // The counters of the Email view for other screens (Today): conversations, by the same rules as the list (BP-K-05).
 export function mailCounts(list) {
   const ts = toThreads(list || []).filter((t) => t.hasIn);
@@ -245,7 +255,7 @@ const dueTag = (t) => (t.spam ? `<span class="mx-pill">${tr('Spam')}</span>` : t
 const ofSupplier = (t) => !!t.tid && (t.ball === 'supplier' || t.reason === 'supplier_silent');
 let writing = []; // who has a reply open now: { thread_key: an email's id, user_id }
 function row(t, sel, projects) {
-  const p = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean)[0];
+  const fits = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean), p = fits[0];
   const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const who = t.assignee ? nameOf(t.assignee) : '', owners = who ? [] : [...new Set(ownersOf(t))].map(nameOf).filter(Boolean);
   const pen = writing.filter((w) => w.user_id !== me?.id && t.ms.some((m) => m.id === w.thread_key)).map((w) => nameOf(w.user_id).split(/\s+/)[0]).filter(Boolean);
@@ -256,7 +266,7 @@ function row(t, sel, projects) {
     <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
     <span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span>
-    ${p || tags || who || pen.length || t.closed || t.answeredInBox ? `<span class="mx-row-tags">${tags}${pen.length ? `<span class="mx-pill is-wait">${esc(tr('{name} is writing', { name: pen.join(', ') }))}</span>` : ''}${p ? `<span class="mx-ptag" title="${esc(p.name)}">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}${owners.length ? `<span class="mx-who" title="${esc(tr('Looks after the project: {name}', { name: owners.join(', ') }))}">${owners.map((n) => avatar(n, 'mx-who-av')).join('')}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span>${esc(who.split(/\s+/)[0])}</span></span>` : ''}${t.closed ? `<span class="mx-ok">${tr('no reply needed')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span>` : ''}
+    ${p || tags || who || pen.length || t.closed || t.answeredInBox ? `<span class="mx-row-tags">${tags}${pen.length ? `<span class="mx-pill is-wait">${esc(tr('{name} is writing', { name: pen.join(', ') }))}</span>` : ''}${fits.length > 1 ? `<span class="mx-ptag" title="${esc(fits.map((x) => `${x.ref} · ${x.name}`).join('\n'))}">${esc(tr('Fits {n} projects', { n: fits.length }))}</span>` : p ? `<span class="mx-ptag" title="${esc(p.name)}">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}${owners.length ? `<span class="mx-who" title="${esc(tr('Looks after the project: {name}', { name: owners.join(', ') }))}">${owners.map((n) => avatar(n, 'mx-who-av')).join('')}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span>${esc(who.split(/\s+/)[0])}</span></span>` : ''}${t.closed ? `<span class="mx-ok">${tr('no reply needed')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span>` : ''}
   </a></li>`;
 }
 
@@ -414,20 +424,24 @@ export async function mailView(app, switcher) {
   // A link straight to a queue (Today): #/mail?queue=loose.
   const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
   if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; history.replaceState(history.state, '', '#/mail'); }
-  const [list, accounts, projects, contacts, my, held, pens, spammers] = await Promise.all([
-    fetchMail().catch(() => []), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
+  let failed = false;
+  const [loaded, accounts, projects, contacts, my, held, pens, spammers, downHtml] = await Promise.all([
+    fetchMail().then((x) => { lastMail = x; return x; }, (err) => { console.error(err); failed = true; return lastMail || []; }), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
     store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
     store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [], store.listMailReplying ? store.listMailReplying().catch(() => []) : [],
-    store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [],
+    store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(),
   ]);
+  let list = loaded;
   projectsNow = projects; writing = pens;
   await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
   await released();
   // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
   if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
-  const all = toThreads(list);
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
+  // An old email from the search at the top of the CRM: the list is read further back until it is there.
+  if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => list); lastMail = list; }
+  const all = toThreads(list);
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
   if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
@@ -440,7 +454,7 @@ export async function mailView(app, switcher) {
   const lastRun = accounts.map((a) => a.last_run_at).filter(Boolean).sort().pop() || null;
   const shown = all.filter((t) => matches(t)); if (!vs.q && ORDER[vs.queue]) shown.sort(ORDER[vs.queue]);
   const nLate = queued.us.filter((t) => t.late).length;
-  const none = vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
+  const none = failed && !list.length ? 'The emails could not be loaded.' : vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
   const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}</button>`).join('')}</div>`;
   const toggle = (key, l, n) => `<button type="button" class="mx-toggle${vs[key] ? ' is-on' : ''}" data-mx-toggle="${key}" aria-pressed="${vs[key]}">${esc(l)}${n ? ` <span class="mx-tn">${n}</span>` : ''}</button>`;
   // A menu I have open stays open when the list refreshes under my hand (a new email, a colleague's change).
@@ -458,7 +472,7 @@ export async function mailView(app, switcher) {
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
       <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
-      ${heldHtml(held)}
+      ${failed ? mailFailedHtml() : ''}${downHtml}${heldHtml(held)}
       <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${queued[k].length ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${queued[k].length}</span>` : ''}</button>`).join('')}</div>
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
@@ -480,6 +494,7 @@ export async function mailView(app, switcher) {
   const listEl = $('.mx-list', app); if (listEl) listEl.scrollTop = scroll;
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
+  $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; again(); });
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
   const msgById = (id) => list.find((m) => m.id === id);
   // A colleague opens or closes a reply: the conversation says so at once, the list when it changes who is where.
@@ -505,7 +520,7 @@ export async function mailView(app, switcher) {
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
   const q = $('#mx-q', app);
-  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { vs.q = q.value.trim(); again(); }, 200); });
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ again(); }, 200); });
   if (typing) { q.value = typing.v; q.focus({ preventScroll: true }); q.setSelectionRange(...typing.at); if (typing.v.trim() !== vs.q) q.dispatchEvent(new Event('input')); }
   q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const first = $('.mx-row', app); if (first) { e.preventDefault(); first.focus(); } } });
   // The list: a click opens the conversation in place (no reload); ↑/↓ walk it.
@@ -589,9 +604,15 @@ export async function mailView(app, switcher) {
     $('[data-mx-offer-reply]', read)?.addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true;
       try {
-        for (const pid of t.projects) {
-          const d = await currentOffer(pid);
-          if (d) { claim('reply'); await compose({ mode: 'reply', m: target, pid, thread: t.id, threadIds: ids, lead: offerText(d), attach: [d.id] }); return; }
+        const offers = (await Promise.all(t.projects.map(async (pid) => ({ pid, d: await currentOffer(pid) })))).filter((x) => x.d);
+        const go = async ({ pid, d }) => { claim('reply'); await compose({ mode: 'reply', m: target, pid, thread: t.id, threadIds: ids, lead: offerText(d), attach: [d.id] }); };
+        if (offers.length === 1) { await go(offers[0]); return; }
+        if (offers.length) {
+          // The person has quotations on several projects: which one is said by a person, never guessed.
+          b.closest('details')?.removeAttribute('open'); $('[data-mx-offer-pick]', read)?.remove();
+          $('.mx-acts', read).insertAdjacentHTML('afterend', `<div class="mx-pin mx-offer-pick" data-mx-offer-pick role="group" aria-label="${esc(tr('Which quotation?'))}"><p><strong>${esc(tr('Which quotation?'))}</strong></p>${offers.map(({ pid, d }, i) => { const p = projects.find((x) => x.id === pid); return `<button type="button" class="btn btn-sm btn-ghost" data-i="${i}">${esc([p?.ref, p?.name, d.title].filter(Boolean).join(' · '))}</button>`; }).join('')}</div>`);
+          $$('[data-mx-offer-pick] [data-i]', read).forEach((x) => x.addEventListener('click', () => { $('[data-mx-offer-pick]', read).remove(); go(offers[+x.dataset.i]).catch((err) => toast(tr(err.message), { tone: 'error' })); }));
+          $('[data-mx-offer-pick] button', read).focus(); return;
         }
         toast(tr('This project has no current quotation with an amount. Make one in Quotes and put it on the project.'), { tone: 'error' });
       } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }

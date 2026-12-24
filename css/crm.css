@@ -1886,3 +1886,9 @@ body.crm .ph-rename .ico{width:16px;height:16px}
 body.crm .mx-sugg .linker-opt.is-outside .linker-s{color:var(--c-warn-fg,#8a5a00)}
 /* BP-R4-72: the offline bar overlays the top instead of pushing the page down. */
 body.crm .offline-bar{position:fixed;left:0;right:0;top:0;z-index:90}
+/* Which project an email is about, when the person has several; which quotation to attach (0085). */
+body.crm .mx-askp{margin:12px 0 0;padding:12px 14px;border:1px solid var(--ctrl-line);border-radius:var(--r-s);display:grid;gap:4px}
+body.crm .mx-askp legend{font-weight:600;font-size:.875rem;padding:0 4px}
+body.crm .mx-askp.is-invalid{border-color:var(--c-danger-line)}
+body.crm .mx-offer-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+body.crm .mx-offer-pick p{margin:0;flex-basis:100%}

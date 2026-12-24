@@ -101,6 +101,16 @@ export class Imap {
     return Number(v[1]);
   }
 
+  // The names of the folders (read only), to find an email someone filed away in Zimbra. Names are used as they come.
+  async list(): Promise<string[]> {
+    const res = await this.cmd('LIST "" "*"');
+    return res.filter((r) => /^\* LIST/i.test(r.text) && !/\\Noselect/i.test(r.text)).map((r) => {
+      if (r.literals.length) return latin1.decode(r.literals[r.literals.length - 1]);
+      const m = r.text.match(/^\* LIST \([^)]*\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)$/i)?.[1] ?? '';
+      return m.startsWith('"') ? m.slice(1, -1).replace(/\\(.)/g, '$1') : m;
+    }).filter(Boolean);
+  }
+
   async search(criteria: string): Promise<number[]> {
     const res = await this.cmd(`UID SEARCH ${criteria}`);
     return res.filter((r) => /^\* SEARCH/i.test(r.text)).flatMap((r) => r.text.replace(/^\* SEARCH/i, '').trim().split(/\s+/).filter(Boolean).map(Number)).sort((a, b) => a - b);

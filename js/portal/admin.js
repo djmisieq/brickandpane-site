@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView, mailCounts, waitingByProject } from './mail.js';
+import { mailView, mailCounts, waitingByProject, mailDownHtml, mailFailedHtml } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -271,7 +271,8 @@ let todayMine = false;
 async function today() {
   document.title = `${tr('Today')} | CRM`;
   const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), tomorrow = iso(new Date(Date.now() + DAY));
-  const [all, requests, mail, sent, openT, books] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch(() => []) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : []]);
+  let mailFailed = false;
+  const [all, requests, mail, sent, openT, books, mailDown] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml()]);
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
@@ -312,7 +313,7 @@ async function today() {
   const fieldOf = (d) => (books || []).filter((b) => b.starts_on <= d && (b.ends_on || b.starts_on) >= d && (!todayMine || b.staff_id === user.id || looksAfter(pOf(b.project_id), user.id)));
   const fieldToday = fieldOf(iso(now)), fieldTomorrow = fieldOf(tomorrow);
   const fieldCard = (b) => { const p = pOf(b.project_id); return `<li><a class="field-card cal-${esc(b.kind)}" href="#/p/${esc(b.project_id)}"><span class="field-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}</span><span class="field-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${p?.location ? `<span class="field-l">${esc(p.location)}</span>` : ''}</a></li>`; };
-  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([, , items]) => !items.length);
+  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([id, , items]) => !items.length && !(id === 'answer' && mailFailed));
   app.innerHTML = `
     <div class="container-wide section-tight">
       <div class="dash-head today-head">
@@ -325,6 +326,7 @@ async function today() {
           </div>
         </div>
       </div>
+      ${mailFailed ? mailFailedHtml() : ''}${mailDown}
       ${filled.length ? `<div class="stats today-stats" role="group" aria-label="${esc(tr('Jump to a list'))}">${filled.map(([id, label, items]) => `<button type="button" class="stat tone-${TODAY_TONE[id] || 'neutral'}" data-jump="${id}"><span class="stat-dd">${items.length}</span><span class="stat-dt">${tr(label)}</span></button>`).join('')}</div>` : ''}
       <section class="field-strip" aria-labelledby="th-field">
         <h2 class="panel-h" id="th-field">${tr('Out on site today')} <span class="today-n">${fieldToday.length}</span></h2>
@@ -341,6 +343,7 @@ async function today() {
       </div>
     </div>`;
   $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => document.getElementById(`t-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
+  $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; today(); });
   $$('[data-mine]', app).forEach((b) => b.addEventListener('click', () => { todayMine = !!b.dataset.mine; today(); }));
   $('[data-today-task]', app)?.addEventListener('click', () => newDialog(user, 'task'));
 }
