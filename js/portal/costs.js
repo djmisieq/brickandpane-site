@@ -313,11 +313,7 @@ export function bindCosts(root, pid) {
     if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
     const { compose } = await import('./mail-compose.js');
     // A supplier gets the order and supplier files only; the client's quotation stays out (BP-R4-16).
-    compose({ mode: 'new', to, pid, subject: `${T('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true, onSent: async (res) => {
-      // The order keeps the email it went with (0091); if that fails, at least the day, and it is said.
-      try { if (!store.orderEmailed || !res?.message_id) throw new Error('no email id'); await store.orderEmailed(c.id, res.message_id); }
-      catch (err) { console.warn('order email', err?.message || err); await store.updateCostOrder(c.id, { sent_on: today() }); toast(tr('The email has gone, but the order is not tied to it. Choose the email on the order.'), { tone: 'error' }); }
-    } });
+    compose({ mode: 'new', to, pid, subject: `${T('Order')} ${c.po_number}${projectRef ? ` · ${projectRef}` : ''}`, text: lines.join('\n'), attach, forSupplier: true, order: c.id });
   }));
   const orderOf = async (b) => { const id = b.closest('[data-cost]').dataset.cost, c = ((await store.listCosts(pid)) || []).find((x) => x.id === id); if (c) await withMails([c]); return c; };
   $$('[data-cost-confirm]', box).forEach((b) => b.addEventListener('click', async () => { try { const c = await orderOf(b); if (c) await confirmOrder(c); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));

@@ -11,7 +11,8 @@ import { ICON } from './icons.js';
 import { askText } from './flows.js';
 import { threads } from './mail-threads.js';
 import { orderBadge } from './costs.js';
-import { compose as openComposer, currentOffer, offerText, resume, savedDraft, openAttachment, fileBadge, fmtSize, MI, loadBoxes, adoptServerDraft } from './mail-compose.js';
+import { compose as openComposer, currentOffer, offerText, draftList, loadDrafts, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
+import { drafts, draftsOf } from './mail-drafts.js';
 
 // Reminded about a silent client (0089): the last word is ours, so no "is this the full answer?" is asked (after our
 // email it waits for the client either way), and the reply to a colleague's email goes to the client, not to the colleague.
@@ -90,8 +91,21 @@ const threadBox = (ms) => {
     <h3 class="mail-thread-h"><span>${esc(last.subject || tr('(no subject)'))}</span> <span class="tag">${tr('{n} emails', { n: ms.length })}</span>${waiting ? ` <span class="tag tone-info">${tr('waiting for us')}</span>` : ''}</h3>
     ${ms.map((m) => item(m)).join('')}</section>`;
 };
-const resumeBtn = () => `<button type="button" class="btn btn-sm btn-ghost" data-mx-resume ${savedDraft() ? '' : 'hidden'}>${MI.pen}<span>${tr('Continue the draft')}</span></button>`;
-document.addEventListener('mx:draft', () => $$('[data-mx-resume]').forEach((b) => { b.hidden = !savedDraft(); }));
+// My drafts (0090): how many, and the list behind the button; the same mark on their conversations.
+const resumeBtn = () => { const n = drafts().length; return `<button type="button" class="btn btn-sm btn-ghost" id="mx-drafts-btn" data-mx-resume aria-haspopup="dialog" ${n ? '' : 'hidden'}>${MI.pen}<span>${tr('Drafts')}</span> <b class="mx-tn" data-mx-drafts-n>${n}</b></button>`; };
+const draftMark = (t) => (draftsNow.length && draftsOf(t.ms.map((m) => m.id), draftsNow).length ? `<span class="mx-pill is-draft" data-mx-draft>${tr('Draft')}</span>` : '');
+let rowsNow = [], draftsNow = []; // the conversations and the drafts of the last drawing
+document.addEventListener('mx:draft', () => {
+  draftsNow = drafts(); const n = draftsNow.length;
+  $$('[data-mx-resume]').forEach((b) => { b.hidden = !n; $('[data-mx-drafts-n]', b).textContent = n; });
+  $$('.mx-list .mx-row[data-thread]').forEach((r) => {
+    const t = rowsNow.find((x) => x.id === r.dataset.thread), mark = t ? draftMark(t) : '', old = $('[data-mx-draft]', r);
+    if (!!old === !!mark) return;
+    if (old) { old.remove(); return; }
+    if (!$('.mx-row-tags', r)) r.insertAdjacentHTML('beforeend', '<span class="mx-row-tags"></span>');
+    $('.mx-row-tags', r).insertAdjacentHTML('afterbegin', mark);
+  });
+});
 
 export function mailPanel(list) {
   const head = `<h2 class="panel-h">${tr('Email')} <span class="tag">${tr('staff only')}</span></h2>`;
@@ -119,7 +133,8 @@ export function bindMail(root, pid = null) {
     try { await store.markMailHandled(b.closest('[data-mail]').dataset.mail, !!b.dataset.mailHandled); toast(tr(b.dataset.mailHandled ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $('[data-mail-new]', root)?.addEventListener('click', () => compose({ mode: 'new', pid }));
-  $('[data-mx-resume]', root)?.addEventListener('click', () => resume());
+  $('[data-mx-resume]', root)?.addEventListener('click', () => draftList());
+  if ($('[data-mx-resume]', root)) loadDrafts().catch(() => {});
   $$('[data-mail-reply]', root).forEach((b) => b.addEventListener('click', async () => { const all = await msgs(), m = all.find((x) => x.id === b.closest('[data-mail]').dataset.mail); if (m) compose({ mode: 'reply', m, pid, seenIds: all.map((x) => x.id) }); }));
   $$('[data-mail-forward]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) compose({ mode: 'forward', m, pid }); }));
   $$('[data-mx-att]', root).forEach((b) => b.addEventListener('click', async () => { const m = await msgOf(b); if (m) openAttachment(m, +b.dataset.mxAtt); }));
@@ -294,7 +309,7 @@ function row(t, sel, projects) {
   const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const who = t.assignee ? nameOf(t.assignee) : '', owners = who ? [] : [...new Set(ownersOf(t))].map(nameOf).filter(Boolean);
   const pen = writing.filter((w) => w.user_id !== me?.id && t.ms.some((m) => m.id === w.thread_key)).map((w) => nameOf(w.user_id).split(/\s+/)[0]).filter(Boolean);
-  const tags = dueTag(t);
+  const tags = draftMark(t) + dueTag(t);
   return `<li><a class="mx-row${t.waiting ? ' is-waiting' : ''}${t.unread ? ' is-unread' : ''}${sel ? ' is-sel' : ''}" href="#/mail/${esc(t.id)}" data-thread="${esc(t.id)}" ${sel ? 'aria-current="true"' : ''}>
     ${avatar(t.party, 'mail-av mx-av')}
     <span class="mx-row-who">${t.unread ? `<span class="mx-dot" title="${esc(tr('Unread'))}"></span><span class="visually-hidden">${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
@@ -492,7 +507,7 @@ export async function mailView(app, switcher) {
   const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => []) : [];
   let list = loaded;
   projectsNow = projects; contactsNow = contacts; writing = pens;
-  await Promise.all([loadBoxes(), adoptServerDraft().catch(() => false)]);
+  await Promise.all([loadBoxes(), loadDrafts().catch(() => {})]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
   await released();
   // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
@@ -500,7 +515,7 @@ export async function mailView(app, switcher) {
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
   // An old email from the search at the top of the CRM: the list is read further back until it is there.
   if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => list); lastMail = list; }
-  const all = toThreads(list);
+  const all = rowsNow = toThreads(list); draftsNow = drafts();
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
   if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
@@ -613,7 +628,7 @@ export async function mailView(app, switcher) {
     try { const r = await store.syncMailNow(); toast(r?.saved ? tr('{n} new emails.', { n: r.saved }) : tr('The mailboxes are up to date.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { b.disabled = false; b.removeAttribute('aria-busy'); }
   });
-  $('[data-mx-resume]', app)?.addEventListener('click', () => resume());
+  $('[data-mx-resume]', app)?.addEventListener('click', () => draftList());
   $('[data-mx-settings]', app).addEventListener('click', (e) => { settingsOpen = !settingsOpen; e.currentTarget.setAttribute('aria-expanded', String(settingsOpen)); $('#mx-settings', app).hidden = !settingsOpen; if (settingsOpen) $('#mc-match', app)?.focus(); });
 
   function bindPane(t) {

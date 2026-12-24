@@ -2510,6 +2510,87 @@ test('mail project from one email: only that email is filed; the others stay whe
   await as(S); await fails(`select crm_private.mail_project_start('${x.id}', '', true)`);
 });
 
+// ---------- several email drafts at once (0090) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0090_mail_drafts.sql', import.meta.url), 'utf8'));
+const U = (n) => `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}`;
+async function draftsDb() {
+  const x = await setup(), { db } = x;
+  const list = async () => (await db.query('select * from public.mail_drafts_mine()')).rows;
+  const put = async (id, text, ver, base, writers, more = {}) => (await db.query('select public.mail_draft_save($1, $2, $3, $4, $5) as r', [id, { touched: true, text, ...more }, ver, base, writers])).rows[0].r;
+  const drop = async (id, base, writers = []) => (await db.query('select public.mail_draft_remove($1, $2, $3) as r', [id, base, writers])).rows[0].r;
+  // What the page of today does.
+  const old = async (who, data, at) => { await x.as(who); await db.query('insert into public.mail_drafts (user_id, data, updated_at) values ($1, $2, $3) on conflict (user_id) do update set data = excluded.data, updated_at = excluded.updated_at', [who, data, at]); };
+  const oldRow = async (who) => { await x.as(who); return (await db.query('select data from public.mail_drafts where user_id = $1', [who])).rows[0]?.data; };
+  return { ...x, list, put, drop, old, oldRow };
+}
+
+test('mail drafts: several at once, each its author’s alone, thirty at most and none dropped in silence', async () => {
+  const { db, as, fails, list, put } = await draftsDb();
+  await db.exec('reset role'); await db.query("update public.profiles set role = 'staff' where id = $1", [O]);
+  await as(S);
+  assert.ok((await put(U(1), 'First', U(101), null, [U(201)])).saved);
+  assert.ok((await put(U(2), 'Second', U(102), null, [U(201)])).saved);
+  assert.deepEqual((await list()).map((d) => d.data.text), ['Second', 'First']);
+  // A colleague sees nothing of them and cannot write over them, even with the same number.
+  await as(O);
+  assert.equal((await list()).length, 0); assert.equal((await db.query('select id from public.mail_draft_items')).rows.length, 0);
+  assert.deepEqual(await put(U(1), 'Mine', U(103), U(101), [U(202)]), { gone: true });
+  await fails(`insert into public.mail_draft_items (user_id, id, data, version, writer) values ('${O}', '${U(9)}', '{}', '${U(9)}', '${U(9)}')`);
+  await fails(`delete from public.mail_draft_items`);
+  for (const who of [A, C]) { await as(who); assert.equal((await db.query('select id from public.mail_draft_items')).rows.length, 0); await fails('select * from public.mail_drafts_mine()'); await fails(`select public.mail_draft_save('${U(1)}', '{}', '${U(1)}', null, array['${U(1)}'::uuid])`); await fails(`select public.mail_draft_remove('${U(1)}', '${U(101)}', '{}')`); }
+  await db.exec('reset role; set role anon'); await fails('select * from public.mail_draft_items'); await fails('select * from public.mail_drafts_mine()');
+  await as(S);
+  for (let i = 3; i <= 30; i += 1) assert.ok((await put(U(i), `n${i}`, U(100 + i), null, [U(201)])).saved);
+  assert.deepEqual(await put(U(31), 'One too many', U(131), null, [U(201)]), { full: 30 });
+  assert.equal((await list()).length, 30);
+  assert.ok((await put(U(1), 'First, longer', U(141), U(101), [U(201)])).saved); // writing on in one of them still works
+});
+
+test('mail drafts: an older version never covers a newer one; a sent or discarded one is said to be gone', async () => {
+  const { as, list, put, drop } = await draftsDb();
+  const tab = U(201), phone = U(202), D = U(1); await as(S);
+  await put(D, 'v1', U(101), null, [tab]);
+  await put(D, 'v2', U(102), null, [tab]); // the answer to the first save was lost: the same window writes on
+  assert.ok((await put(D, 'v3 on the phone', U(103), U(102), [phone])).saved);
+  const r = await put(D, 'v3 in the tab', U(104), U(102), [tab]);
+  assert.deepEqual([r.newer.data.text, r.newer.version, r.newer.user_id], ['v3 on the phone', U(103), undefined]);
+  assert.equal(await drop(D, U(102), [tab]), false);
+  assert.deepEqual((await list()).map((d) => d.data.text), ['v3 on the phone']);
+  assert.equal(await drop(D, U(103)), true);
+  assert.deepEqual(await put(D, 'v4', U(105), U(103), [phone]), { gone: true });
+  assert.equal(await drop(D, U(103)), true); assert.equal((await list()).length, 0);
+});
+
+test('mail drafts: the one draft of the old page is taken over once, and the old page keeps working', async () => {
+  const { db, list, put, drop, old, oldRow } = await draftsDb();
+  const send = U(301);
+  await old(S, { touched: true, text: 'Written before', send_id: send }, '2026-12-01T10:00:00Z');
+  let mine = await list(); assert.deepEqual(mine.map((d) => [d.data.text, d.data.send_id]), [['Written before', send]]);
+  assert.equal((await list()).length, 1); assert.equal((await oldRow(S)).text, 'Written before'); // left where the old page looks
+  // The old page writes on in it: the same draft follows. Touched in the new page: the two are two.
+  await old(S, { touched: true, text: 'Written before, more', send_id: U(302) }, '2026-12-01T10:05:00Z');
+  const [d] = await list(); assert.deepEqual([d.id, d.data.text], [mine[0].id, 'Written before, more']);
+  await put(d.id, 'New page', U(101), d.version, [U(201)]);
+  await old(S, { touched: true, text: 'Old page', send_id: U(303) }, '2026-12-01T10:10:00Z');
+  mine = await list(); assert.deepEqual(mine.map((x) => x.data.text).sort(), ['New page', 'Old page']);
+  // Discarded here: it does not come back, and the old page has nothing to offer either.
+  const o = mine.find((x) => x.data.text === 'Old page'); assert.equal(await drop(o.id, o.version), true);
+  assert.equal(await oldRow(S), undefined); assert.deepEqual((await list()).map((x) => x.data.text), ['New page']);
+  // Discarded in the old page: the copy nobody touched here goes with it. An untouched email there is no draft.
+  await old(S, { touched: true, text: 'Short lived' }, '2026-12-01T11:00:00Z');
+  const s = (await list()).find((x) => x.data.text === 'Short lived'); assert.match(s.data.send_id, /^[0-9a-f-]{36}$/);
+  await db.query('delete from public.mail_drafts where user_id = $1', [S]); assert.equal((await list()).length, 1);
+  await old(S, { text: 'Only opened' }, '2026-12-01T12:00:00Z'); assert.equal((await list()).length, 1);
+});
+
+test('mail drafts: an email that has gone is no draft any more, whatever happened to the window', async () => {
+  const { db, as, list, put } = await draftsDb(); await as(S);
+  await put(U(1), 'Gone', U(101), null, [U(201)], { send_id: U(301) }); await put(U(2), 'Not confirmed', U(102), null, [U(201)], { send_id: U(302) });
+  await db.exec('reset role');
+  for (const [id, state] of [[U(301), 'sent'], [U(302), 'unclear']]) await db.query("insert into public.mail_outbox (account, to_addrs, cc_addrs, subject, body_text, approved_by, message_id, status, send_id, send_state) values ('contact@brickandpane.co.uk', '{x@home.test}', '{}', 'S', 'T', $1, $2, 'failed', $3, $4)", [S, `<${id}@x>`, id, state]);
+  await as(S); assert.deepEqual((await list()).map((d) => d.data.text), ['Not confirmed']);
+});
+
 // ---------- orders tied to their email, two reminders, email figures (0091) ----------
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0091_orders_mail_stats.sql', import.meta.url), 'utf8'));
 

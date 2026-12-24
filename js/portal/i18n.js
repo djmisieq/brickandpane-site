@@ -1637,7 +1637,6 @@ const PL_B_MAIL = {
   'Show the quoted text': 'Pokaż cytowany tekst',
   'Forward': 'Przekaż dalej',
   'Open in Email': 'Otwórz w Poczcie',
-  'Continue the draft': 'Wróć do szkicu',
   'A copy of the Zimbra mailboxes. Nothing goes out until you check it on the last screen and press Send.': 'Kopia skrzynek z Zimbry. Nic nie wyjdzie, dopóki nie sprawdzisz wiadomości na ostatnim ekranie i nie klikniesz Wyślij.',
   'All email': 'Cała poczta',
   'me': 'ja',
@@ -1705,9 +1704,6 @@ Object.assign(PL, PL_MAIL_SENT);
 
 // Mail feedback 29.11.2026 (BP-MAIL-07/08).
 const PL_MAIL_FB = {
-  'You have an email not sent yet': 'Masz niewysłany mail',
-  'Discard it and start this one': 'Odrzuć go i zacznij nowy',
-  'Back to the draft': 'Wróć do szkicu',
   'Discard for good?': 'Na pewno odrzucić?',
   'Too large for the CRM: open it in Zimbra.': 'Za duży dla CRM: otwórz w Zimbrze.',
 };
@@ -2455,4 +2451,28 @@ Object.assign(PL, {
   "Start a project from this email": "Załóż projekt z tego maila",
   "This email has already started a project.": "Z tego maila założono już projekt.",
   "This email is in Spam or hidden, so no project starts from it.": "Ten mail jest w spamie albo ukryty, więc nie można z niego założyć projektu.",
+  // Several drafts at once (0090)
+  "Drafts": "Szkice",
+  "Draft": "Szkic",
+  "No drafts.": "Brak szkiców.",
+  "No recipient yet": "Jeszcze bez adresata",
+  "Discard the draft: {subject}": "Odrzuć szkic: {subject}",
+  "may have gone already": "mógł już wyjść",
+  "another version": "inna wersja",
+  "being sent": "wysyłanie",
+  "in this browser only": "tylko w tej przeglądarce",
+  "You have 30 drafts, the most we keep. The newest one stays in this browser only: send or discard another to make room.": "Masz 30 szkiców, więcej nie przechowujemy. Najnowszy zostaje tylko w tej przeglądarce: wyślij albo odrzuć inny, żeby zrobić miejsce.",
+  "The draft could not be discarded: the connection failed. Try again.": "Nie udało się odrzucić szkicu: brak połączenia. Spróbuj ponownie.",
+  "This draft was changed in another window meanwhile. That version stays in Drafts.": "Ten szkic zmienił się w międzyczasie w innym oknie. Tamta wersja zostaje w Szkicach.",
+  "This email is being sent.": "Ten mail właśnie się wysyła.",
+  "This draft is no longer here: it was sent or discarded in another window.": "Tego szkicu już nie ma: został wysłany albo odrzucony w innym oknie.",
+  "Your draft from {when}.": "Twój szkic z {when}.",
+  "Start a new one instead": "Zacznij nowy",
+  "You have another draft of this email, from {when}. It stays in Drafts.": "Masz inny szkic tego maila, z {when}. Zostaje w Szkicach.",
+  "Open that one": "Otwórz tamten",
+  "This draft was changed in another window. That version stays in Drafts, and what you write here is a separate draft.": "Ten szkic zmienił się w innym oknie. Tamta wersja zostaje w Szkicach, a to, co piszesz tutaj, jest osobnym szkicem.",
+  "This draft was sent or discarded in another window. What you write here is a new draft: check the conversation before you send.": "Ten szkic został wysłany albo odrzucony w innym oknie. To, co piszesz tutaj, jest nowym szkicem: sprawdź rozmowę, zanim wyślesz.",
+  "This draft was changed in another window. Look at that version in Drafts before you send. Nothing has gone from here yet.": "Ten szkic zmienił się w innym oknie. Zanim wyślesz, zobacz tamtą wersję w Szkicach. Stąd nic jeszcze nie wyszło.",
+  "This draft was sent or discarded in another window. Check the conversation before you send. Nothing has gone from here yet.": "Ten szkic został wysłany albo odrzucony w innym oknie. Zanim wyślesz, sprawdź rozmowę. Stąd nic jeszcze nie wyszło.",
+  "The email “{subject}” is in Drafts.": "Mail „{subject}” jest w Szkicach.",
 });

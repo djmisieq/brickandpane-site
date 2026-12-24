@@ -22,6 +22,7 @@ const load = () => {
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { if (mem) return mem; }
   const s = seed(); save(s); return s;
 };
+const quiet = (s) => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } }; // kept without redrawing this page
 const save = (s) => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } emit(); };
 // Quotes from the CRM's quote builder: their own key and no emit(), so typing a quote never redraws other tabs.
 const QKEY = 'bp-portal-demo-quotes';
@@ -620,6 +621,7 @@ export const store = {
   async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false, send_id = null }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     // Mirrors mail-send (0085): the same press again never sends twice; "mailUnclear" is a mail server that does not confirm.
+    if (send_id && (s.mailSent || []).includes(send_id)) return { result: 'sent', repeated: true };
     if (send_id && (s.mailSends || []).includes(send_id)) throw Object.assign(new Error(UNCLEAR), { unclear: true });
     if (s.mailUnclear) { s.mailUnclear = false; s.mailSends = [...(s.mailSends || []), send_id]; save(s); throw Object.assign(new Error(UNCLEAR), { unclear: true }); }
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
@@ -641,6 +643,7 @@ export const store = {
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
     s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
+    if (send_id) (s.mailSent ||= []).push(send_id);
     save(s);
     // Mirrors crm_private.offer_went() (0083): an email with a quotation in force moves the project to "Quote issued".
     const outs = [...list(to), ...list(cc)].filter((a) => !/@brickandpane\.co\.uk$/i.test(a) && !s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a.toLowerCase() || (c.match.startsWith('@') && a.toLowerCase().endsWith(c.match)))));
@@ -755,8 +758,26 @@ export const store = {
   async archiveMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.archived_at = on ? now() : null; }); save(s); },
   async mailSettings() { const s = load(); const u = needStaff(s); return (s.mailSettings || {})[u.id] || { signature: '', templates: [] }; },
   async saveMailSettings(v) { const s = load(); const u = needStaff(s); s.mailSettings ||= {}; s.mailSettings[u.id] = { signature: v.signature || '', templates: v.templates || [] }; save(s); },
-  async loadMailDraft() { const s = load(); const u = needStaff(s); return (s.mailDrafts || {})[u.id] || null; },
-  async saveMailDraft(d) { const s = load(); const u = needStaff(s); s.mailDrafts ||= {}; if (d) s.mailDrafts[u.id] = d; else delete s.mailDrafts[u.id]; mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
+  // Mirrors 0090: every email being written; the one draft of 0069 (mailDrafts) is taken over once.
+  async listMailDrafts() {
+    const s = load(); const u = needStaff(s), old = (s.mailDrafts || {})[u.id]; s.mailDraftItems ||= []; s.mailDraftsMoved ||= {};
+    if (old?.touched && s.mailDraftsMoved[u.id] !== JSON.stringify(old)) { s.mailDraftsMoved[u.id] = JSON.stringify(old); s.mailDraftItems.push({ user_id: u.id, id: uid(), data: { send_id: uid(), ...old }, version: uid(), writer: uid(), updated_at: now() }); }
+    s.mailDraftItems = s.mailDraftItems.filter((d) => !(s.mailSent || []).includes(d.data.send_id)); quiet(s);
+    return s.mailDraftItems.filter((d) => d.user_id === u.id);
+  },
+  async saveMailDraft({ id, data, version, base = null, writers }) {
+    const s = load(); const u = needStaff(s), mine = (s.mailDraftItems ||= []).filter((d) => d.user_id === u.id), cur = mine.find((d) => d.id === id), at = now();
+    if (!cur && base) return { gone: true };
+    if (!cur && mine.length >= 30) return { full: 30 };
+    if (cur && cur.version !== base && !writers.includes(cur.writer)) return { newer: cur };
+    s.mailDraftItems = [...s.mailDraftItems.filter((d) => d !== cur), { user_id: u.id, id, data: JSON.parse(JSON.stringify(data)), version, writer: writers[writers.length - 1], updated_at: at }]; quiet(s);
+    return { saved: at };
+  },
+  async removeMailDraft({ id, base = null, writers = [] }) {
+    const s = load(); const u = needStaff(s), cur = (s.mailDraftItems ||= []).find((d) => d.user_id === u.id && d.id === id);
+    if (cur && cur.version !== base && !writers.includes(cur.writer)) return false;
+    s.mailDraftItems = s.mailDraftItems.filter((d) => d !== cur); quiet(s); return true;
+  },
   async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
   // Mirrors mail_new_project() (0082) and mail_new_project_one() (0089).
   async projectFromMail(id, name = '', { one = false } = {}) {

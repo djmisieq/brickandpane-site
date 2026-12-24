@@ -520,8 +520,10 @@ export const store = {
   async archiveMail(ids, on = true) { ok(await sb.from('mail_messages').update({ archived_at: on ? new Date().toISOString() : null }).in('id', [].concat(ids))); emit(); },
   async mailSettings() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle(); return data || { signature: '', templates: [] }; },
   async saveMailSettings({ signature = '', templates = [] }) { const { data: { user } } = await authUser(); ok(await sb.from('mail_settings').upsert({ user_id: user.id, signature, templates, updated_at: new Date().toISOString() })); },
-  async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
-  async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
+  // Every email being written (0090): { id, data, version, writer, updated_at }; the one draft of 0069 is among them.
+  async listMailDrafts() { return ok(await sb.rpc('mail_drafts_mine')) || []; },
+  async saveMailDraft({ id, data, version, base = null, writers }) { return ok(await sb.rpc('mail_draft_save', { draft: id, body: data, ver: version, base, writers })); },
+  async removeMailDraft({ id, base = null, writers = [] }) { return ok(await sb.rpc('mail_draft_remove', { draft: id, base, writers })); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
   // A project from an email (0082): { id, ref, name }. one: only this email of its conversation (0089).
   async projectFromMail(id, name = '', { one = false } = {}) { const p = ok(await sb.rpc(one ? 'mail_new_project_one' : 'mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
