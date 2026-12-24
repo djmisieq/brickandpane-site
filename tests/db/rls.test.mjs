@@ -65,6 +65,49 @@ test('project owners: staff can join and leave without breaking the legacy assig
   assert.equal(await legacy(), null);
 });
 
+test('project owners: the second owner hears the project, counts on the dashboard and takes a cleared first place', async () => {
+  const { db, as } = await setup();
+  const second = '66666666-6666-6666-6666-666666666666', third = '77777777-7777-7777-7777-777777777777';
+  await db.query("insert into auth.users (id, email) values ($1, 'second@example.test'), ($2, 'third@example.test')", [second, third]);
+  await db.query("update public.profiles set role = 'staff' where id in ($1, $2)", [second, third]);
+  const system = async () => { await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', '', false)"); };
+  const shared = async () => {
+    await db.exec('reset role');
+    const { id } = (await db.query("insert into public.projects (name, owner_id, assignee_id) values ('Shared house', $1, $2) returning id", [A, S])).rows[0];
+    await as(second); await db.query('select public.set_my_project_ownership($1, true)', [id]);
+    await system();
+    return id;
+  };
+  const state = async (id) => [
+    (await db.query('select assignee_id from public.projects where id = $1', [id])).rows[0].assignee_id,
+    (await db.query('select staff_id from public.project_owners where project_id = $1', [id])).rows.map((r) => r.staff_id).sort()];
+  const told = async (id, type) => (await db.query('select user_id from public.notifications where project_id = $1 and type = $2', [id, type])).rows.map((r) => r.user_id).sort();
+  const id = await shared();
+  await db.query("select public.notify_staff($1, 'message', 'New message', '')", [id]);
+  assert.deepEqual(await told(id, 'message'), [S, second].sort());
+  await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, direction, from_addr, subject, project_id)
+    select id, 'INBOX', 1, 1, 'in', 'client@example.test', 'Hello', $1 from public.mail_accounts limit 1`, [id]);
+  assert.deepEqual(await told(id, 'mail'), [S, second].sort());
+  await as(S);
+  const load = (await db.query('select public.owner_dashboard(90) d')).rows[0].d.workload;
+  assert.deepEqual([S, second, third].map((u) => load.find((w) => w.id === u).projects), [1, 1, 0]);
+  // "Nobody" on the board: the other owner takes the place, and "nobody" again leaves the project without anyone.
+  const clear = () => db.query('update public.projects set assignee_id = null where id = $1', [id]);
+  await clear(); assert.deepEqual(await state(id), [second, [second]]);
+  await clear(); assert.deepEqual(await state(id), [null, []]);
+  // Another first owner replaces the old one and leaves the second alone.
+  const other = await shared();
+  await as(S); await db.query('update public.projects set assignee_id = $2 where id = $1', [other, third]);
+  assert.deepEqual(await state(other), [third, [second, third].sort()]);
+  // A colleague who has left the team no longer takes up a place.
+  await system(); await db.query("update public.profiles set role = 'client' where id = $1", [second]);
+  await as(S); await db.query('select public.set_my_project_ownership($1, true)', [other]);
+  assert.deepEqual(await state(other), [third, [S, third].sort()]);
+  // The account of the first owner deleted: the project stays with the other one.
+  await system(); await db.query('delete from auth.users where id = $1', [third]);
+  assert.deepEqual(await state(other), [S, [S]]);
+});
+
 test('project privacy, staff-only fields and role escalation', async () => {
   const { db, as, fails } = await setup();
   await as(A);
