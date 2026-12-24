@@ -2321,3 +2321,26 @@ test('portal access: taken off a project means out of it; decisions on a hidden 
   await as(S); await db.query('delete from public.project_members where project_id = $1 and user_id = $2', [p, C]);
   await as(C); assert.equal((await db.query('select id from public.projects where id = $1', [p])).rows.length, 0);
 });
+
+// ---------- an answer by email reaches the portal (0088) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0088_portal_answer.sql', import.meta.url), 'utf8'));
+
+test('portal answer: the answer from Email is a message in the portal, without a second email about it', async () => {
+  const { db, as, fails, p, waits, say } = await portalProject();
+  await db.exec('reset role'); const addr = (await db.query('select email from auth.users where id = $1', [C])).rows[0].email;
+  const readers = async (list) => { await as(S); return (await db.query('select waiting from public.portal_readers($1, $2)', [p, list])).rows; };
+  assert.deepEqual(await readers(['nobody@example.test']), []);
+  assert.deepEqual((await readers([addr.toUpperCase()])).map((r) => r.waiting), [false]);
+  await say(C, 'Can the frames be black?');
+  assert.deepEqual((await readers([addr])).map((r) => r.waiting), [true]);
+  await as(S);
+  await assert.rejects(db.query("select public.portal_answer($1, 'Yes', array['nobody@example.test'])", [p]), /reads this project/);
+  await assert.rejects(db.query("select public.portal_answer($1, '  ', array[$2])", [p, addr]), /no message/);
+  await db.query("select public.portal_answer($1, 'Yes, RAL 9005.', array[$2])", [p, addr]);
+  assert.equal((await waits()).length, 0);
+  await as(C); assert.ok((await db.query('select body from public.messages where project_id = $1', [p])).rows.some((r) => r.body === 'Yes, RAL 9005.'));
+  await db.exec('reset role');
+  const bell = (await db.query("select emailed_at from public.notifications where user_id = $1 and project_id = $2 and type = 'message' order by created_at desc limit 1", [C, p])).rows;
+  assert.ok(bell.length === 1 && bell[0].emailed_at);
+  for (const who of [A, C, O]) { await as(who); await fails(`select public.portal_answer('${p}', 'x', array['${addr}'])`); await fails(`select * from public.portal_readers('${p}', array['${addr}'])`); }
+});

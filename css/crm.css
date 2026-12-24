@@ -1565,6 +1565,9 @@ body.crm .mx-th-title{min-width:0;flex:1}
 body.crm .mx-th-title h2{margin:0 0 8px;font-size:1.25rem;font-weight:700;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}
 body.crm .mx-th-title h2:focus{outline:none}
 body.crm .mx-th-tags{display:flex;gap:6px;flex-wrap:wrap;margin:0}
+body.crm .mx-th-title .mx-ptag{max-width:100%;white-space:normal;padding-block:2px;line-height:1.3}
+body.crm .mx-proj{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 0;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mx-proj a{display:inline-flex;align-items:center;min-height:28px;font-weight:600}
 body.crm .mx-back{flex:none;margin:-4px 0 0 -8px}
 body.crm .mx-th-done{flex:none}
 @media (max-width:767px){body.crm .mx-th-done span{display:none}body.crm .mx-th-done{width:40px;padding:0;justify-content:center}}

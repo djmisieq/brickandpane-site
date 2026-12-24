@@ -166,7 +166,7 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
     <section class="now-card ${s.court === 'you' ? 'is-you' : ''}" aria-label="${tr('Current status')}">
       ${audience === 'home' ? tracker(project.stage) : ''}
       <div class="now-head">${stageBadge(project.stage, audience)}${court ? `<span class="court court-${s.court}">${court}</span>` : ''}</div>
-      <p class="now-text">${esc(noQuote ? tr('We have sent you a quotation. Answer the email it came with, or write to us in Messages.') : viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
+      <p class="now-text">${esc(noQuote ? tr(QUOTE_BY_EMAIL) : viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
       ${noQuote ? '' : clientNextFresh(project) ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>`
         : viewer !== 'client' && project.next_step ? `<p class="now-next is-stale"><strong>${tr('The client sees the stage text')}:</strong> ${esc(stageText(project.stage, audience))} <span class="note">${tr('(the next step written earlier was for another stage and is not shown to the client)')}</span></p>` : ''}
       <ul class="proof-list">
@@ -176,6 +176,10 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
       </ul>
     </section>`;
 }
+
+// The same on the project's card in the list: `quoted` = projects with a quotation in Documents (null: not known).
+export const quoteByEmail = (p, quoted) => !!quoted && p.stage === 'quote_issued' && !quoted.includes(p.id);
+export const QUOTE_BY_EMAIL = 'We have sent you a quotation. Answer the email it came with, or write to us in Messages.';
 
 // ---------- tabs ----------
 export function tabs(active, c) {

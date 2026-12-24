@@ -93,3 +93,26 @@ test('mail portal: somebody with no project is told which address they used', as
   await page.goto('about:blank'); await page.goto('/portal.html');
   await expect(page.locator('[data-other-address]')).toContainText('anna@example-studio.co.uk');
 });
+
+test('mail portal: an answer by email shows in the portal too, once, and the project stands beside its email', async ({ page }) => {
+  await start(page, [{ h: 2, who: 'anna@example-studio.co.uk', subject: 'Colour of the frames', body_text: 'Can they be black?' }]);
+  const id = await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), p = s.projects.find((x) => s.members.some((m) => m.project_id === x.id && m.user_id === 'u-anna'));
+    s.mail.forEach((m) => { m.project_id = p.id; });
+    s.messages = s.messages.filter((m) => m.project_id !== p.id);
+    s.messages.push({ id: 'm-ask', project_id: p.id, author_id: 'u-anna', body: 'Can the frames be black?', internal: false, created_at: new Date(Date.now() - 3600e3).toISOString() });
+    localStorage.setItem(k, JSON.stringify(s)); return p.id;
+  }, KEY);
+  await page.goto('about:blank'); await page.goto('/admin.html#/mail');
+  await row(page, 'Colour of the frames').first().click();
+  await expect(page.locator('[data-mx-proj]')).toContainText('Documents');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p4-proj-${page.viewportSize().width}.png` });
+  await page.locator('[data-mx-act="reply"]').click();
+  await page.locator('#mx-c-text').evaluate((t) => { t.value = `Yes, RAL 9005.\n\n-- \nKate\n${t.value}`; t.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.locator('[data-mx-review]').click();
+  const tick = page.locator('[data-mx-toportal]');
+  await expect(tick).toBeChecked(); // she asked there and waits
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p4-review-${page.viewportSize().width}.png` });
+  await page.locator('[data-mx-send]').click();
+  await expect.poll(() => page.evaluate(([k, pid]) => JSON.parse(localStorage.getItem(k)).messages.filter((m) => m.project_id === pid && !m.internal).map((m) => m.body), [KEY, id])).toEqual(['Can the frames be black?', 'Yes, RAL 9005.']);
+});

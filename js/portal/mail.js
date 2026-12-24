@@ -4,7 +4,7 @@
 // Writing (reply, reply all, forward, new) is one composer, js/portal/mail-compose.js: nothing goes until the person
 // checks it on the "Check and send" screen and presses Send there (mail-send gets confirm:true only from that button).
 import { store } from './store.js';
-import { esc, fmtDate, fmtDay, ago, stageLabel, looksAfter, addWorkingDays, $, $$, toast } from './core.js';
+import { esc, fmtDate, fmtDay, ago, stageLabel, stageBadge, courtLabel, looksAfter, addWorkingDays, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
@@ -353,6 +353,13 @@ function stateHtml(t) {
           <label class="mx-later-d"><span>${tr('Or on')}</span><input type="date" data-mx-later-on min="${addWorkingDays(new Date(), 1).slice(0, 10)}"></label></div></details>` : ''}
       ${t.tid ? `<details class="mx-log" data-mx-log><summary>${tr('History')}</summary><ul></ul></details>` : ''}</div>`;
 }
+// The project beside its email: where it stands, whose move it is, the next date, and the way to its files.
+function projLine(p) {
+  const today = new Date().toISOString().slice(0, 10), next = [['Survey', p.survey_at], ['Delivery', p.delivery_at], ['Fitting', p.install_at]].filter(([, d]) => d && String(d).slice(0, 10) >= today).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0];
+  const court = courtLabel(p.stage, 'staff');
+  return `<p class="mx-proj" data-mx-proj>${stageBadge(p.stage, 'staff')}${court ? `<span>${esc(court)}</span>` : ''}${next ? `<span>${tr(next[0])}: ${esc(fmtDay(next[1]))}</span>` : ''}
+          <a href="#/p/${esc(p.id)}?tab=documents">${tr('Documents')}</a><a href="#/p/${esc(p.id)}?tab=messages">${tr('Messages')}</a></p>`;
+}
 function pane(t, projects) {
   if (!t) return `<div class="mx-empty-pane"><span class="mx-empty-ico" aria-hidden="true">${MI.reply}</span><p>${tr('Choose an email on the left to read it here.')}</p></div>`;
   const ps = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean);
@@ -367,6 +374,7 @@ function pane(t, projects) {
         <h2 id="mx-subj" tabindex="-1">${esc(t.subject || tr('(no subject)'))}</h2>
         <p class="mx-th-tags">${ps.length ? ps.map((p) => `<a class="mx-ptag" href="#/p/${esc(p.id)}">${esc(p.ref)} · ${esc(p.name)}</a>`).join(' ') : `<span class="mx-loose">${tr('Not on a project')}</span>`}
           ${t.ms.length > 1 ? `<span class="mx-pill">${tr('{n} emails', { n: t.ms.length })}</span>` : ''}</p>
+        ${ps.length === 1 ? projLine(ps[0]) : ''}
         <label class="mx-owner"><span>${tr('Answered by')}</span><select data-mx-owner aria-label="${esc(tr('Who answers this email'))}"><option value="">${tr('Nobody yet')}</option>${team.map((u) => `<option value="${esc(u.id)}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.full_name || u.email)}${u.id === me?.id ? ` (${tr('me')})` : ''}</option>`).join('')}</select></label>
       </div>
       ${(lastIn && (t.closed || t.ball === 'us')) || ofSupplier(t) || (t.closed && t.tid) ? `<button type="button" class="btn btn-sm btn-ghost mx-th-done" data-mx-handled="${t.closed ? '' : '1'}" aria-label="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}" title="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}">${t.closed ? MI.undo : MI.done}<span aria-hidden="true">${tr(t.closed ? 'Mark as waiting for us' : 'No reply needed')}</span></button>` : ''}

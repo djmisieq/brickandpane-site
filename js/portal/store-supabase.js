@@ -482,6 +482,11 @@ export const store = {
   async mailAccounts() { const { data, error } = await sb.rpc('mail_boxes_visible'); if (!error) return data || []; return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
   // What clients wrote, asked to change or added in the portal and nobody has answered (0086), a line per project.
   async portalWaiting() { return ok(await sb.rpc('portal_waiting')) || []; },
+  // An answer from Email shown in the portal too (0088).
+  async portalReaders(pid, addrs) { return ok(await sb.rpc('portal_readers', { pid, addrs })) || []; },
+  async portalAnswer(pid, answer, addrs) { ok(await sb.rpc('portal_answer', { pid, answer, addrs })); emit(); },
+  // The client's own projects that have a quotation in Documents to look at.
+  async quotedProjects() { return [...new Set((ok(await sb.from('documents').select('project_id').eq('kind', 'quote').eq('visible_to_client', true).is('superseded_at', null)) || []).map((x) => x.project_id))]; },
   async portalDone(pid) { ok(await sb.rpc('portal_done', { pid })); emit(); },
   // The client said yes by email: recorded by a person, with that email named (0086).
   async recordAcceptance(docId, mailId) { ok(await sb.rpc('record_quote_acceptance', { doc: docId, mid: mailId })); emit(); },

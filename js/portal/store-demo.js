@@ -667,6 +667,12 @@ export const store = {
     });
     return out;
   },
+  async portalReaders(pid, addrs) {
+    const s = load(); needStaff(s); const set = new Set((addrs || []).map((a) => a.toLowerCase())), waiting = (await this.portalWaiting()).some((x) => x.project_id === pid);
+    return s.members.filter((m) => m.project_id === pid).map((m) => s.users.find((u) => u.id === m.user_id)).filter((u) => u && u.role !== 'staff' && set.has(u.email.toLowerCase())).map((u) => ({ who: u.full_name || u.email, waiting }));
+  },
+  async portalAnswer(pid, answer, addrs) { if (!(await this.portalReaders(pid, addrs)).length) throw new Error('Nobody this email went to reads this project in the portal.'); await this.addMessage(pid, answer, false); },
+  async quotedProjects() { const s = load(); return [...new Set(s.documents.filter((x) => x.kind === 'quote' && x.visible_to_client && !x.superseded_at).map((x) => x.project_id))]; },
   async portalDone(pid) { const s = load(); needStaff(s); (s.internal[pid] ||= {}).portal_done_at = now(); save(s); },
   async recordAcceptance(docId, mailId) {
     const s = load(); const u = needStaff(s); const d = s.documents.find((x) => x.id === docId), m = (s.mail || []).find((x) => x.id === mailId);

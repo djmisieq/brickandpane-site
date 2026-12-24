@@ -504,12 +504,19 @@ async function toReview() {
   docsNow = await loadDocs(st.project_id);
   const projSet = await projectAddrs(st.project_id);
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
+  // Does one of them read this project in the portal (0088)? Ticked when they asked something there and wait for it.
+  const inPortal = st.project_id && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(st.project_id, [...st.to, ...st.cc]).catch(() => []) : [];
   if (!wrap) return;
+  const key = inPortal.length ? `${st.project_id}|${inPortal.map((r) => r.who).join()}` : '';
+  if (st.portalKey !== key) { st.portalKey = key; st.toPortal = inPortal.some((r) => r.waiting); }
+  st.portalWho = inPortal.map((r) => r.who);
   st.step = 'review'; st.replyOk = false; draw();
 }
 
 // What the person wrote themselves: before the quoted or forwarded email, without "> " lines.
 const ownText = (text) => String(text || '').split(/^\s*(?:-{4,}.*-{4,}|On .{4,200} wrote:)\s*$/m)[0].replace(/^\s*>.*$/gm, '').trim();
+// The answer alone, for the portal: without the signature and the email it answers.
+const answerText = (text) => ownText(text).split(/^-- ?$/m)[0].trim();
 function drawReview(panel) {
   const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
   const asks = st.asksFull && [...st.to, ...st.cc].some((a) => !OUR.test(a));
@@ -547,6 +554,7 @@ function drawReview(panel) {
       ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
       ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
+      ${(st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('{who} sees your text under Messages, without the files and the quoted email. No second email goes out.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
       <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
     </div>
     <footer class="mx-c-foot">
@@ -556,6 +564,7 @@ function drawReview(panel) {
   </div>`;
   $('[data-mx-x]', panel).addEventListener('click', () => close());
   $('[data-mx-edit]', panel).addEventListener('click', () => { st.step = 'edit'; draw(); });
+  $('[data-mx-toportal]', panel)?.addEventListener('change', (e) => { st.toPortal = e.target.checked; saveDraft(); });
   $('[data-mx-fullreply]', panel)?.addEventListener('change', (e) => { st.full = e.target.checked; saveDraft(); });
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
@@ -586,6 +595,8 @@ function drawReview(panel) {
       if (res?.conflict) { held(res.conflict); return; }
       const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (after) Promise.resolve(after()).catch(() => {});
+      // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
+      if (st0.toPortal && (st0.portalWho || []).length && answerText(st0.text)) store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
     } catch (err) {
       btn.disabled = false; btn.removeAttribute('aria-busy');
       if (!err.unclear) { toast(tr(err.message), { tone: 'error' }); return; }
