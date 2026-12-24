@@ -6,7 +6,7 @@
 // uploaded from the computer here (it would copy files the CRM already keeps; put a new file in Documents first).
 // What is typed is kept in this browser (localStorage) until it is sent or discarded.
 import { store } from './store.js';
-import { esc, fmtDate, fmtSize as sizeOf, $, $$, toast } from './core.js';
+import { esc, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
 import { invalid, clearForm } from './flows.js';
@@ -165,11 +165,20 @@ async function loadDocs(pid) {
   return docsOf.get(pid);
 }
 
+// The quotation in force on a project: of kind "quote", with an amount, not replaced or withdrawn; the newest (0083).
+export const isOffer = (d) => d.kind === 'quote' && Number(d.amount) > 0 && !d.superseded_at;
+export async function currentOffer(pid, quoteId = null) {
+  docsOf.delete(pid);
+  return (await loadDocs(pid)).filter((d) => isOffer(d) && (!quoteId || d.quote_id === quoteId)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+}
+// In the language of the quotation; the amounts are in the PDF only, so the two can never differ.
+export const offerText = (d) => (/^Oferta\b/.test(d.title) ? `Dzień dobry,\n\nw załączniku przesyłamy ofertę: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nW razie pytań lub zmian prosimy o odpowiedź na tego maila.` : `Hello,\n\nPlease find attached our quotation: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nIf you have any questions or would like something changed, just reply to this email.`);
+
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
-// attach: titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false, onSent = null } = {}) {
+// lead: what our answer starts with, above the signature. attach: ids or titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, onSent = null } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -199,6 +208,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   }
   // The person's signature goes under what they write, above the quoted email (BP-K-10).
   if (signature) text = mode === 'new' ? `${text}\n\n-- \n${signature}` : `\n\n-- \n${signature}${text}`;
+  if (lead) text = lead + text;
   const project = pid || (m?.projects || [])[0] || m?.project_id || null;
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
@@ -330,7 +340,7 @@ function draw() {
     </footer>
   </form>`;
   bind(panel);
-  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
@@ -463,12 +473,16 @@ function drawReview(panel) {
   const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
   const asks = st.asksFull && [...st.to, ...st.cc].some((a) => !OUR.test(a));
   const line = (label, v) => `<div class="mx-rv-row"><dt>${esc(tr(label))}</dt><dd>${v}</dd></div>`;
+  // The price rule (0083): what this email does to the project's stage, said before it goes.
+  const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = [...st.to, ...st.cc].some((a) => !OUR.test(a)) && !st.forSupplier;
+  const offers = client ? quotesIn.filter(isOffer) : [];
   const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${esc(a)}</span>`).join(' ');
   const warns = [
     !st.subject.trim() ? tr('There is no subject.') : '',
     !ownText(st.text) ? tr('There is no message of your own.') : '',
     total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
     [...st.to, ...st.cc].some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
+    ...(client ? quotesIn.filter((d) => !isOffer(d)).map((d) => tr(d.superseded_at ? '“{name}” was replaced or withdrawn: it is not the current quotation, and the stage will not change.' : '“{name}” has no amount, so the project’s stage will not change.', { name: d.title })) : []),
     (st.outside || []).length ? tr('Outside Brick & Pane and this project: {list}. Check the address before you send.', { list: st.outside.join(', ') }) : '',
   ].filter(Boolean);
   panel.innerHTML = `<div class="mx-cform mx-review" data-mx-review-step>
@@ -483,6 +497,7 @@ function drawReview(panel) {
         ${st.cc.length ? line('Cc', pills(st.cc)) : ''}
         ${line('Subject', `<strong>${esc(st.subject || tr('(no subject)'))}</strong>`)}
         ${line('Project', st.project_id ? esc(st.project_label || tr('Project')) : `<span class="note">${tr('Not filed on a project')}</span>`)}
+        ${offers.length ? line('Quote', offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>') + `<br><span class="note" data-mx-offer>${tr('When this goes, the project moves to “Quote issued”, if it was earlier.')}</span>`) : ''}
         ${line('Attachments', files.length ? `<ul class="mx-rv-files">${files.map((a) => `<li>${fileBadge(a)}<span>${esc(a.name)}</span><span class="note">${esc(fmtSize(a.size))}</span></li>`).join('')}</ul><span class="mx-pill">${tr('{n} files · {size}', { n: files.length, size: fmtSize(total) })}</span>` : `<span class="note">${tr('None')}</span>`)}
       </dl>
       ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}

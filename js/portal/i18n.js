@@ -1939,7 +1939,15 @@ Object.assign(PL, PL_MAILTOOLS);
 
 const PL_Q1 = {
   "Up to 50 MB a file. For email, 10 MB in all is the safe size.": "Do 50 MB na plik. Do maila bezpiecznie 10 MB łącznie.",
-  "Saved and on the project: the client can accept it in Documents. The project moved to “Quote issued” if it was earlier.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Projekt przeszedł na „Oferta wysłana”, jeśli był wcześniej.",
+  "Saved and on the project: the client can accept it in Documents. Now email it: the stage moves to “Quote issued” when it goes.": "Zapisane i w projekcie: klient może ją zaakceptować w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.",
+  // The price rule (0083)
+  "Reply with the quotation": "Odpowiedz z ofertą",
+  "Quotation sent by email.": "Oferta wysłana mailem.",
+  "{amount} net": "{amount} netto",
+  "When this goes, the project moves to “Quote issued”, if it was earlier.": "Po wysłaniu projekt przejdzie na etap „Oferta wysłana”, jeśli był wcześniej.",
+  "“{name}” has no amount, so the project’s stage will not change.": "„{name}” nie ma kwoty, więc etap projektu się nie zmieni.",
+  "“{name}” was replaced or withdrawn: it is not the current quotation, and the stage will not change.": "„{name}” została zastąpiona lub wycofana: to nie jest aktualna oferta i etap się nie zmieni.",
+  "This project has no current quotation with an amount. Make one in Quotes and put it on the project.": "Ten projekt nie ma aktualnej oferty z kwotą. Zrób ją w Ofertach i wstaw do projektu.",
 };
 Object.assign(PL, PL_Q1);
 
