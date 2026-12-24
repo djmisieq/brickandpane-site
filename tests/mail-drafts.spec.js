@@ -216,3 +216,15 @@ test('mail drafts: an email that may have gone says so when it is opened again',
   await one(page, 'Six windows').locator('[data-draft-open]').click(); await page.locator('[data-mx-review]').click();
   await expect(page.locator('.mx-review .mx-warn').first()).toContainText('may already have gone');
 });
+
+test('mail view: a queue still loading does not cover the page somebody has moved on to', async ({ page }) => {
+  await start(page, TWO);
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), read = store.listMailContacts.bind(store);
+    store.listMailContacts = async () => { const list = await read(); await new Promise((go) => { setTimeout(go, 1200); }); window.__late = true; return list; };
+    document.querySelector('[data-mx-queue="all"]').click(); location.hash = '#/today';
+  });
+  await expect(page.locator('h1')).toHaveText('Today');
+  await page.waitForFunction(() => window.__late); await page.waitForTimeout(500);
+  await expect(page.locator('h1')).toHaveText('Today'); await expect(page.locator('[data-mx]')).toHaveCount(0);
+});

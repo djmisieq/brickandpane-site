@@ -515,6 +515,7 @@ export async function mailView(app, switcher) {
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
   // An old email from the search at the top of the CRM: the list is read further back until it is there.
   if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => list); lastMail = list; }
+  if (!/^#\/mail(?![\w-])/.test(location.hash)) return; // moved on to another page while this was loading: that page stays
   const all = rowsNow = toThreads(list); draftsNow = drafts();
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
