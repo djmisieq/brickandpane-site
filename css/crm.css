@@ -1658,7 +1658,7 @@ body.crm .mx-c-head{display:flex;align-items:center;gap:12px;padding:16px 16px 1
 body.crm .mx-c-head h2{margin:0;font-size:1.125rem;font-weight:700;letter-spacing:-.01em;flex:1}
 body.crm .mx-c-saved{opacity:0;transition:opacity .3s;font-size:.75rem}
 body.crm .mx-c-saved.is-on{opacity:1}
-body.crm .mx-c-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 24px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-content:start}
+body.crm .mx-c-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 24px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-content:start;grid-auto-rows:max-content}
 body.crm .mx-rrow{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--card-line)}
 body.crm .mx-rl{flex:none;width:64px;font-size:.8125rem;font-weight:600;color:var(--muted)}
 body.crm .mx-rrow :is(select.mx-from,input.mx-subj){flex:1;min-width:0;border:0!important;background-color:transparent!important;padding:0!important;box-shadow:none!important;border-radius:0!important}
@@ -1669,6 +1669,9 @@ body.crm .mx-rrow:focus-within{border-bottom-color:var(--accent)}
 body.crm .mx-rcpt{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;cursor:text}
 body.crm .mx-rcpt input{flex:1 1 140px;min-width:120px;border:0!important;background:transparent!important;padding:0!important;box-shadow:none!important;min-height:32px!important;border-radius:0!important}
 body.crm .mx-rcpt input:focus{box-shadow:none;outline:none}
+body.crm .mx-rcpt .mx-rchip~input:not(:focus){flex-basis:20px;min-width:20px}
+body.crm .mx-upl{position:relative}
+body.crm .mx-upl:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 body.crm .mx-rchip{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-height:28px;padding:0 4px 0 10px;border-radius:999px;background:var(--track);color:var(--ink);font-size:.8125rem;font-weight:600}
 body.crm .mx-rchip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.crm .mx-rchip.is-ro{padding-right:10px}
@@ -1721,6 +1724,8 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
   body.crm .mx-c-saved{display:none}
   body.crm .mx-c-body{padding:0 16px 16px}
   body.crm .mx-c-text textarea{min-height:160px}
+  body.crm .mx-head-acts [data-mx-sync]{width:44px;padding:0;justify-content:center}
+  body.crm .mx-head-acts [data-mx-sync] span{display:none}
   body.crm .mx-c-foot{padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
   body.crm .mx-c-foot .btn:last-child{flex:1;min-height:48px;border-radius:999px}
   body.crm .mx-rl{width:52px}

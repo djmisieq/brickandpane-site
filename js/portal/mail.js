@@ -472,6 +472,7 @@ export async function mailView(app, switcher) {
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
   if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
   const scroll = $('.mx-list', app)?.scrollTop || 0;
+  const onRow = document.activeElement?.closest?.('.mx-list .mx-row')?.dataset.thread; // the keyboard stays on its row when the list redraws
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
   const boxesSeg = [['', tr('All')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
   const count = (skip, f) => all.filter((t) => matches(t, { skip }) && f(t)).length;
@@ -521,6 +522,7 @@ export async function mailView(app, switcher) {
       </div>
     </div>`;
   const listEl = $('.mx-list', app); if (listEl) listEl.scrollTop = scroll;
+  if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
   $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; again(); });
@@ -705,8 +707,10 @@ export async function mailView(app, switcher) {
     $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) { claim(b.dataset.mxDo); compose({ mode: b.dataset.mxDo, m, thread: t.id, threadIds: ids }); } }));
     $$('[data-mx-att]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) openAttachment(m, +b.dataset.mxAtt); }));
     $('[data-mx-handled]', read)?.addEventListener('click', async (e) => {
-      const on = !!e.currentTarget.dataset.mxHandled;
-      try { await Promise.all(t.ms.filter((m) => (m.direction === 'in' || !on || ofSupplier(t)) && !!m.handled_at !== on).map((m) => store.markMailHandled(m.id, on))); toast(tr(on ? 'Closed: no reply needed. A new email opens it again.' : 'Back on the list for us.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      const on = !!e.currentTarget.dataset.mxHandled, rows = $$('.mx-list .mx-row[data-thread]', app), at = rows.findIndex((r) => r.dataset.thread === t.id), next = (rows[at + 1] || rows[at - 1])?.dataset.thread;
+      try { await Promise.all(t.ms.filter((m) => (m.direction === 'in' || !on || ofSupplier(t)) && !!m.handled_at !== on).map((m) => store.markMailHandled(m.id, on))); toast(tr(on ? 'Closed: no reply needed. A new email opens it again.' : 'Back on the list for us.'), { tone: 'ok' }); await again();
+        // Closed: the next conversation in the list is ready under Enter.
+        if (on && next && matchMedia('(min-width:1100px)').matches) $(`.mx-list .mx-row[data-thread="${CSS.escape(next)}"]`, app)?.focus({ preventScroll: true }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     });
     const pin = $('[data-mx-pin-form]', read), pinBtn = $('[data-mx-pin]', read);
     pinBtn?.addEventListener('click', () => { pin.hidden = !pin.hidden; pinBtn.setAttribute('aria-expanded', String(!pin.hidden)); if (!pin.hidden) $('[data-linker-input]', pin).focus(); });

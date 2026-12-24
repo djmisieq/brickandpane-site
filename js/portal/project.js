@@ -343,7 +343,7 @@ export async function projectView(app, id, ctx) {
   const tasksFold = fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks);
   app.innerHTML = `
     <div class="container-wide section-tight project-card">
-      <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
+      <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Projects')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
         <div class="ph-title"><h1 class="app-h1">${esc(p.name)}<button type="button" class="icon-btn ph-rename" data-rename aria-label="${esc(tr('Rename the project'))}" title="${esc(tr('Rename the project'))}">${PI.note}</button></h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
           ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}

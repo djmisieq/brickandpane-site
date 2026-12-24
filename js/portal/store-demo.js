@@ -827,7 +827,7 @@ export const store = {
   async setMemberRole(pid, uid, role) { const s = load(); needStaff(s); const m = s.members.find((x) => x.project_id === pid && x.user_id === uid); if (!m) throw new Error('Not saved: you cannot change this project.'); m.role = role; save(s); },
   async removeMember(pid, uid) { const s = load(); needStaff(s); s.members = s.members.filter((x) => !(x.project_id === pid && x.user_id === uid)); save(s); },
   async cancelInvite(id) { const s = load(); needStaff(s); s.invites = (s.invites || []).filter((x) => x.id !== id); save(s); },
-  async sendInviteEmailById(id) { const s = load(); needStaff(s); const i = (s.invites || []).find((x) => x.id === id); if (i) i.emailed_at = now(); save(s); },
+  async sendInviteEmailById(id) { const s = load(); needStaff(s); const i = (s.invites || []).find((x) => x.id === id); if (i?.emailed_at && Date.now() - new Date(i.emailed_at) < 600e3) throw new Error('This invitation went a moment ago. Wait ten minutes before you send it again.'); if (i) i.emailed_at = now(); save(s); },
   async sendInviteEmail(pid, email) { const s = load(); const i = (s.invites || []).find((x) => x.project_id === pid && x.email.toLowerCase() === email.trim().toLowerCase()); if (i) await this.sendInviteEmailById(i.id); },
   async inviteMember(pid, email, role) {
     const s = load(); const u = need(s);

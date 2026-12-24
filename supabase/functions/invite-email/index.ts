@@ -35,9 +35,10 @@ const REPLY_TO = Deno.env.get('REPLY_TO') ?? 'contact@brickandpane.co.uk';
 Deno.serve(async (req) => {
   const payload = await req.json().catch(() => ({}));
   if (typeof payload.invite_id !== 'string') return new Response('ignored', { status: 200 });
-  const { data: inv } = await supabase.from('project_invites').select('id, project_id, email, send_email, emailed_at, created_at')
+  const { data: inv } = await supabase.from('project_invites').select('id, project_id, email, send_email, emailed_at, created_at, send_requested_at')
     .eq('id', payload.invite_id).maybeSingle();
-  if (!inv || !inv.send_email || inv.emailed_at || Date.now() - new Date(inv.created_at).getTime() > 24 * 3600e3) return new Response('skipped', { status: 200 });
+  // Fresh counts from the last time a person asked for it (0087), so an invitation made last week can still be sent.
+  if (!inv || !inv.send_email || inv.emailed_at || Date.now() - new Date(inv.send_requested_at ?? inv.created_at).getTime() > 24 * 3600e3) return new Response('skipped', { status: 200 });
 
   const [{ data: project }, { data: enquiry }] = await Promise.all([
     supabase.from('projects').select('ref').eq('id', inv.project_id).single(),

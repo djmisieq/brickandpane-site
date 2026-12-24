@@ -330,7 +330,7 @@ function attsHtml(docs0) {
       : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
     ${hid ? `<p class="hint">${tr('{n} documents for the client are hidden: this email goes to a supplier.', { n: hid })} <button type="button" class="linkish" data-mx-alldocs>${tr('Show all')}</button></p>` : st.forSupplier && st.allDocs ? `<p class="mx-warn">${tr('Careful: a client quotation shows the client’s prices to the supplier.')}</p>` : ''}
     ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
-    <div class="mx-att-up"><label class="btn btn-sm btn-ghost">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple hidden></label>
+    <div class="mx-att-up"><label class="btn btn-sm btn-ghost mx-upl">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple class="visually-hidden"></label>
       <span class="hint">${tr(st.project_id ? 'The file goes into the project’s Documents (team only) and is attached from there: one copy.' : 'Choose the project first: the file is kept in its Documents and attached from there.')}</span></div>
   </fieldset>`;
 }
@@ -363,7 +363,7 @@ function draw() {
       <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="10" placeholder="${esc(tr('Write your message…'))}">${esc(st.text)}</textarea></div>
       ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}</span></label>`).join('')}</fieldset>` : ''}
       <div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>
-      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : ''}
+      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : `<p class="hint">${tr('No templates yet. Add them in Email, under Settings.')}</p>`}
       <div data-mx-atts-slot>${attsHtml(st.project_id ? null : [])}</div>
       <label class="consent mx-copy"><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     </div>
@@ -380,6 +380,12 @@ function draw() {
 }
 function bindAtts(panel) {
   // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
+  // Said before the file window opens, not after a file has been picked.
+  $('[data-mx-upload]', panel)?.addEventListener('click', (e) => {
+    if (st.project_id) return;
+    e.preventDefault(); toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' });
+    const p = $('.mx-c-project input[data-linker-input]', panel); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true });
+  });
   $('[data-mx-upload]', panel)?.addEventListener('change', async (e) => {
     const files = [...e.target.files]; e.target.value = '';
     if (!files.length) return;

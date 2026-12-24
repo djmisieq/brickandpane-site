@@ -1233,6 +1233,8 @@ test('mail on demand: folders and threads for staff only, the fetch log for the 
   await put(3, 'in', 'jo@example.com', 'contact@brickandpane.co.uk', 'Re: Re: sliding  door', 10);
   await put(4, 'in', 'sam@example.com', 'contact@brickandpane.co.uk', 'Sash windows', 5);
   await as(S);
+  await fails('select * from public.mail_threads()'); // since 0087 no screen asks for these two; the function itself still works
+  await db.exec('reset role');
   const th = (await db.query(`select * from public.mail_threads()`)).rows;
   assert.deepEqual(th.map((t) => [t.subject, t.n, t.attachments_n, t.waiting]), [['Sash windows', 1, 0, true], ['Re: Re: sliding  door', 3, 1, true]]);
   assert.equal(th[1].thread_key, 'sliding door|jo@example.com');
@@ -1243,6 +1245,7 @@ test('mail on demand: folders and threads for staff only, the fetch log for the 
   assert.equal(one.length, 3);
   assert.equal(one[0].attachments[0].part, '2');
   assert.equal((await db.query(`select * from public.mail_thread('sliding door|jo@example.com')`)).rows.length, 3);
+  await as(S);
   const f = (await db.query(`select folder, n from public.mail_folders() where account = 'contact@brickandpane.co.uk'`)).rows;
   assert.deepEqual(f.map((r) => `${r.folder}:${r.n}`), ['INBOX:3', 'CRM:0', 'Sent:1']);
   await fails('select * from public.mail_fetch_log');
@@ -2259,4 +2262,62 @@ test('portal queue: an acceptance by email is recorded by a person, once, with t
   const a = (await db.query('select decision, comment, actor_id from public.approvals where document_id = $1', [d])).rows;
   assert.equal(a.length, 1); assert.equal(a[0].actor_id, S); assert.match(a[0].comment, new RegExp(`^Accepted by email on .* \\(${email.replace(/[.]/g, '\\.')}\\)$`));
   await as(C); await fails(`select public.record_quote_acceptance('${d}', '${yes.id}')`);
+});
+
+// ---------- the portal and who sees what (0087) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0087_portal_access.sql', import.meta.url), 'utf8'));
+
+test('portal access: a private mailbox is private in the search and by id too; its project emails are not', async () => {
+  const { mail, db, as, fails, project } = await offers();
+  const K = '99999999-9999-4999-8999-999999999999';
+  await db.exec(`reset role; insert into auth.users (id, email) values ('${K}', 'kate@brickandpane.co.uk') on conflict do nothing`);
+  await db.query("insert into public.profiles (id, full_name, role) values ($1, 'Kate N', 'staff') on conflict (id) do update set role = 'staff'", [K]);
+  await db.exec("update public.mail_accounts set shared = false where address = 'kate@brickandpane.co.uk'");
+  const p = await project(); await db.exec('reset role');
+  await db.query("insert into public.mail_contacts (match, kind, project_id) values ('client2@home.test', 'client', $1)", [p]);
+  const file = [{ name: 'zebra-plan.pdf', type: 'application/pdf', part: '2' }], at = '2026-06-02T10:00:00Z';
+  const hers = await mail({ at, account: 'kate', from: 'eve@home.test', subject: 'Zebra private', files: file }), work = await mail({ at, account: 'kate', from: 'client2@home.test', subject: 'Zebra project' }), shared = await mail({ at, from: 'x@home.test', subject: 'Zebra shared' });
+  const found = async (who) => { await as(who); return new Set((await db.query("select id from public.crm_search('zebra')")).rows.map((r) => r.id)); };
+  const byId = async (who) => { await as(who); return (await db.query('select id from public.mail_messages where id = any($1)', [[hers.id, work.id, shared.id]])).rows.map((r) => r.id).sort(); };
+  assert.deepEqual([...await found(S)].sort(), [work.id, shared.id].sort());
+  assert.deepEqual([...await found(K)].sort(), [hers.id, work.id, shared.id].sort());
+  assert.deepEqual(await byId(S), [work.id, shared.id].sort());
+  assert.deepEqual(await byId(K), [hers.id, work.id, shared.id].sort());
+  await as(S); assert.equal((await db.query("update public.mail_messages set archived_at = now() where id = $1 returning id", [hers.id])).rows.length, 0);
+  await fails("select * from public.mail_thread('x')");
+  for (const who of [A, C, O]) { await as(who); assert.equal((await db.query('select id from public.mail_messages')).rows.length, 0); }
+});
+
+test('portal access: an invitation is sent again, not twice in a row, and follows a merged project', async () => {
+  const { db, as, project } = await offers();
+  const from = await project(), into = await project();
+  await db.exec('reset role');
+  const inv = (await db.query("insert into public.project_invites (project_id, email, role, make_owner, emailed_at) values ($1, 'new@home.test', 'client', true, now()) returning id", [from])).rows[0].id;
+  await as(S);
+  await assert.rejects(db.query('select public.send_invite_email($1)', [inv]), /a moment ago/);
+  await db.exec('reset role'); await db.query("update public.project_invites set emailed_at = now() - interval '2 days'", []);
+  await as(S); await db.query('select public.send_invite_email($1)', [inv]);
+  let row = (await db.query('select send_email, emailed_at, send_requested_at from public.project_invites where id = $1', [inv])).rows[0];
+  assert.ok(row.send_email && !row.emailed_at && row.send_requested_at);
+  await db.query('select public.merge_projects($1, $2)', [from, into]);
+  assert.equal((await db.query('select project_id from public.project_invites where id = $1', [inv])).rows[0].project_id, into);
+  // One made before this rule, still on the merged project, leads to the right one as well.
+  await db.exec('reset role'); await db.query('update public.project_invites set project_id = $1 where id = $2', [from, inv]);
+  await db.query("select public.claim_invites($1, 'NEW@home.test')", [C]);
+  assert.deepEqual((await db.query('select project_id, role from public.project_members where user_id = $1 and project_id = any($2)', [C, [from, into]])).rows, [{ project_id: into, role: 'owner' }]);
+  assert.equal((await db.query('select owner_id from public.projects where id = $1', [into])).rows[0].owner_id, C);
+});
+
+test('portal access: taken off a project means out of it; decisions on a hidden quotation are not read', async () => {
+  const { db, as, project, doc } = await offers();
+  const p = await project(), d = await doc(p);
+  await db.exec('reset role');
+  await db.query("insert into public.project_members (project_id, user_id, role) values ($1, $2, 'owner'), ($1, $3, 'contractor') on conflict do nothing", [p, C, O]);
+  await db.exec('alter table public.projects disable trigger user'); await db.query('update public.projects set owner_id = $2 where id = $1', [p, C]); await db.exec('alter table public.projects enable trigger user');
+  await db.query("insert into public.approvals (document_id, project_id, decision, comment, actor_id) values ($1, $2, 'changes_requested', 'Too dear', $3)", [d, p, C]);
+  const reads = async (who) => { await as(who); return (await db.query('select id from public.approvals where project_id = $1', [p])).rows.length; };
+  assert.deepEqual([await reads(C), await reads(O), await reads(S)], [1, 0, 1]);
+  await as(C); await assert.rejects(db.query("update public.projects set next_step_stage = 'accepted' where id = $1", [p]), /only staff/);
+  await as(S); await db.query('delete from public.project_members where project_id = $1 and user_id = $2', [p, C]);
+  await as(C); assert.equal((await db.query('select id from public.projects where id = $1', [p])).rows.length, 0);
 });

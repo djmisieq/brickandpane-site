@@ -190,7 +190,7 @@ async function board(asList) {
   app.innerHTML = `
     <div class="container-wide section-tight">
       <div class="dash-head">
-        <div><h1 class="app-h1">${tr(showArchive ? 'Archive' : 'Pipeline')}</h1>${showArchive ? `<a class="note" href="#/board">${tr('Back to the board')}</a>` : archived.length ? `<a class="note" href="#/board?archive=1">${esc(tr('Archive ({n})', { n: archived.length }))}</a>` : ''}</div>
+        <div><h1 class="app-h1">${tr(showArchive ? 'Archive' : 'Projects')}</h1>${showArchive ? `<a class="note" href="#/board">${tr('Back to the board')}</a>` : archived.length ? `<a class="note" href="#/board?archive=1">${esc(tr('Archive ({n})', { n: archived.length }))}</a>` : ''}</div>
         <dl class="stats">
           <div class="stat ${open.filter(isOverdue).length ? 'tone-danger' : 'is-zero'}"><dt>${tr('Overdue (with us)')}</dt><dd>${open.filter(isOverdue).length}</dd></div>
           <div class="stat"><dt>${tr('With us')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'us').length}</dd></div>

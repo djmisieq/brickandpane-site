@@ -1,0 +1,95 @@
+import { test, expect } from './fixtures.js';
+const KEY = 'bp-portal-demo-v5';
+const wide = (page) => (page.viewportSize()?.width || 0) >= 1100;
+const q = (page, k) => page.locator(`[data-mx-queue="${k}"]`);
+const row = (page, text) => page.locator('.mx-row', { hasText: text });
+const back = async (page) => { if (!wide(page)) await page.locator('[data-mx-back]').click(); };
+// Emails on top of the demo's own: hours ago, who, subject; "out" is ours.
+const start = async (page, mails = [], { contacts = [], hash = '#/mail', path = '/admin.html' } = {}) => {
+  await page.goto(`${path}#/mail`);
+  await page.locator('[data-demo-login="staff"]').click();
+  await expect(page.locator('[data-mx]')).toBeVisible();
+  await page.evaluate(([k, list, cs]) => {
+    const s = JSON.parse(localStorage.getItem(k)), at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    s.mailQueueFrom = at(24 * 60);
+    s.mailContacts = cs;
+    s.mail = list.map(({ h, out, who, ...m }, i) => ({ id: `q-${i}`, account: 'contact@brickandpane.co.uk', folder: out ? 'Sent' : 'INBOX', direction: out ? 'out' : 'in', from_addr: out ? 'contact@brickandpane.co.uk' : who, from_name: out ? 'Kate' : who.split('@')[0], to_addrs: [out ? who : 'contact@brickandpane.co.uk'], cc_addrs: [], body_text: 'Text', attachments: [], message_id: `<q-${i}@demo>`, in_reply_to: null, dismissed: false, project_id: null, sent_at: at(h), ...m }));
+    localStorage.setItem(k, JSON.stringify(s));
+  }, [KEY, mails, contacts]);
+  await page.goto('about:blank');
+  await page.goto(`${path}${hash}`);
+  await expect(page.locator('[data-mx]')).toBeVisible();
+};
+test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
+
+test('mail keys: J and K walk the list, E closes and leaves the next one ready, A answers everybody; the list says so', async ({ page }) => {
+  test.skip(!wide(page), 'keyboard shortcuts: the wide screen');
+  await start(page, [{ h: 1, who: 'one@home.test', subject: 'Third one', body_text: 'Hi' }, { h: 2, who: 'two@home.test', subject: 'Second one', body_text: 'Hi' }, { h: 3, who: 'three@home.test', subject: 'First one', body_text: 'Hi' }]);
+  await page.locator('#mx-h, h1').first().click();
+  await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('First one');
+  await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('Second one');
+  await page.keyboard.press('k'); await expect(page.locator('#mx-subj')).toContainText('First one');
+  await page.keyboard.press('e'); await expect(page.locator('[data-mx-state]')).toContainText('No reply needed');
+  await expect(row(page, 'Second one')).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(page.locator('#mx-subj')).toContainText('Second one');
+  await page.keyboard.press('?'); await expect(page.locator('#qd-keys, dialog[open]')).toContainText('Email: no reply needed');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('r'); await expect(page.locator('.mx-compose')).toBeVisible();
+  // Typing in the message is typing.
+  await page.locator('#mx-c-text').press('e'); await expect(page.locator('.mx-compose')).toBeVisible();
+});
+
+test('mail attach: without a project it says so before the file window; the address fits its row', async ({ page }) => {
+  await start(page, [{ h: 1, who: 'paul.somebody@example.com', subject: 'Bifold doors', body_text: 'Hi' }]);
+  await row(page, 'Bifold doors').click();
+  await page.locator('[data-mx-act="reply"]').click();
+  await expect(page.locator('.mx-compose')).toBeVisible();
+  const [chip, line] = await Promise.all([page.locator('.mx-rchip').first().boundingBox(), page.locator('[data-rcpt="to"]').boundingBox()]);
+  expect(chip.y).toBeGreaterThanOrEqual(line.y); expect(chip.y + chip.height).toBeLessThanOrEqual(line.y + line.height);
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p3-compose-${page.viewportSize().width}.png` });
+  let opened = false; page.on('filechooser', () => { opened = true; });
+  await page.locator('.mx-upl').click();
+  await expect(page.locator('.toast')).toContainText('Choose the project first');
+  await expect(page.locator('.mx-c-project input[data-linker-input]')).toBeFocused();
+  expect(opened).toBe(false);
+});
+
+test('mail portal: the client view shows what the client sees, and an invitation can go again', async ({ page }) => {
+  await start(page);
+  const id = await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), p = s.projects.find((x) => s.members.some((m) => m.project_id === x.id)), at = new Date().toISOString();
+    p.stage = 'quote_issued';
+    s.documents = s.documents.filter((d) => d.project_id !== p.id);
+    s.documents.push({ id: 'd-in', project_id: p.id, kind: 'other', title: 'Supplier prices.pdf', visible_to_client: false, approval: 'none', uploaded_by: 'u-tom', created_at: at }, { id: 'd-out', project_id: p.id, kind: 'other', title: 'Brochure.pdf', visible_to_client: true, approval: 'none', uploaded_by: 'u-tom', created_at: at });
+    s.messages.push({ id: 'm-in', project_id: p.id, author_id: 'u-tom', body: 'Only for us', internal: true, created_at: at });
+    s.invites = [{ id: 'i-1', project_id: p.id, email: 'late@home.test', role: 'client', created_at: '2026-01-02T10:00:00Z', send_email: true }];
+    localStorage.setItem(k, JSON.stringify(s)); return p.id;
+  }, KEY);
+  await page.goto('about:blank'); await page.goto(`/admin.html#/p/${id}`);
+  await page.getByRole('tab', { name: /Overview/ }).first().click().catch(() => {});
+  const inv = page.locator('li', { hasText: 'late@home.test' }).first();
+  await expect(inv).toContainText('the email did not go');
+  await inv.locator('[data-invite-send]').click();
+  await expect(inv).toContainText('invited by email');
+  await expect(inv.locator('[data-invite-send]')).toHaveText('Send again');
+  await inv.locator('[data-invite-send]').click();
+  await expect(page.locator('.toast').last()).toContainText('a moment ago');
+  await page.locator('.usermenu summary').click();
+  await page.locator('.usermenu a', { hasText: 'Client view' }).click();
+  await expect(page.locator('[data-client-view]')).toContainText('what the client sees');
+  await expect(page.locator('.now-text')).toContainText('Answer the email it came with');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p3-client-${page.viewportSize().width}.png`, fullPage: true });
+  await page.locator('#tab-documents').click();
+  await expect(page.locator('.tabpanel')).toContainText('Brochure'); await expect(page.locator('.tabpanel')).not.toContainText('Supplier prices');
+  await page.locator('#tab-messages').click();
+  await expect(page.locator('.tabpanel')).not.toContainText('Only for us'); await expect(page.locator('.tabpanel form')).toHaveCount(0);
+  await page.locator('[data-client-view] a').click();
+  await expect(page).toHaveURL(new RegExp(`admin.html#/p/${id}`));
+});
+
+test('mail portal: somebody with no project is told which address they used', async ({ page }) => {
+  await start(page);
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.projects = []; s.requests = []; localStorage.setItem(k, JSON.stringify(s)); sessionStorage.setItem('bp-portal-demo-session', 'u-anna'); }, KEY);
+  await page.goto('about:blank'); await page.goto('/portal.html');
+  await expect(page.locator('[data-other-address]')).toContainText('anna@example-studio.co.uk');
+});

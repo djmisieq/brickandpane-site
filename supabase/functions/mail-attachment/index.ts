@@ -34,6 +34,12 @@ Deno.serve(async (req) => {
   const m = String(b?.m ?? q.get('m') ?? ''), a = Number(b?.a ?? q.get('a'));
   if (!isUuid(m) || !Number.isInteger(a) || a < 0 || a > 49) return reply(400, { error: 'Which attachment?' });
 
+  // Asked as this person, so the rule of the table decides (0087): an email in a colleague's private mailbox is not theirs.
+  const mine = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
+  const { data: seen, error: seenErr } = await mine.from('mail_messages').select('id').eq('id', m).maybeSingle();
+  if (seenErr) return reply(502, { error: 'Could not check this email. Try again.' });
+  if (!seen) return reply(404, { error: 'This email is not on your list.' });
+
   // A person opening many files in a row is fine; a loop is not.
   const since = new Date(Date.now() - 3600e3).toISOString();
   const { count, error: cErr } = await supabase.from('mail_fetch_log').select('id', { count: 'exact', head: true }).eq('user_id', uid).gte('at', since);

@@ -76,6 +76,7 @@ const authUser = async () => {
 sb.auth.onAuthStateChange(() => { meCache = null; emit(); });
 
 const PROFILE = 'id, full_name, company, role, account_type';
+const DOC_CLIENT = 'id, project_id, kind, title, version, storage_path, size_bytes, visible_to_client, approval, uploaded_by, created_at, amount, quote_id, vat_rate, superseded_at, superseded_by';
 // The API returns at most 1000 rows per request (audit 26.11.2026: 1080 companies and 1147 people were cut off):
 // long lists are read in pages until a short page comes back.
 const every = async (make, size = 1000) => {
@@ -591,17 +592,19 @@ export const store = {
       sb.from('projects').select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`).eq('id', id).maybeSingle().then(ok),
       sb.from('openings').select('*').eq('project_id', id).order('sort').order('ref').then(ok),
       sb.from('stage_events').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
-      sb.from('documents').select(`*, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
+      // The reason a quotation was withdrawn and the note on a payment are the team's: a client's browser never gets them.
+      sb.from('documents').select(`${me?.role === 'staff' ? '*' : DOC_CLIENT}, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
       sb.from('approvals').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('messages').select(`*, author:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
     ]);
     const [members, changes, payments, invites] = await Promise.all([
       sb.from('project_members').select(`*, user:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('changes').select(`*, raiser:profiles!changes_raised_by_fkey(${PROFILE}), decider:profiles!changes_decided_by_fkey(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
-      sb.from('payments').select('*').eq('project_id', id).order('due_date').then(ok),
+      sb.from('payments').select(me?.role === 'staff' ? '*' : 'id, project_id, label, amount, due_date, paid_at, created_at').eq('project_id', id).order('due_date').then(ok),
       sb.from('project_invites').select('*').eq('project_id', id).then(ok),
     ]);
     if (!project) throw new Error('Project not found.'); // a wrong or foreign link (BP-R4-41)
+    if (me?.role !== 'staff') documents.forEach((x) => { x.withdrawn_reason = x.kind === 'quote' && x.superseded_at && !x.superseded_by ? 'withdrawn' : null; });
     const internal = me?.role === 'staff' ? ok(await sb.from('project_internal').select('*').eq('project_id', id).maybeSingle()) : undefined;
     return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites };
   },
@@ -671,7 +674,7 @@ export const store = {
   async setMemberRole(pid, uid, role) { const row = ok(await sb.from('project_members').update({ role }).eq('project_id', pid).eq('user_id', uid).select('user_id').maybeSingle()); if (!row) throw new Error('Not saved: you cannot change this project.'); emit(); },
   async removeMember(pid, uid) { ok(await sb.from('project_members').delete().eq('project_id', pid).eq('user_id', uid)); emit(); },
   async cancelInvite(id) { ok(await sb.rpc('cancel_invite', { inv: id })); emit(); },
-  async sendInviteEmailById(id) { ok(await sb.rpc('send_invite_email', { inv: id })); emit(); },
+  async sendInviteEmailById(id) { ok(await sb.rpc('send_invite_email', { inv: id })); emit(); setTimeout(emit, 6000); }, // once more when it has gone
   async sendInviteEmail(pid, email) { const inv = ok(await sb.from('project_invites').select('id').eq('project_id', pid).ilike('email', email.trim()).maybeSingle()); if (inv) await this.sendInviteEmailById(inv.id); },
   async raiseChange(pid, { title, description, impact = '' }) {
     const { data: { user } } = await authUser();
