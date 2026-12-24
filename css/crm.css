@@ -1773,6 +1773,9 @@ body.crm .mx-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin
 }
 body.crm .mx-state.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-state p{margin:0;flex:1 1 220px}
+body.crm .mx-made{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 20px 12px;padding:8px 12px;border-radius:var(--r-s);background:var(--c-ok-bg);color:var(--c-ok-fg);font-size:.8125rem;font-weight:600}
+body.crm .mx-made input{flex:1 1 200px;min-width:0}
+@media (max-width:767px){body.crm .mx-made{margin:0 14px 10px}}
 body.crm .mx-later{position:relative}
 body.crm .mx-later .mx-more-m{top:calc(100% + 6px);bottom:auto} /* also on a phone, where the other menu opens upwards from the bottom edge */
 body.crm .mx-later-d span{white-space:nowrap}

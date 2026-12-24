@@ -1932,3 +1932,71 @@ test('mail spam: nobody we know, nothing on a project, and only for the team', a
   await fails("select public.mail_not_spam('new@one.test')"); await fails('select * from public.mail_spam_list()');
   await fails(`select public.mail_mark_spam('${z.id}')`);
 });
+
+// ---------- a project from an email (0082) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0082_mail_new_project.sql', import.meta.url), 'utf8'));
+
+test('mail project: one click files the whole conversation on a new project; answers follow it, other emails do not', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const make = async (m, name = '', who = S) => { await as(who); return (await db.query('select public.mail_new_project($1, $2) p', [m.id, name])).rows[0].p; };
+  const on = async (m) => { await db.exec('reset role'); return (await db.query('select project_id from public.mail_messages where id = $1', [m.id])).rows[0].project_id; };
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'New@one.test', subject: 'RE: Fwd:  Six   windows ' });
+  const ack = await mail({ at: '2026-06-02T11:00:00Z', out: true, to: ['new@one.test'], subject: 'Re: Six windows', re: a.message_id });
+  const apart = await mail({ at: '2026-06-02T12:00:00Z', from: 'other@one.test', subject: 'Six windows' });
+  const p = await make(a);
+  assert.equal(p.name, 'Six windows'); assert.match(p.ref, /^BP-/);
+  await db.exec('reset role');
+  const row = (await db.query('select * from public.projects where id = $1', [p.id])).rows[0];
+  assert.deepEqual([row.stage, row.assignee_id, row.owner_id, row.ref], ['submitted', null, S, p.ref]);
+  assert.equal((await db.query('select count(*)::int n from public.project_owners where project_id = $1', [p.id])).rows[0].n, 0);
+  // Not in the portal yet: the invitation is written down, not sent.
+  assert.deepEqual((await db.query('select email, make_owner, emailed_at from public.project_invites where project_id = $1', [p.id])).rows, [{ email: 'new@one.test', make_owner: true, emailed_at: null }]);
+  assert.equal((await db.query('select count(*)::int n from public.project_members where project_id = $1', [p.id])).rows[0].n, 0);
+  assert.equal((await db.query('select source from public.project_internal where project_id = $1', [p.id])).rows[0].source, 'email');
+  assert.deepEqual((await db.query('select pe.email, l.is_main from public.project_people l join public.people pe on pe.id = l.person_id where l.project_id = $1', [p.id])).rows, [{ email: 'new@one.test', is_main: true }]);
+  assert.deepEqual([await on(a), await on(ack), await on(apart)], [p.id, p.id, null]);
+  assert.equal((await state(a)).ball, 'us'); // whose move it is does not change
+  const tid = (await state(a)).id;
+  await as(S);
+  const log = (await db.query('select * from public.mail_thread_log($1)', [tid])).rows[0];
+  assert.equal(log.data.project, p.ref); assert.ok(log.actor);
+  await as(S);
+  await assert.rejects(make(a), /already on a project/); await assert.rejects(make(ack), /already on a project/);
+  // A second project of the same client, with a name of its own: answers stay with the conversation they answer.
+  const b = await mail({ at: '2026-06-05T10:00:00Z', from: 'new@one.test', subject: 'Another house' });
+  const p2 = await make(b, '  (TEST) House in Barnet ');
+  assert.equal(p2.name, '(TEST) House in Barnet');
+  await db.exec('reset role');
+  assert.equal((await db.query('select is_test from public.projects where id = $1', [p2.id])).rows[0].is_test, true);
+  assert.equal((await db.query("select count(*)::int n from public.people where lower(email) = 'new@one.test'")).rows[0].n, 1);
+  assert.equal(await on(await mail({ at: '2026-06-06T10:00:00Z', from: 'new@one.test', subject: 'A new subject', re: a.message_id })), p.id);
+  assert.equal(await on(await mail({ at: '2026-06-06T11:00:00Z', from: 'new@one.test', subject: 'Re: Another house', refs: `<gone@x> ${b.message_id}` })), p2.id);
+  assert.equal(await on(await mail({ at: '2026-06-06T12:00:00Z', from: 'new@one.test', subject: 'Another house' })), null); // the subject alone decides nothing
+  // Taken off the project by hand: its answers are not put back.
+  await db.query('update public.mail_messages set project_id = null, auto_off = true where id = $1', [b.id]);
+  assert.equal(await on(await mail({ at: '2026-06-07T12:00:00Z', from: 'new@one.test', subject: 'Re: Another house', re: b.message_id })), null);
+});
+
+test('mail project: a client with an account owns it; no supplier, no second enquiry, nobody outside the team', async () => {
+  const { mail, db, as, fails } = await queue();
+  const make = async (m, who = S) => { await as(who); return (await db.query('select public.mail_new_project($1) p', [m.id])).rows[0].p; };
+  const c = await mail({ at: '2026-06-02T10:00:00Z', from: 'client@x.com', subject: '' });
+  await db.exec("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier'); insert into public.contact_requests (name, email, consent_at) values ('Eve', 'Eve@form.test', now())");
+  const p = await make(c);
+  await db.exec('reset role');
+  assert.equal((await db.query('select owner_id from public.projects where id = $1', [p.id])).rows[0].owner_id, C);
+  assert.equal((await db.query('select count(*)::int n from public.project_invites where project_id = $1', [p.id])).rows[0].n, 0);
+  assert.ok(p.name.length > 0); // no subject: the sender
+  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/], ['eve@form.test', /enquiry from the website/]]) {
+    const m = await mail({ at: '2026-06-03T10:00:00Z', from, subject: `From ${from}` });
+    await assert.rejects(make(m), why, from);
+  }
+  await db.exec('reset role');
+  const n = (await db.query('select count(*)::int n from public.projects')).rows[0].n;
+  const x = await mail({ at: '2026-06-03T10:00:00Z', from: 'x@y.test', subject: 'Doors' });
+  await assert.rejects(make(x, A), /not on your list/);
+  await db.exec('reset role; set role anon');
+  await fails(`select public.mail_new_project('${x.id}')`);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.projects')).rows[0].n, n);
+});

@@ -481,6 +481,8 @@ export const store = {
   async loadMailDraft() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_drafts').select('data, updated_at').eq('user_id', user?.id || '').maybeSingle(); return data?.data || null; },
   async saveMailDraft(d) { const { data: { user } } = await authUser(); if (!user) return; if (d) await sb.from('mail_drafts').upsert({ user_id: user.id, data: d, updated_at: new Date().toISOString() }); else await sb.from('mail_drafts').delete().eq('user_id', user.id); },
   async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
+  // A project from an email (0082): { id, ref, name }.
+  async projectFromMail(id, name = '') { const p = ok(await sb.rpc('mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
   // Spam is a sender's (0081): by one of their emails; back by the address.
   async markSpam(id) { const a = ok(await sb.rpc('mail_mark_spam', { mid: id })); emit(); return a; },
   async notSpam(addr) { ok(await sb.rpc('mail_not_spam', { sender: addr })); emit(); },
