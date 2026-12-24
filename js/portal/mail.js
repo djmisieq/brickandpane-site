@@ -287,7 +287,8 @@ let contactsNow = []; // the known contacts, for who is a supplier
 let projectsNow = []; // the projects of the last drawing, for "mine" and "nobody's"
 const ownersOf = (t) => projectsNow.filter((p) => t.projects.includes(p.id)).flatMap((p) => [p.assignee_id, ...(p.owners || []).map((o) => o.id)]).filter(Boolean);
 const whose = (t, who) => who === 'all' || (who === 'mine' ? t.assignee === me?.id || projectsNow.some((p) => t.projects.includes(p.id) && looksAfter(p, me?.id)) : !t.assignee && !ownersOf(t).length);
-const byWait = (f) => (a, b) => String(f(a) || '9').localeCompare(String(f(b) || '9'));
+// Two emails of one evening or weekend are due at the same moment: then the one that came first is first.
+const byWait = (f) => (a, b) => String(f(a) || '9').localeCompare(String(f(b) || '9')) || String(a.since || '9').localeCompare(String(b.since || '9'));
 const ORDER = { us: byWait((t) => t.due || t.since), client: byWait((t) => t.since), supplier: byWait((t) => t.due || t.since), later: byWait((t) => t.snoozed), loose: byWait((t) => (t.waiting ? t.due || t.since : null)) };
 // A typed search looks in Received and Sent at once (BP-K-61) and in every queue; the archive shows only what was archived.
 const matches = (t, { skip = '' } = {}) => (!vs.q && vs.queue !== 'all' ? inQueue(t, vs.queue) && (vs.queue !== 'us' || whose(t, vs.who)) : inAll(t, skip));
