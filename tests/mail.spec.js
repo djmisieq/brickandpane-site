@@ -3,6 +3,8 @@
 import { test, expect } from './fixtures.js';
 
 const staffOn = async (page, hash = '#/mail') => { await page.goto(`/admin.html${hash}`); await page.locator('[data-demo-login="staff"]').click(); await expect(page.locator('#app :is(h1, .mx-thread h2):visible').first()).toBeVisible(); };
+// The plain mail client: every conversation, by mailbox and folder (the view opens on the queue "Waiting for us").
+const allMail = (page) => page.locator('[data-mx-queue="all"]').click();
 const wide = (page) => (page.viewportSize()?.width || 0) >= 1100;
 const demoMail = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5') || '{}').mail || []);
 const SHOTS = process.env.MAIL_SHOTS || '';
@@ -32,7 +34,7 @@ test('mail client: conversations on the left, the open one reads in full, no "re
   await expect(chips.first().locator('.mx-fb')).toHaveText('PDF');
   await expect(chips.first()).toContainText('1.8 MB');
   await expect(chips.nth(1).locator('.mx-fb')).toHaveText('JPG');
-  for (const name of ['Reply', 'Reply all', 'Forward', 'Pin to project', 'Mark as dealt with']) await expect(th.locator('.mx-acts, .mx-th-h').getByRole('button', { name, exact: true })).toBeAttached();
+  for (const name of ['Reply', 'Reply all', 'Forward', 'Pin to project', 'No reply needed']) await expect(th.locator('.mx-acts, .mx-th-h').getByRole('button', { name, exact: true })).toBeAttached();
   if (wide(page)) {
     const l = await page.locator('.mx-list').boundingBox(), r = await th.boundingBox();
     expect(r.x).toBeGreaterThan(l.x + l.width - 1);
@@ -46,6 +48,7 @@ test('mail client: conversations on the left, the open one reads in full, no "re
 
 test('mail client: a thread shows its emails one under another, the quoted history folded', async ({ page }) => {
   await staffOn(page);
+  await allMail(page);
   await page.locator('.mx-row', { hasText: 'threshold detail' }).click();
   const msgs = page.locator('.mx-thread .mx-msg');
   await expect(msgs).toHaveCount(2);
@@ -56,14 +59,15 @@ test('mail client: a thread shows its emails one under another, the quoted histo
   await expect(msgs.first().locator('.mx-chip')).toContainText('threshold-detail.pdf');
 });
 
-test('mail client: mailbox, folder, "to answer", "not on a project" and search narrow the list', async ({ page }) => {
+test('mail client: queue, mailbox, folder and search narrow the list', async ({ page }) => {
   await staffOn(page);
+  await allMail(page);
   const rows = page.locator('.mx-row');
   await expect(rows).toHaveCount(2);
-  await page.locator('[data-mx-toggle="loose"]').click();
+  await page.locator('[data-mx-queue="loose"]').click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Offer for frames');
-  await page.locator('[data-mx-toggle="loose"]').click();
+  await allMail(page);
   await page.locator('[data-mx-folder="sent"]').click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('threshold detail');
@@ -78,14 +82,14 @@ test('mail client: mailbox, folder, "to answer", "not on a project" and search n
   await page.locator('#mx-q').fill('nothing like this');
   await expect(page.locator('.mx-none')).toContainText('Nothing found');
   await page.locator('#mx-q').fill('');
-  // Dealt with: off the "to answer" list.
-  await page.locator('[data-mx-toggle="needs"]').click();
+  // No reply needed: off the queue.
+  await page.locator('[data-mx-queue="us"]').click();
   await expect(rows).toHaveCount(1); // the thread with Anna ends with our reply
   await rows.filter({ hasText: 'Offer for frames' }).click();
   await page.locator('[data-mx-handled]').click();
-  await expect(page.locator('.toast').last()).toContainText('Marked as dealt with.');
+  await expect(page.locator('.toast').last()).toContainText('no reply needed');
   if (!wide(page)) await page.locator('[data-mx-back]').click();
-  await expect(page.locator('.mx-none')).toContainText('Nothing waiting for an answer.');
+  await expect(page.locator('.mx-none')).toContainText('Nobody is waiting for us.');
 });
 
 test('mail client: forwarding takes the email’s files by reference and goes only from the check screen', async ({ page }) => {
@@ -237,8 +241,9 @@ test('mail client: an email in a project’s Activity opens that email; a reply 
 test('mail client: Polish labels', async ({ page }) => {
   await page.goto('/pl/admin.html#/mail');
   await page.locator('[data-demo-login="staff"]').click();
+  await expect(page.locator('[data-mx-queue="us"]')).toContainText('Czeka na nas');
+  await allMail(page);
   await expect(page.locator('[data-mx-folder="in"]')).toHaveText('Odebrane');
-  await expect(page.locator('[data-mx-toggle="needs"]')).toContainText('Do odpowiedzi');
   await page.locator('.mx-row', { hasText: 'Offer for frames' }).click();
   await expect(page.locator('.mx-acts [data-mx-act="forward"]')).toContainText('Przekaż dalej');
   await page.locator('.mx-acts [data-mx-act="reply"]').click();

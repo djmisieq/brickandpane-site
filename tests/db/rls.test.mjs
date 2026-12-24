@@ -1646,3 +1646,153 @@ test('mail: the list of unreadable emails is for staff, follows mailbox privacy 
   await as(kate); await db.query('select public.mail_unfetched_checked($1)', [own]);
   assert.deepEqual((await list()).map((r) => r.account), ['contact@brickandpane.co.uk']);
 });
+
+// ---------- "Waiting for us" (0078) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0078_mail_queue.sql', import.meta.url), 'utf8'));
+
+// A mailbox to write into: mail({...}) files one email the way mail-sync and mail-send do; state() is its conversation.
+async function queue() {
+  const x = await setup(); const { db } = x; let n = 0;
+  const box = async (a) => (await db.query('select id from public.mail_accounts where address = $1', [`${a}@brickandpane.co.uk`])).rows[0].id;
+  await db.exec("update crm_private.mail_queue_start set at = '2026-01-01'");
+  const mail = async ({ at, from = 'client@example.test', to = ['contact@brickandpane.co.uk'], subject = 'Doors', out = false, account = 'contact', folder = out ? 'Sent' : 'INBOX', files = [], full = null, headers = {}, re = null, refs = '', body = '', id = `<m${n += 1}@x>` }) => {
+    await db.exec('reset role');
+    return (await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, message_id, in_reply_to, refs, direction, from_addr, to_addrs, subject, sent_at, attachments, full_reply, classification_headers, body_text)
+      values ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id, message_id`,
+    [await box(account), folder, n += 1, id, re, refs, out ? 'out' : 'in', out ? `${account}@brickandpane.co.uk` : from, out && to[0] === 'contact@brickandpane.co.uk' ? ['client@example.test'] : to, subject, at, JSON.stringify(files), full, headers, body])).rows[0];
+  };
+  const state = async (m) => { await db.exec('reset role'); const r = (await db.query('select t.* from public.mail_threads t join public.mail_thread_messages y on y.thread_id = t.id where y.message_id = $1', [m.id])).rows[0]; return r && { ...r, due: r.due_at?.toISOString() ?? null, since: r.ball_since?.toISOString() ?? null }; };
+  return { ...x, mail, state };
+}
+
+test('mail queue: a client email waits for us; an acknowledgement keeps it, a file or the tick hands it over', async () => {
+  const { mail, state, db } = await queue();
+  const a = await mail({ at: '2026-06-02T10:00:00Z' });
+  let s = await state(a);
+  assert.deepEqual([s.ball, s.reason, s.since, s.due], ['us', 'new', '2026-06-02T10:00:00.000Z', '2026-06-03T10:00:00.000Z']);
+  // "Thank you, we will send the quotation": still with us, since the client's email.
+  const ack = await mail({ at: '2026-06-02T11:00:00Z', out: true, subject: 'Re: Doors', re: a.message_id });
+  s = await state(ack);
+  assert.deepEqual([s.id, s.ball, s.reason, s.since], [(await state(a)).id, 'us', 'promised', '2026-06-02T10:00:00.000Z']);
+  // A second email from the client does not reset the clock.
+  await mail({ at: '2026-06-03T08:00:00Z', subject: 'RE: Doors' });
+  assert.equal((await state(a)).since, '2026-06-02T10:00:00.000Z');
+  // A logo in the signature is not an answer; the quotation is.
+  await mail({ at: '2026-06-03T09:00:00Z', out: true, subject: 'Re: Doors', files: [{ name: 'logo.png', inline: true }] });
+  assert.equal((await state(a)).ball, 'us');
+  await mail({ at: '2026-06-03T09:30:00Z', out: true, subject: 'Re: Doors', files: [{ name: 'Quotation.pdf' }] });
+  s = await state(a);
+  assert.deepEqual([s.ball, s.reason, s.due], ['client', '', null]);
+  // Asking for photos with the tick (or a template with a question) is a full answer without a file.
+  await mail({ at: '2026-06-04T09:00:00Z' });
+  assert.equal((await state(a)).ball, 'us');
+  await mail({ at: '2026-06-04T09:10:00Z', out: true, subject: 'Re: Doors', full: true });
+  assert.equal((await state(a)).ball, 'client');
+  const events = (await db.query("select data->>'to' as ball from public.thread_events where kind = 'state' order by id")).rows.map((r) => r.ball);
+  assert.deepEqual(events, ['us', 'us', 'client', 'us', 'client']);
+});
+
+test('mail queue: UK working days, Friday evening, bank holidays', async () => {
+  const { db } = await setup();
+  const due = async (at, n = 1) => (await db.query('select crm_private.uk_due($1, $2) d', [at, n])).rows[0].d.toISOString();
+  assert.equal(await due('2026-06-05T17:30:00Z'), '2026-06-08T16:00:00.000Z'); // Friday 18:30 in London: Monday 17:00
+  assert.equal(await due('2026-06-05T09:00:00Z'), '2026-06-08T09:00:00.000Z'); // Friday 10:00: Monday 10:00
+  assert.equal(await due('2026-06-06T11:00:00Z'), '2026-06-08T16:00:00.000Z'); // Saturday: Monday 17:00
+  assert.equal(await due('2026-05-22T09:00:00Z'), '2026-05-26T09:00:00.000Z'); // Spring bank holiday on the Monday
+  assert.equal(await due('2026-12-24T10:00:00Z'), '2026-12-29T10:00:00.000Z'); // Christmas, weekend, substitute Boxing Day
+  assert.equal(await due('2026-06-02T10:00:00Z', 3), '2026-06-05T10:00:00.000Z');
+  const days = async (y) => (await db.query(`select to_char(d, 'MM-DD') d from generate_series($1::date, $2::date, '1 day') g(d) where crm_private.uk_bank_holiday(d::date) order by 1`, [`${y}-01-01`, `${y}-12-31`])).rows.map((r) => r.d);
+  // As published on gov.uk for England and Wales.
+  assert.deepEqual(await days(2025), ['01-01', '04-18', '04-21', '05-05', '05-26', '08-25', '12-25', '12-26']);
+  assert.deepEqual(await days(2026), ['01-01', '04-03', '04-06', '05-04', '05-25', '08-31', '12-25', '12-28']);
+  assert.deepEqual(await days(2027), ['01-01', '03-26', '03-29', '05-03', '05-31', '08-30', '12-27', '12-28']);
+});
+
+test('mail queue: suppliers, the team, automatic replies and bounces', async () => {
+  const { mail, state, db } = await queue();
+  await db.query("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  const o = await mail({ at: '2026-06-02T10:00:00Z', out: true, to: ['jan@okna.test'], subject: 'Order' });
+  let s = await state(o);
+  assert.deepEqual([s.ball, s.due], ['supplier', '2026-06-05T10:00:00.000Z']);
+  await mail({ at: '2026-06-03T10:00:00Z', from: 'jan@okna.test', subject: 'Re: Order' });
+  assert.deepEqual([(await state(o)).ball, (await state(o)).reason], ['us', 'supplier_replied']);
+  // Asking the supplier does not take the client off our list.
+  const c = await mail({ at: '2026-06-02T10:00:00Z', subject: 'Price?' });
+  await mail({ at: '2026-06-02T12:00:00Z', out: true, to: ['jan@okna.test'], subject: 'Fwd: Price?', re: c.message_id });
+  assert.deepEqual([(await state(c)).ball, (await state(c)).reason], ['us', 'new']);
+  // A colleague's email inside the thread and an automatic reply change nothing.
+  const d = await mail({ at: '2026-06-02T10:00:00Z', subject: 'Site visit' });
+  await mail({ at: '2026-06-02T11:00:00Z', out: true, subject: 'Re: Site visit', full: true });
+  await mail({ at: '2026-06-02T11:01:00Z', subject: 'Automatic reply: Site visit', re: d.message_id, headers: { 'auto-submitted': 'auto-replied' } });
+  await mail({ at: '2026-06-02T11:02:00Z', from: 'kate@brickandpane.co.uk', subject: 'Fwd: Site visit', re: d.message_id });
+  assert.equal((await state(d)).ball, 'client');
+  assert.equal((await state(await mail({ at: '2026-06-02T10:00:00Z', from: 'news@shop.test', subject: 'Sale' }))).ball, null);
+  assert.equal((await state(await mail({ at: '2026-06-02T10:00:00Z', from: 'info@shop.test', subject: 'Digest', headers: { 'list-id': '<x>' } }))).ball, null);
+  // Not delivered (550): back to us at once; a delay notice is not a failure; sending again clears it.
+  const q = await mail({ at: '2026-06-02T12:00:00Z', out: true, to: ['wrong@example.test'], subject: 'Quotation', full: true });
+  await mail({ at: '2026-06-02T12:01:00Z', from: 'mailer-daemon@ovh.test', subject: 'Delayed', refs: `<other@x> ${q.message_id}`, body: '451 4.4.1 try later' });
+  assert.equal((await state(q)).ball, 'client');
+  await mail({ at: '2026-06-02T12:05:00Z', from: 'MAILER-DAEMON@ovh.test', subject: 'Undelivered', headers: { 'original-message-id': q.message_id }, body: 'said: 550 5.1.1 no such user' });
+  assert.deepEqual([(await state(q)).ball, (await state(q)).reason], ['us', 'bounced']);
+  await mail({ at: '2026-06-02T12:30:00Z', out: true, to: ['right@example.test'], subject: 'Quotation', re: q.message_id, full: true });
+  assert.equal((await state(q)).ball, 'client');
+  // An address that turns out to be a supplier's moves its conversations.
+  const n = await mail({ at: '2026-06-02T10:00:00Z', from: 'eva@profile.test', subject: 'Prices' });
+  assert.equal((await state(n)).reason, 'new');
+  await db.query("insert into public.mail_contacts (match, kind) values ('eva@profile.test', 'supplier')");
+  assert.equal((await state(n)).reason, 'supplier_replied');
+});
+
+test('mail queue: put off, no reply needed, answered in Zimbra, a late first email; staff and mailbox privacy', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const kate = '66666666-6666-6666-6666-666666666666';
+  await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk')", [kate]);
+  await db.query("update public.profiles set role = 'staff' where id = $1", [kate]);
+  const a = await mail({ at: '2026-06-02T10:00:00Z' }); const tid = (await state(a)).id;
+  const seen = async () => (await db.query('select * from public.mail_states($1)', [[a.id]])).rows[0];
+  await as(S);
+  await fails("select public.mail_thread_snooze($1, now() - interval '1 day')", [tid]);
+  await db.query("select public.mail_thread_snooze($1, now() + interval '2 days')", [tid]);
+  assert.ok((await seen()).snooze_until);
+  assert.equal((await db.query('select id from public.mail_waiting()')).rows.length, 1); // put off, still on hand
+  await mail({ at: '2026-06-02T09:00:00Z', subject: 'Re: Doors' }); // sent earlier, read by the CRM only now
+  await as(S);
+  assert.equal((await seen()).snooze_until, null);
+  // No reply needed, and the next email opens it again.
+  await db.query('update public.mail_messages set handled_at = now(), handled_by = $2 where id = $1', [a.id, S]);
+  assert.deepEqual([(await seen()).ball, (await seen()).closed], [null, true]);
+  await mail({ at: '2026-06-03T10:00:00Z', subject: 'Re: Doors' });
+  await as(S);
+  assert.deepEqual([(await seen()).ball, (await seen()).closed], ['us', false]);
+  assert.ok((await db.query('select kind from public.mail_thread_log($1)', [tid])).rows.some((r) => r.kind === 'snoozed'));
+  // Answered from Zimbra without a file: an acknowledgement until somebody says it was the full answer.
+  const z = await mail({ at: '2026-06-03T11:00:00Z', out: true, subject: 'Re: Doors' });
+  assert.equal((await state(z)).reason, 'promised');
+  await as(S);
+  await fails('select public.mail_full_reply($1, true)', [a.id]); // not ours
+  await db.query('select public.mail_full_reply($1, true)', [z.id]);
+  assert.equal((await seen()).ball, 'client');
+  // Zimbra says "answered" and the CRM has no copy of the answer.
+  const f = await mail({ at: '2026-06-02T10:00:00Z', subject: 'Flag' });
+  await db.query('update public.mail_messages set answered_in_mailbox = true where id = $1', [f.id]);
+  assert.equal((await state(f)).ball, 'client');
+  // The answer is read before the email it answers: one conversation in the end.
+  const late = await mail({ at: '2026-06-02T12:00:00Z', out: true, to: ['someone@else.test'], subject: 'Something else', re: '<first@x>', full: true });
+  const first = await mail({ at: '2026-06-02T10:00:00Z', subject: 'First', id: '<first@x>' });
+  assert.equal((await state(late)).id, (await state(first)).id);
+  assert.equal((await state(first)).ball, 'client');
+  // Kate's private mailbox: not for Tom; nothing at all for a client.
+  const p = await mail({ at: '2026-06-02T10:00:00Z', account: 'kate', subject: 'Private' }); const ptid = (await state(p)).id;
+  const waiting = async () => (await db.query('select subject from public.mail_waiting()')).rows.map((r) => r.subject);
+  await as(S);
+  assert.ok(!(await waiting()).includes('Private'));
+  assert.equal((await db.query('select id from public.mail_threads where id = $1', [ptid])).rows.length, 0);
+  await fails("select public.mail_thread_snooze($1, now() + interval '1 day')", [ptid]);
+  await as(kate); assert.ok((await waiting()).includes('Private'));
+  await as(A);
+  assert.equal((await seen()), undefined);
+  assert.equal((await db.query('select id from public.mail_threads')).rows.length, 0);
+  await fails('select id from public.mail_waiting()');
+  await fails('select * from public.mail_thread_messages'); await fails('select * from public.thread_events');
+  await fails("select public.mail_thread_snooze($1, now() + interval '1 day')", [tid]);
+});

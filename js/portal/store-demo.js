@@ -4,6 +4,7 @@
 import { stage, decisionRights, MEMBER_ROLES } from './core.js';
 import { netOf } from './cost-net.js';
 import { demoFile } from './demo-files.js';
+import { demoStates } from './demo-queue.js';
 
 const KEY = 'bp-portal-demo-v5'; // v5: a second staff member and the stage playbook (projects audit 26.11.2026)
 const SESSION = 'bp-portal-demo-session';
@@ -168,6 +169,7 @@ const DEMO_ATTS = {
 // The thread of a mail, as public.mail_thread_key() (0059): subject without Re:/Fwd: and the other side.
 const threadKey = (m) => `${String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').replace(/\s+/g, ' ').toLowerCase().trim()}|${String((m.direction === 'out' ? (m.to_addrs || [])[0] : m.from_addr) || '').toLowerCase()}`;
 function demoMail(s) {
+  s.mailQueueFrom ||= new Date().toISOString(); // our emails before the queue count as full answers (0078)
   // Attachments stay in the mailbox (0059): they carry their MIME section, and opening one makes a demo file.
   if (s.mail) { s.mailContacts ||= []; s.mail.forEach((m) => { if (DEMO_ATTS[m.id] && !(m.attachments || []).some((a) => a.part)) m.attachments = DEMO_ATTS[m.id]; }); return; }
   const anna = s.users.find((u) => u.id === 'u-anna')?.email || 'anna@example-studio.co.uk';
@@ -562,13 +564,14 @@ export const store = {
     // The team inbox (0061): who has read each email; the seeded mails count as read (they came before 0061).
     const me = sessionId(); s.mailReads ||= {};
     const team = (m) => ({ readers: s.mailReads[m.id] || [], unread: m.direction === 'in' && !!m.fresh && !(s.mailReads[m.id] || []).includes(me) });
-    return s.mail.map((m) => ({ ...m, ...team(m), projects: m.project_id ? [m.project_id] : m.auto_off ? [] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
+    const states = demoStates(s);
+    return s.mail.map((m) => ({ ...m, ...team(m), queue: states.get(m.id), thread_id: states.get(m.id).thread_id, projects: m.project_id ? [m.project_id] : m.auto_off ? [] : [...new Set([...known.filter((k) => addrs(m).some((a) => a === k.addr || (k.addr.startsWith('@') && a.endsWith(k.addr)))).map((k) => k.pid), ...words.filter((w) => m.subject.toLowerCase().includes(w.keyword.toLowerCase())).map((w) => w.project_id)])] }))
       .filter((m) => (!pid || m.projects.includes(pid)) && (!unassigned || (!m.projects.length && !m.dismissed)))
       .sort((a, b) => b.sent_at.localeCompare(a.sent_at));
   },
   // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
   // attachments as references (as mail-send keeps them, migration 0059).
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], confirm }) {
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm }) {
     const s = load(); const u = needStaff(s); demoMail(s);
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
     const list = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;\s]+/)).map((x) => String(x).trim()).filter(Boolean);
@@ -581,7 +584,7 @@ export const store = {
     if (kept.reduce((n, a) => n + (a.size || 0), 0) > 10 * 1024 * 1024) throw new Error('Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.');
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
-    s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, too_large: false, dismissed: false });
+    s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
     save(s); return { result: 'sent', message_id, appended_to: 'Sent' };
   },
   // Opening an attachment in demo mode: a small PDF or Word file made in the browser (nothing is stored).
@@ -634,6 +637,9 @@ export const store = {
   async myMailBoxes() { const s = load(), my = me(s); return (await store.mailAccounts()).map((a) => a.address).filter((a) => /^contact@/i.test(a) || (my?.email && a.toLowerCase() === my.email.toLowerCase())); },
   async mailUnfetched() { const s = load(); needStaff(s); return s.mailUnfetched || []; },
   async mailUnfetchedChecked(id) { const s = load(); needStaff(s); s.mailUnfetched = (s.mailUnfetched || []).filter((x) => x.id !== id); save(s); },
+  async snoozeMail(tid, until) { const s = load(); const u = needStaff(s); s.mailSnooze ||= {}; if (until) s.mailSnooze[tid] = { until, at: now() }; else delete s.mailSnooze[tid]; (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: until ? 'snoozed' : 'woken', data: until ? { until } : {} }); save(s); },
+  async markFullReply(id, on = true) { const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { (s.mailLog ||= []).unshift({ tid: demoStates(s).get(id).thread_id, at: now(), actor: u.full_name, kind: 'full_reply', data: { on } }); m.full_reply = on; } save(s); },
+  async mailThreadLog(tid) { const s = load(); needStaff(s); return (s.mailLog || []).filter((x) => x.tid === tid); },
   async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; m.auto_off = false; save(s); } },
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },

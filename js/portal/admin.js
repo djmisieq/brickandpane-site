@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView, mailCounts } from './mail.js';
+import { mailView, mailCounts, waitingByProject } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -279,10 +279,9 @@ async function today() {
   const fresh = requests.filter((r) => r.status === 'new').sort(oldest((r) => r.created_at));
   const overdue = mine.filter(isOverdue).sort(oldest((p) => p.due_at));
   const soon = mine.filter((p) => !isOverdue(p) && p.due_at && stage(p.stage).court === 'us' && new Date(p.due_at) - Date.now() < 3 * DAY).sort(oldest((p) => p.due_at));
-  // The newest email on each project (mail_list is newest first). If it came in, the next move is ours.
-  const last = new Map();
-  (mail || []).forEach((m) => (m.projects || []).forEach((pid) => { if (!last.has(pid)) last.set(pid, m); }));
-  const answer = mine.filter((p) => last.get(p.id)?.direction === 'in' && !last.get(p.id)?.handled_at).map((p) => ({ p, m: last.get(p.id) })).sort(oldest((x) => x.m.sent_at));
+  // The same queue as Email (0078): a project with someone waiting for our answer, since when.
+  const waitingMail = waitingByProject(mail);
+  const answer = mine.filter((p) => waitingMail.has(p.id)).map((p) => ({ p, m: waitingMail.get(p.id) })).sort(oldest((x) => x.m.sent_at));
   const waiting = mine.filter((p) => stage(p.stage).court === 'you' && !p.internal?.waiting_on && daysSince(p.stage_changed_at) >= WAIT_DAYS).sort(oldest((p) => p.stage_changed_at));
   // "Waiting on" with a chase date (migration 0049): today's and the missed ones.
   const chaseToday = mine.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= new Date().toISOString().slice(0, 10)).sort(oldest((p) => p.internal.chase_on));
@@ -336,7 +335,7 @@ async function today() {
         </section>`).join('')}
         ${filled.length ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
         ${clear.length ? `<div class="today-clear"><span class="today-ok" aria-hidden="true">${ICON.check}</span><p><strong>${tr('Clear:')}</strong> ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p></div>` : ''}
-        ${loose ? `<p class="note"><a href="#/mail">${tr(loose === 1 ? '1 conversation is not on any project yet' : '{n} conversations are not on any project yet', { n: loose })}</a></p>` : ''}
+        ${loose ? `<p class="note"><a href="#/mail?queue=loose">${tr(loose === 1 ? '1 conversation is not on any project yet' : '{n} conversations are not on any project yet', { n: loose })}</a></p>` : ''}
       </div>
     </div>`;
   $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => document.getElementById(`t-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));

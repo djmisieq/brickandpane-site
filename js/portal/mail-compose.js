@@ -202,6 +202,8 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
+    // Someone waits for our answer here: the check screen asks whether this is the full one (0078). A supplier needs no tick.
+    asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && m.queue.reason !== 'supplier_replied', full: false,
     thread: thread || (m ? m.id : null), threadIds: threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
   sentHook = onSent;
@@ -375,7 +377,7 @@ function bind(panel) {
   $('[data-linker-input]', lk).addEventListener('input', (e) => { if (!e.target.value.trim() && st.project_id) { st.project_id = null; st.project_label = ''; touch(); redrawAtts(panel); } });
   bindAtts(panel);
   // A template fills the text above the quoted history (BP-K-10).
-  $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
+  $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
 }
 function redrawAtts(panel) {
@@ -458,6 +460,7 @@ async function toReview() {
 const ownText = (text) => String(text || '').split(/^\s*(?:-{4,}.*-{4,}|On .{4,200} wrote:)\s*$/m)[0].replace(/^\s*>.*$/gm, '').trim();
 function drawReview(panel) {
   const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
+  const asks = st.asksFull && [...st.to, ...st.cc].some((a) => !OUR.test(a));
   const line = (label, v) => `<div class="mx-rv-row"><dt>${esc(tr(label))}</dt><dd>${v}</dd></div>`;
   const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${esc(a)}</span>`).join(' ');
   const warns = [
@@ -483,6 +486,7 @@ function drawReview(panel) {
       </dl>
       ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
+      ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
       <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
     </div>
     <footer class="mx-c-foot">
@@ -492,6 +496,7 @@ function drawReview(panel) {
   </div>`;
   $('[data-mx-x]', panel).addEventListener('click', () => close());
   $('[data-mx-edit]', panel).addEventListener('click', () => { st.step = 'edit'; draw(); });
+  $('[data-mx-fullreply]', panel)?.addEventListener('change', (e) => { st.full = e.target.checked; saveDraft(); });
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
@@ -508,12 +513,13 @@ function drawReview(panel) {
     }
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     if (st.forward_of) payload.forward_of = st.forward_of;
+    if (asks) payload.full_reply = !!st.full;
     if (files.length) payload.attachments = files.map((a) => a.ref);
     try {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
-      const res = await send.call(store, payload);
+      const st0 = st, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
-      const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : tr('Sent.'), { tone: res?.warning ? 'error' : 'ok' });
+      const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (after) Promise.resolve(after()).catch(() => {});
     } catch (err) { btn.disabled = false; btn.removeAttribute('aria-busy'); toast(tr(err.message), { tone: 'error' }); }
   });
