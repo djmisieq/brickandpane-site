@@ -104,6 +104,8 @@ async function draw(fromStore) {
   // Dark mode (UX audit U3): a choice for this browser, in the user menu.
   $('.usermenu-panel .um-acts', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="linkish" data-theme-toggle>${document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon}<span>${tr(document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode')}</span></button>`);
   $('[data-theme-toggle]', bar)?.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; setTheme(dark ? 'dark' : 'light'); render(true); });
+  // The start screen is Email, on "Waiting for us" (owner, 24.12.2026; Today before that).
+  if (!route().name) history.replaceState(history.state, '', '#/mail');
   const r = route();
   if (!fromStore) rememberRecent(location.hash);
   await sideNav(r);
@@ -134,7 +136,7 @@ async function draw(fromStore) {
     else if (r.name === 'timeline') await timelineView(app);
     else if (r.name === 'mail') await mailView(app, viewSwitch('mail', await listRequests()));
     else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list');
-    else await today(); // the start screen (owner, 25.11.2026)
+    else await today(); // an address the CRM does not know
   } catch (e) { const gone = /not found|coerce|uuid/i.test(String(e?.message || '')); app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e?.message) || tr('Something went wrong. Please try again.'))} ${gone ? `<a class="btn btn-sm btn-ghost" href="#/board">${tr('Back to projects')}</a>` : `<button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button>`}</p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); }
   Object.entries(keep).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (dirty.has(id) || (!el.value && el.tagName !== 'SELECT'))) { el.value = v; if (dirty.has(id)) el.dataset.dirty = '1'; } });
   // A box someone ticked (e.g. tell the client) stays ticked through a live redraw.
@@ -348,9 +350,9 @@ async function today() {
 const viewSwitch = () => '';
 const NAV = [
   ['today', '#/today', 'Today', 1], ['my', '#/my', 'My work', 1], ['inbox', '#/inbox', 'Inbox', 0], ['board', '#/board', 'Projects', 1], ['enquiries', '#/enquiries', 'Enquiries', 0],
-  ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
+  ['calendar', '#/calendar', 'Calendar', 1], ['site', '#/site', 'On site', 0], ['mail', '#/mail', 'Email', 1], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
-const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site', '': 'today' };
+const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
 let side = null;
 async function sideNav(r) {
   if (!side) {
@@ -366,7 +368,7 @@ async function sideNav(r) {
   const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
   const lang = document.querySelector('.site-header .lang-switch')?.outerHTML || '';
   const brand = document.querySelector('.site-header .brand-mark')?.outerHTML || '';
-  side.innerHTML = `<a class="side-brand" href="#/today">${brand}<span>${tr('Brick & Pane CRM')}</span></a>
+  side.innerHTML = `<a class="side-brand" href="#/mail">${brand}<span>${tr('Brick & Pane CRM')}</span></a>
     <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span>${id === 'enquiries' && fresh ? `<span class="seg-count">${fresh}</span>` : ''}</a></li>`).join('')}
       <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
     <div class="side-foot">${lang}</div>`;
