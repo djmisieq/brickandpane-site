@@ -2758,6 +2758,7 @@ test('mail stats: working time from the first unanswered email to the full answe
 
 // ---------- the client approves nothing in the portal; nothing is emailed by itself; Junk goes to Spam (0092) ----------
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0092_portal_decisions.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0093_mail_moved_to_junk.sql', import.meta.url), 'utf8'));
 
 test('portal decisions: the team records who agreed, how and when; a client can not, by any road', async () => {
   const { db, as, fails, p, doc, stage } = await portalProject();
@@ -2807,4 +2808,22 @@ test('mail Junk: goes to Spam whoever wrote it, is not waiting for us, and comes
   const acc = (await db.query('select account_id from public.mail_messages where id = $1', [b.id])).rows[0].account_id;
   await db.query("insert into public.mail_message_boxes (message_id, account_id, folder, uidvalidity, uid) values ($1, $2, 'INBOX', 9, 9)", [b.id, acc]);
   assert.deepEqual(await one(b.id), { dismissed: false, spam: false, ball: 'us' });
+});
+
+test('mail Junk: an email the CRM already had and that is moved to Junk later goes to Spam, and back; a project email stays', async () => {
+  const { db, as, mail } = await queue();
+  const one = async (id) => { await db.exec('reset role'); return (await db.query('select m.dismissed, m.spam_at is not null spam, m.folder, t.ball from public.mail_messages m left join public.mail_thread_messages x on x.message_id = m.id left join public.mail_threads t on t.id = x.thread_id where m.id = $1', [id])).rows[0]; };
+  let n = 900; const seen = async (id, folder, acc) => { await db.exec('reset role'); await db.query('insert into public.mail_message_boxes (message_id, account_id, folder, uidvalidity, uid) values ($1, coalesce($2, (select account_id from public.mail_messages where id = $1)), $3, 9, $4)', [id, acc ?? null, folder, ++n]); };
+  const at = '2026-06-08T09:00:00Z';
+  const a = await mail({ at, from: 'ads@doors.test', subject: 'Doors for you' }); assert.equal((await one(a.id)).ball, 'us');
+  await seen(a.id, 'Junk'); assert.deepEqual(await one(a.id), { dismissed: true, spam: true, folder: 'Junk', ball: null });
+  await seen(a.id, 'INBOX'); assert.deepEqual(await one(a.id), { dismissed: false, spam: false, folder: 'INBOX', ball: 'us' });
+  await seen(a.id, 'Junk'); await as(S); await db.query("select public.mail_not_spam('ads@doors.test')");
+  await seen(a.id, 'Junk'); assert.deepEqual(await one(a.id), { dismissed: false, spam: false, folder: 'Junk', ball: 'us' }); // a person's word stands
+  // Another mailbox put its copy in Junk: ours is still in the inbox.
+  const b = await mail({ at, from: 'jo@home.test', subject: 'Bay window' }), other = (await db.query('select id from public.mail_accounts where id <> (select account_id from public.mail_messages where id = $1) limit 1', [b.id])).rows[0].id;
+  await seen(b.id, 'Junk', other); assert.equal((await one(b.id)).ball, 'us');
+  const p = await mail({ at, from: 'client@home.test', subject: 'Drawings' }); await db.exec('reset role');
+  const P = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) Junk', $1) returning id", [S])).rows[0].id; await db.query('update public.mail_messages set project_id = $2 where id = $1', [p.id, P]);
+  await seen(p.id, 'Junk'); assert.equal((await one(p.id)).dismissed, false);
 });
