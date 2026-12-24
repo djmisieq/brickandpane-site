@@ -76,7 +76,11 @@ Deno.test('a reply keeps the thread, Polish text survives, a bad address is refu
   const msg = buildMessage({ from: 'kate@brickandpane.co.uk', fromName: 'Kate · Brick & Pane', to: ['jo@example.com'], cc: ['chris@brickandpane.co.uk'], subject: 'Re: Wycena okien – Łódź',
     text: 'Dzień dobry,\nwycena w załączniku.', inReplyTo: '<a@x>', references: '<z@x>', messageId: '<m1@brickandpane.co.uk>', date: new Date('2026-11-25T10:00:00Z') });
   ok(msg.includes('To: jo@example.com\r\nCc: chris@brickandpane.co.uk'));
-  ok(msg.includes('In-Reply-To: <a@x>\r\nReferences: <z@x> <a@x>'));
+  ok(msg.includes('In-Reply-To: <a@x>\r\nReferences: <z@x>\r\n <a@x>'));
+  // A long conversation: the first email and the last ten, no line over the 998 characters a server may refuse.
+  const long = buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', inReplyTo: '<last@x>', references: Array.from({ length: 60 }, (_, i) => `<${i}-${'a'.repeat(60)}@x>`).join(' '), messageId: '<n@x>' });
+  const refs = long.slice(long.indexOf('References:'), long.indexOf('MIME-Version')).trim().split('\r\n');
+  ok(refs.length === 11 && refs[0].startsWith('References: <0-') && refs[10] === ' <last@x>' && refs.every((l) => l.length < 200), refs.join('|'));
   ok(msg.includes(`Subject: ${word('Re: Wycena okien – Łódź')}`) && word('Re: Wycena okien – Łódź').startsWith('=?UTF-8?B?'));
   ok(msg.includes('Date: Wed, 25 Nov 2026 10:00:00 +0000'));
   const body = msg.split('\r\n\r\n')[1].replace(/\r\n/g, '');

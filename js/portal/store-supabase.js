@@ -23,7 +23,7 @@ const listeners = new Set();
 const emit = () => listeners.forEach((cb) => cb());
 // Who is writing a reply (0084): its own listeners, so a colleague's open reply never redraws the page.
 const penListeners = new Set();
-let channel = null;
+let channel = null, dropped = false;
 
 const subscribe = () => {
   if (channel) return;
@@ -36,7 +36,11 @@ const subscribe = () => {
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => penListeners.forEach((cb) => cb()));
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => forget('companies'));
-  channel.subscribe((status) => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { const c = channel; channel = null; sb.removeChannel(c).catch(() => {}); setTimeout(subscribe, 3000); } });
+  channel.subscribe((status) => {
+    // Back after a break: whatever changed in the meantime was not announced, so the page reads it now.
+    if (status === 'SUBSCRIBED') { if (dropped) { dropped = false; emit(); } return; }
+    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { const c = channel; channel = null; dropped = true; sb.removeChannel(c).catch(() => {}); setTimeout(subscribe, 3000); }
+  });
   watchNotes();
 };
 // A safety net under the live channel (BP-R4-43/44): every 15 s, and on coming back to the tab, a cheap look at the
@@ -46,8 +50,12 @@ const noteCheck = async () => {
   if (document.hidden || !listeners.size) return;
   try {
     const { data: { session } } = await sb.auth.getSession(); const uid = session?.user?.id; if (!uid) return;
-    const { data, count } = await sb.from('notifications').select('id, read_at', { count: 'exact' }).eq('user_id', uid).is('read_at', null).order('created_at', { ascending: false }).limit(1);
-    const sig = `${count}|${data?.[0]?.id || ''}`;
+    // The newest email too: one from a stranger rings no bell (a client's account simply gets no row).
+    const [{ data, count }, { data: mail }] = await Promise.all([
+      sb.from('notifications').select('id, read_at', { count: 'exact' }).eq('user_id', uid).is('read_at', null).order('created_at', { ascending: false }).limit(1),
+      sb.from('mail_messages').select('id').order('created_at', { ascending: false }).limit(1),
+    ]);
+    const sig = `${count}|${data?.[0]?.id || ''}|${mail?.[0]?.id || ''}`;
     if (noteSig !== null && sig !== noteSig) emit();
     noteSig = sig;
   } catch { /* offline: the banner says so */ }
@@ -68,6 +76,7 @@ const authUser = async () => {
 sb.auth.onAuthStateChange(() => { meCache = null; emit(); });
 
 const PROFILE = 'id, full_name, company, role, account_type';
+const DOC_CLIENT = 'id, project_id, kind, title, version, storage_path, size_bytes, visible_to_client, approval, uploaded_by, created_at, amount, quote_id, vat_rate, superseded_at, superseded_by';
 // The API returns at most 1000 rows per request (audit 26.11.2026: 1080 companies and 1147 people were cut off):
 // long lists are read in pages until a short page comes back.
 const every = async (make, size = 1000) => {
@@ -350,29 +359,34 @@ export const store = {
   // Mail: a read-only copy of the Zimbra mailboxes (migration 0035, staff only).
   // Mail marked as dealt with (0053) comes from the table itself, so mail_list keeps its shape.
   async listMail({ pid = null, unassigned = false, lim = 500 } = {}) {
-    const rows = (await sb.rpc('mail_list', { pid, unassigned, lim: Math.min(Math.max(lim, 1), 3000) }).then(ok)) || [];
+    // One answer of the server holds 1000 rows at most, so a longer list is asked for in parts. A failure is thrown: the
+    // screen says it could not load, instead of "nobody is waiting for us".
+    const want = Math.min(Math.max(lim, 1), 3000);
+    const rows = (await Promise.all(Array.from({ length: Math.ceil(want / 1000) }, (_, i) => sb.rpc('mail_list', { pid, unassigned, lim: want }).range(i * 1000, i * 1000 + 999).then(ok)))).flatMap((x) => x || []);
     // Whoever waits for us stays on the list however old the email is (0078): the list itself holds the newest ones.
-    if (!pid && !unassigned && rows.length >= lim) { const have = new Set(rows.map((m) => m.id)); const { data } = await sb.rpc('mail_waiting'); (data || []).forEach((m) => { if (!have.has(m.id)) rows.push(m); }); }
+    if (!pid && !unassigned && rows.length >= want) { const have = new Set(rows.map((m) => m.id)); (await every(() => sb.rpc('mail_waiting'))).forEach((m) => { if (!have.has(m.id)) rows.push(m); }); }
     // Whose move each conversation is (0078). Before the migration there is no answer and the screen goes by who wrote last.
     // Asked in parts: one answer of the server holds 1000 rows at most.
     const parts = Array.from({ length: Math.ceil(rows.length / 800) }, (_, i) => rows.slice(i * 800, (i + 1) * 800).map((m) => m.id));
-    const states = new Map((await Promise.all(parts.map((ids) => sb.rpc('mail_states', { ids })))).flatMap((r) => r.data || []).map((s) => [s.message_id, s]));
+    const statesP = Promise.all(parts.map((ids) => sb.rpc('mail_states', { ids }).then(ok))).then((all) => new Map(all.flatMap((r) => r || []).map((s) => [s.message_id, s])));
     // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
     const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
     const { data: { user } } = await authUser();
     // What is in Spam (0081). Asked apart: without the migration only this answer is empty, the newest 1000 are enough.
-    const spam = new Map(pid ? [] : ((await sb.from('mail_messages').select('id, spam_at').not('spam_at', 'is', null).order('spam_at', { ascending: false }).limit(1000)).data || []).map((m) => [m.id, m.spam_at]));
-    for (let i = 0; i < ids.length; i += 100) {
-      const part = ids.slice(i, i + 100);
+    const spamP = pid ? [] : sb.from('mail_messages').select('id, spam_at').not('spam_at', 'is', null).order('spam_at', { ascending: false }).limit(1000).then(({ data }) => data || []);
+    // All parts at once (audit 24.12.2026: one after another made the list wait for ten answers in a row).
+    await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
+      const part = ids.slice(i * 100, (i + 1) * 100);
       const [x, r, b] = await Promise.all([
-        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at').in('id', part).then(({ data }) => data || []),
+        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at, reply_to_addrs').in('id', part).then(ok).then((d) => d || []),
         sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
         sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
       ]);
       b.forEach((m) => boxes.set(m.message_id, [...(boxes.get(m.message_id) || []), { account: String(m.account?.address || '').toLowerCase(), folder: m.folder }]));
       x.forEach((m) => extra.set(m.id, m));
       r.forEach((m) => reads.set(m.message_id, [...(reads.get(m.message_id) || []), m]));
-    }
+    }));
+    const states = await statesP, spam = new Map((await spamP).map((m) => [m.id, m.spam_at]));
     const from0061 = Date.parse('2026-11-29T14:00:00Z'); // mail_read_from(): emails the CRM had before 0061 count as read
     // Direction from the mailbox and the folder (BP-MAIL-01): older rows marked every mail from @brickandpane.co.uk as
     // outgoing, so a colleague's mail in contact@'s INBOX showed only under Sent and Reply went to contact@ itself.
@@ -387,7 +401,7 @@ export const store = {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: states.get(m.id)?.thread_id || null, queue: states.get(m.id) || null,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
         spam_at: spam.get(m.id) || null, archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
-        readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [],
+        readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [], reply_to_addrs: e.reply_to_addrs || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
     });
@@ -458,7 +472,7 @@ export const store = {
   async sendMail(payload) {
     const { data, error } = await sb.functions.invoke('mail-send', { body: payload });
     if (error) { let msg = error.message; try { msg = (await error.context?.json())?.error || msg; } catch { /* plain */ } throw new Error(msg); }
-    if (data?.error) throw new Error(data.error);
+    if (data?.error) throw Object.assign(new Error(data.error), { unclear: !!data.unclear });
     if (!data?.conflict) emit();
     return data; // { conflict }: somebody else is on this email, nothing was sent (0084)
   },
@@ -466,6 +480,18 @@ export const store = {
   async myMailBoxes() { return ok(await sb.rpc('my_mail_boxes')) || []; },
   // The mailboxes this person may see (0075, BP-R4-23): shared ones, their own, a colleague's they chose to share.
   async mailAccounts() { const { data, error } = await sb.rpc('mail_boxes_visible'); if (!error) return data || []; return ok(await sb.from('mail_accounts').select('address, mode, last_run_at, last_error').order('created_at')); },
+  // What clients wrote, asked to change or added in the portal and nobody has answered (0086), a line per project.
+  async portalWaiting() { return ok(await sb.rpc('portal_waiting')) || []; },
+  // An answer from Email shown in the portal too (0088).
+  async portalReaders(pid, addrs) { return ok(await sb.rpc('portal_readers', { pid, addrs })) || []; },
+  async portalAnswer(pid, answer, addrs) { ok(await sb.rpc('portal_answer', { pid, answer, addrs })); emit(); },
+  // The client's own projects that have a quotation in Documents to look at.
+  async quotedProjects() { return [...new Set((ok(await sb.from('documents').select('project_id').eq('kind', 'quote').eq('visible_to_client', true).is('superseded_at', null)) || []).map((x) => x.project_id))]; },
+  async portalDone(pid) { ok(await sb.rpc('portal_done', { pid })); emit(); },
+  // The client said yes by email: recorded by a person, with that email named (0086).
+  async recordAcceptance(docId, mailId) { ok(await sb.rpc('record_quote_acceptance', { doc: docId, mid: mailId })); emit(); },
+  // Whether each mailbox is being read (0085): { address, last_ok_at, failing }, for everybody on the team.
+  async mailHealth() { return ok(await sb.rpc('mail_health')) || []; },
   // Emails the mailbox server would not hand over (0077). Without the migration there is no list.
   async mailUnfetched() { const { data, error } = await sb.rpc('mail_unfetched_list'); return error ? [] : data || []; },
   async mailUnfetchedChecked(id) { ok(await sb.rpc('mail_unfetched_checked', { mid: id })); emit(); },
@@ -571,17 +597,19 @@ export const store = {
       sb.from('projects').select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`).eq('id', id).maybeSingle().then(ok),
       sb.from('openings').select('*').eq('project_id', id).order('sort').order('ref').then(ok),
       sb.from('stage_events').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
-      sb.from('documents').select(`*, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
+      // The reason a quotation was withdrawn and the note on a payment are the team's: a client's browser never gets them.
+      sb.from('documents').select(`${me?.role === 'staff' ? '*' : DOC_CLIENT}, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
       sb.from('approvals').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('messages').select(`*, author:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
     ]);
     const [members, changes, payments, invites] = await Promise.all([
       sb.from('project_members').select(`*, user:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('changes').select(`*, raiser:profiles!changes_raised_by_fkey(${PROFILE}), decider:profiles!changes_decided_by_fkey(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
-      sb.from('payments').select('*').eq('project_id', id).order('due_date').then(ok),
+      sb.from('payments').select(me?.role === 'staff' ? '*' : 'id, project_id, label, amount, due_date, paid_at, created_at').eq('project_id', id).order('due_date').then(ok),
       sb.from('project_invites').select('*').eq('project_id', id).then(ok),
     ]);
     if (!project) throw new Error('Project not found.'); // a wrong or foreign link (BP-R4-41)
+    if (me?.role !== 'staff') documents.forEach((x) => { x.withdrawn_reason = x.kind === 'quote' && x.superseded_at && !x.superseded_by ? 'withdrawn' : null; });
     const internal = me?.role === 'staff' ? ok(await sb.from('project_internal').select('*').eq('project_id', id).maybeSingle()) : undefined;
     return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites };
   },
@@ -651,7 +679,7 @@ export const store = {
   async setMemberRole(pid, uid, role) { const row = ok(await sb.from('project_members').update({ role }).eq('project_id', pid).eq('user_id', uid).select('user_id').maybeSingle()); if (!row) throw new Error('Not saved: you cannot change this project.'); emit(); },
   async removeMember(pid, uid) { ok(await sb.from('project_members').delete().eq('project_id', pid).eq('user_id', uid)); emit(); },
   async cancelInvite(id) { ok(await sb.rpc('cancel_invite', { inv: id })); emit(); },
-  async sendInviteEmailById(id) { ok(await sb.rpc('send_invite_email', { inv: id })); emit(); },
+  async sendInviteEmailById(id) { ok(await sb.rpc('send_invite_email', { inv: id })); emit(); setTimeout(emit, 6000); }, // once more when it has gone
   async sendInviteEmail(pid, email) { const inv = ok(await sb.from('project_invites').select('id').eq('project_id', pid).ilike('email', email.trim()).maybeSingle()); if (inv) await this.sendInviteEmailById(inv.id); },
   async raiseChange(pid, { title, description, impact = '' }) {
     const { data: { user } } = await authUser();

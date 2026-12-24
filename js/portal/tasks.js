@@ -19,7 +19,7 @@ const RULE_TITLES = [
 // A stage's own task (template_id, 0050) reads in the CRM's language (BP-K-14); one a person typed stays as typed.
 // A title the database wrote with no template ("Confirm the order with the client", 0072, created by nobody) reads in the
 // CRM language too; one a person typed stays as typed, even when it matches a catalogue text.
-const DB_TITLES = new Set(['Confirm the order with the client']); // written by quote_accept_moves (0072), no template
+const DB_TITLES = new Set(['Confirm the order with the client', 'Answer the client: changes to the quotation', 'Answer the client: issues at the handover']); // written by the database (0072, 0086), no template
 export const taskTitle = (t) => { if (t.template_id || (!t.created_by && DB_TITLES.has(t.title))) return tr(t.title); if (!t.rule_id) return t.title; for (const [re, f] of RULE_TITLES) { const m = t.title.match(re); if (m) return f(m); } return t.title; };
 const DAY = 86400000;
 export const isoDay = (offset = 0) => { const d = new Date(Date.now() + offset * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };

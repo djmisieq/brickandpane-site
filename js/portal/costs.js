@@ -23,6 +23,20 @@ const money = (n, cur) => {
   const v = Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return cur === 'PLN' ? `${v} zł` : cur === 'EUR' ? `€${v}` : `£${v}`;
 };
+// What the order says it costs, as the supplier quoted it (0039): VAT out of the amount, the discount off, delivery on
+// top, in the currency of the quotation. Delivery is kept in £, so next to another currency it is a line of its own.
+export function orderAmounts(c, T) {
+  const vat = Number(c.vat_in_pct) || 0, disc = Number(c.discount_pct) || 0, delivery = Number(c.delivery_gbp) || 0, cur = c.currency || 'GBP', r2 = (n) => Math.round(n * 100) / 100;
+  const base = r2((Number(c.amount) || 0) / (1 + vat / 100)), off = r2(base * (disc / 100)), same = cur === 'GBP', net = r2(base - off + (same ? delivery : 0));
+  const rows = [];
+  if (off || (delivery && same)) rows.push([T('As quoted, net'), money(base, cur)]);
+  if (off) rows.push([T('Less {n}%', { n: disc }), `-${money(off, cur)}`]);
+  if (delivery && same) rows.push([T('Delivery'), money(delivery, cur)]);
+  rows.push([T('Net'), money(net, cur)]);
+  if (vat) { const v = r2(net * (vat / 100)); rows.push([T('VAT {n}%', { n: vat }), money(v, cur)], [T('Gross'), money(net + v, cur)]); }
+  if (delivery && !same) rows.push([T('Delivery, on top'), `${money(delivery, 'GBP')} ${T('net')}`]);
+  return rows;
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const daysSince = (d) => Math.max(0, Math.floor((Date.now() - new Date(`${d}T00:00:00`)) / DAY));
 
@@ -247,14 +261,13 @@ export function bindCosts(root, pid) {
     const T = (s, v) => trIn(pick.lang, s, v), lang = pick.lang;
     let to = '';
     if (c.company_id && store.getCompany) { try { const co = await store.getCompany(c.company_id); to = co?.company?.email || (co?.people || []).find((x) => x.email)?.email || co?.email || ''; } catch { /* no address: typed in the composer */ } }
-    // The amounts said plainly (BP-R3-14): net, VAT and gross when the quote carried VAT, else net as quoted.
-    const vat = Number(c.vat_in_pct) || 0, gross = Number(c.amount) || 0, net = vat ? Math.round((gross / (1 + vat / 100)) * 100) / 100 : gross;
-    const amountLines = vat ? [`${T('Net')}: ${fmtMoney(net)}`, `${T('VAT {n}%', { n: vat })}: ${fmtMoney(gross - net)}`, `${T('Gross')}: ${fmtMoney(gross)}`] : [`${T('Amount')}: ${fmtMoney(gross)} ${T('(net, as in your quotation)')}`];
+    // The amounts said plainly (BP-R3-14), to the penny and in the supplier's currency.
+    const amounts = orderAmounts(c, T), amountLines = amounts.map(([k, v]) => `${k}: ${v}`);
     const lines = [T('Hello,'), '', T('Please accept our order {po} for project {ref}, as per your quotation{q}.', { po: c.po_number, ref: projectRef || '', q: c.reference ? ` ${c.reference}` : '' }), ...amountLines, '', T('The order is attached as a PDF.'), T('Please confirm the order and the delivery date.'), '', T('Kind regards,')];
     // The order as a PDF, filed in the project's Documents for the team and attached from there.
     let attach = [];
     b.disabled = true;
-    try { const file = await orderPdf(c, proj?.project, { net, vat, gross }, lang); await store.uploadFiles(pid, [file], { kind: 'other', visible: false }); attach = [file.name]; }
+    try { const file = await orderPdf(c, proj?.project, amounts, lang); await store.uploadFiles(pid, [file], { kind: 'other', visible: false }); attach = [file.name]; }
     catch { toast(tr('The order PDF could not be made: attach it by hand.'), { tone: 'error' }); }
     finally { b.disabled = false; }
     if (!to) toast(tr('No email address on the supplier’s company: type it in To.'), { tone: 'error' });
@@ -296,8 +309,8 @@ export async function purchasesView(app, nav = '') {
   app.innerHTML = `<div class="container-wide section-tight" id="purchases">
     <div class="dash-head"><div><h1 class="app-h1">${tr('Purchases')}</h1><p class="note">${tr('Orders placed with suppliers, over all projects. A new order is placed on its project, under Quotes and costs.')}</p></div><div class="board-tools">${nav}</div></div>
     <div class="board-tools"><div class="seg" role="group" aria-label="${tr('Show')}">${seg.map(([k, l]) => `<button type="button" data-of="${k}" aria-pressed="${ordersFilter === k}" class="${ordersFilter === k ? 'is-on' : ''}">${esc(tr(l))}</button>`).join('')}</div></div>
-    ${shown.length ? `<div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Order')}</th><th scope="col">${tr('Project')}</th><th scope="col">${tr('Supplier')}</th><th scope="col" class="num">${tr('Amount')}</th><th scope="col">${tr('Status')}</th><th scope="col">${tr('Delivery promised for')}</th><th scope="col"><span class="visually-hidden">${tr('Actions')}</span></th></tr></thead><tbody>
-      ${shown.map((c) => `<tr data-order="${esc(c.id)}"><th scope="row">${esc(c.po_number)}</th><td>${c.project ? `<a href="#/p/${esc(c.project.id)}?tab=money">${esc(c.project.ref)} · ${esc(c.project.name)}</a>` : '—'}</td><td>${esc(c.supplier || '')}</td><td class="num">${esc(fmtMoney(c.amount))}</td><td>${orderBadge(c)}</td><td>${c.eta ? esc(fmtDay(`${c.eta}T12:00:00`)) : '—'}</td>
+    ${shown.length ? `<div class="table-scroll"><table class="dash-table"><thead><tr><th scope="col">${tr('Order')}</th><th scope="col">${tr('Project')}</th><th scope="col">${tr('Supplier')}</th><th scope="col" class="num">${tr('Net, £')}</th><th scope="col">${tr('Status')}</th><th scope="col">${tr('Delivery promised for')}</th><th scope="col"><span class="visually-hidden">${tr('Actions')}</span></th></tr></thead><tbody>
+      ${shown.map((c) => `<tr data-order="${esc(c.id)}"><th scope="row">${esc(c.po_number)}</th><td>${c.project ? `<a href="#/p/${esc(c.project.id)}?tab=money">${esc(c.project.ref)} · ${esc(c.project.name)}</a>` : '—'}</td><td>${esc(c.supplier || '')}</td><td class="num">${esc(money(netOf(c), 'GBP'))}</td><td>${orderBadge(c)}</td><td>${c.eta ? esc(fmtDay(`${c.eta}T12:00:00`)) : '—'}</td>
         <td>${c.delivered_on ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-order-step="${c.shipped_on ? 'delivered_on' : c.confirmed_on ? 'shipped_on' : 'confirmed_on'}">${esc(tr(c.shipped_on ? 'Mark delivered' : c.confirmed_on ? 'Mark on its way' : 'Mark confirmed'))}</button>`}</td></tr>`).join('')}
     </tbody></table></div>` : `<p class="note">${tr(ordersFilter === 'late' ? 'No order is late.' : 'No orders here.')}</p>`}</div>`;
   $$('[data-of]', app).forEach((b) => b.addEventListener('click', () => { ordersFilter = b.dataset.of; purchasesView(app, nav); }));
@@ -313,7 +326,7 @@ export async function purchasesView(app, nav = '') {
 // A purchase order as a PDF (BP-R3-14), made in the browser with the html2pdf kept in js/vendor (as the quotation PDF).
 let pdfLib = null;
 const loadPdfLib = () => (pdfLib ||= new Promise((ok, fail) => { if (window.html2pdf) { ok(window.html2pdf); return; } const sc = document.createElement('script'); sc.src = new URL('../vendor/html2pdf.bundle.min.js', import.meta.url).href; sc.onload = () => ok(window.html2pdf); sc.onerror = () => { pdfLib = null; fail(new Error('pdf')); }; document.head.append(sc); }));
-async function orderPdf(c, p, { net, vat, gross }, lang = LANG) {
+async function orderPdf(c, p, amounts, lang = LANG) {
   const tr = (s, v) => trIn(lang, s, v), fmtDay = (iso) => new Date(iso).toLocaleDateString(lang === 'pl' ? 'pl-PL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const html2pdf = await loadPdfLib();
   const el = document.createElement('div');
@@ -321,7 +334,7 @@ async function orderPdf(c, p, { net, vat, gross }, lang = LANG) {
   const row = (k, v) => `<tr><th style="text-align:left;padding:4px 8px 4px 0;font-weight:600">${esc(k)}</th><td style="padding:4px 0">${esc(v)}</td></tr>`;
   el.innerHTML = `<p style="font-size:11px;color:#555;margin:0 0 4mm">Brick and Pane</p><h1 style="font-size:20px;margin:0 0 4mm">${esc(tr('Purchase order'))} ${esc(c.po_number || '')}</h1>
     <table style="border-collapse:collapse;margin-bottom:6mm">${row(tr('Date'), fmtDay(c.ordered_at || new Date().toISOString()))}${row(tr('Supplier'), c.supplier || '')}${c.reference ? row(tr('Your quotation'), c.reference) : ''}${p ? row(tr('Project'), `${p.ref} · ${p.name}`) : ''}${p?.location ? row(tr('Site'), p.location) : ''}${c.eta ? row(tr('Delivery promised'), fmtDay(c.eta)) : ''}</table>
-    <table style="border-collapse:collapse">${vat ? row(tr('Net'), fmtMoney(net)) + row(tr('VAT {n}%', { n: vat }), fmtMoney(gross - net)) + row(tr('Gross'), fmtMoney(gross)) : row(tr('Amount'), `${fmtMoney(gross)} ${tr('(net, as in your quotation)')}`)}</table>
+    <table style="border-collapse:collapse">${amounts.map(([k, v]) => row(k, v)).join('')}</table>
     <p style="margin-top:8mm">${esc(tr('Please confirm the order and the delivery date.'))}</p>`;
   document.body.append(el);
   try { const blob = await html2pdf().set({ margin: [12, 12, 14, 12], image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).outputPdf('blob'); return new File([blob], `${String(c.po_number || 'Order').replace(/[^\w.-]+/g, '-')}.pdf`, { type: 'application/pdf' }); }

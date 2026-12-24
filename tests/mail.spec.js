@@ -147,8 +147,10 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   await expect(c.locator('#mx-c-subj')).toHaveValue('Re: Hartley Road: threshold detail');
   await expect(c.locator('[data-rcpt="to"] .mx-rchip')).toHaveText([/anna@example-studio\.co\.uk/]);
   await expect(c.locator('#mx-c-text')).toHaveValue(/> Hi Kate,/);
-  // The reply comes from the mailbox the email came to and is filed on its project.
+  // The reply comes from the mailbox the email came to and is filed on the project chosen.
   await expect(c.locator('#mx-c-from')).toHaveValue('contact@brickandpane.co.uk');
+  // Anna has two projects: which one is chosen by the person (0085), not guessed.
+  await c.locator('[data-mx-askp] label', { hasText: 'Hartley Road' }).click();
   await expect(c.locator('#mx-c-project')).toHaveValue(/Hartley Road/);
   await c.locator('[data-mx-cc]').click();
   await c.locator('#mx-c-cc').fill('priya');

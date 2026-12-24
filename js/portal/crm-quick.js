@@ -38,25 +38,39 @@ export const bindClose = (d) => $$('[data-close]', d).forEach((b) => b.addEventL
 
 // ---------- moving a stage ----------
 // The same choices as the card's "Move stage" form: the client hears of it only when ticked, the date stays as it is.
+// Closing says why it was lost; putting on hold asks when to come back (audit 24.12.2026). Shared with the project page.
+export function bindStageExtras(f) {
+  const show = () => $$('[data-when]', f).forEach((x) => { x.hidden = x.dataset.when !== f.stage.value; });
+  f.stage.addEventListener('change', show); show();
+}
+export const lostMissing = (f) => f.stage.value === 'closed' && !f.lost_reason.value.trim();
+export async function saveStageExtras(p, f) {
+  if (f.stage.value === 'closed') await store.updateInternal(p.id, { lost_reason: f.lost_reason.value.trim() });
+  if (f.stage.value === 'on_hold' && f.back_on.value) await store.addTask({ title: tr('Come back to the project: it was put on hold'), kind: 'call', due_on: f.back_on.value, project_id: p.id, assignee_id: p.assignee_id || null });
+}
 export function stageDialog(p, to = '') {
   const d = dialog('qd-stage', `${head(esc(tr('Move {ref} to…', { ref: p.ref })))}
     <form class="qd-body" data-stage-go novalidate>
       <p class="note">${esc(p.name)}</p>
       <div class="field"><label for="qs-stage">${tr('New stage')}</label><select id="qs-stage" name="stage">${ALL_STAGES.filter((s) => s.id !== p.stage).map((s) => `<option value="${esc(s.id)}" ${s.id === to ? 'selected' : ''}>${esc(tr(s.staffLabel || s.label))}</option>`).join('')}</select></div>
+      <div class="field" data-when="closed" hidden><label for="qs-lost">${tr('Why it was lost')}</label><input id="qs-lost" name="lost_reason" maxlength="500" value="${esc(p.internal?.lost_reason || '')}" placeholder="${esc(tr('e.g. price, lead time, went with the builder'))}"></div>
+      <div class="field" data-when="on_hold" hidden><label for="qs-back">${tr('Come back to it on')}</label><input id="qs-back" name="back_on" type="date"><span class="hint">${tr('A task for that day, so the project is not forgotten.')}</span></div>
       <div class="field"><label for="qs-note">${tr('Note to client')}</label><textarea id="qs-note" name="note" rows="2"></textarea></div>
       <div class="field"><label for="qs-due">${tr('Next update by')}</label><input id="qs-due" name="due" type="date" value="${esc(dayOf(p.due_at))}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
       <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Tell the client (email and portal)')}</span></label>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Move')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>`);
   bindClose(d);
-  const f = $('form', d); f.stage.focus();
+  const f = $('form', d); f.stage.focus(); bindStageExtras(f);
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (lostMissing(f)) { f.lost_reason.setAttribute('aria-invalid', 'true'); f.lost_reason.focus(); toast(tr('Say in a word why it was lost.'), { tone: 'error' }); return; }
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try {
       await store.setStage(p.id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, due_at: f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null });
+      await saveStageExtras(p, f);
       d.close();
-      toast(tr(f.visible.checked ? 'Stage updated. Client notified.' : 'Stage updated (hidden from client).'), { tone: 'ok' });
+      toast(tr(f.visible.checked ? 'Stage updated. The client sees it in the portal.' : 'Stage updated (hidden from client).'), { tone: 'ok' });
     } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   return d;
@@ -242,10 +256,23 @@ export function bindKeys(getUser) {
     n = 0;
     if (e.key === 'g') g = Date.now();
     else if (e.key === 'n') n = Date.now();
+    else if (/^#\/mail/.test(location.hash)) mailKey(e);
   });
 }
+// In Email only: J and K walk the list, R / A answer, E closes, P files on a project. Each presses the button on the screen.
+function mailKey(e) {
+  const k = e.key.toLowerCase();
+  if (k === 'j' || k === 'k') {
+    const rows = [...document.querySelectorAll('.mx-list .mx-row[data-thread]')], on = rows.indexOf(document.activeElement), sel = rows.findIndex((r) => r.classList.contains('is-sel'));
+    const from = on >= 0 ? on : sel, to = rows[from < 0 ? 0 : from + (k === 'j' ? 1 : -1)];
+    if (to) { e.preventDefault(); to.click(); to.focus(); }
+    return;
+  }
+  const b = document.querySelector({ r: '[data-mx-read] [data-mx-act="reply"]', a: '[data-mx-read] [data-mx-act="replyAll"]', e: '[data-mx-read] [data-mx-handled]', p: '[data-mx-read] [data-mx-pin]' }[k] || 'none');
+  if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
+}
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

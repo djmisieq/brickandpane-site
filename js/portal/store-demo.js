@@ -193,6 +193,7 @@ const demoDeals = () => [
     contact: { name: 'Sam Taylor', email: 'sam@example.com', phone: '', company: '', address: '', postcode: '' } },
 ];
 
+const UNCLEAR = 'The mail server did not confirm, so this email may already have gone. Check the Sent folder in Zimbra before you send it again.';
 export const store = {
   mode: 'demo',
   onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
@@ -553,6 +554,7 @@ export const store = {
   // Mail in demo mode: a few made-up mails, matched to projects the way mail_list does it (migration 0035).
   async listMail({ pid = null, unassigned = false } = {}) {
     const s = load(); needStaff(s); demoMail(s);
+    if (s.mailBroken) throw new Error('We can’t reach the portal right now. Check your connection and try again.');
     const addrs = (m) => [m.from_addr, ...m.to_addrs, ...m.cc_addrs].map((a) => a.toLowerCase());
     const known = [
       ...s.members.map((mb) => ({ addr: s.users.find((u) => u.id === mb.user_id && u.role !== 'staff')?.email, pid: mb.project_id })),
@@ -571,8 +573,11 @@ export const store = {
   },
   // Sending in demo mode: nothing leaves the browser; the mail is filed on the project like a sent one, with its
   // attachments as references (as mail-send keeps them, migration 0059).
-  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false }) {
+  async sendMail({ from, to, cc = '', subject, text, reply_to = null, forward_of = null, project_id = null, attachments = [], full_reply = null, confirm, known = [], check_reply = false, send_anyway = false, send_id = null }) {
     const s = load(); const u = needStaff(s); demoMail(s);
+    // Mirrors mail-send (0085): the same press again never sends twice; "mailUnclear" is a mail server that does not confirm.
+    if (send_id && (s.mailSends || []).includes(send_id)) throw Object.assign(new Error(UNCLEAR), { unclear: true });
+    if (s.mailUnclear) { s.mailUnclear = false; s.mailSends = [...(s.mailSends || []), send_id]; save(s); throw Object.assign(new Error(UNCLEAR), { unclear: true }); }
     if (confirm !== true) throw new Error('Tick that you checked the recipients and the text.');
     // Mirrors mail_reply_check() (0084).
     if (reply_to && check_reply && !send_anyway) {
@@ -648,6 +653,38 @@ export const store = {
   async clientDecideHandover(docId, okay, note = '') { const s = load(); const h = (s.handovers || []).filter((x) => x.document_id === docId).pop(); if (!h) throw new Error('That handover record is not there.'); if (!okay && String(note).trim().length < 3) throw new Error('Write what is wrong.'); Object.assign(h, { client_decision: okay ? 'confirmed' : 'issues', client_note: String(note).trim() || null, client_decided_at: now() }); save(s); },
   async setMyMailboxShared(on) { const s = load(); needStaff(s); s.mailShared = !!on; save(s); },
   async myMailBoxes() { const s = load(), my = me(s); return (await store.mailAccounts()).map((a) => a.address).filter((a) => /^contact@/i.test(a) || (my?.email && a.toLowerCase() === my.email.toLowerCase())); },
+  async portalWaiting() {
+    const s = load(); needStaff(s); const staff = new Set(s.users.filter((u) => u.role === 'staff').map((u) => u.id)), out = [];
+    s.projects.filter((p) => !p.archived_at).forEach((p) => {
+      const mine = [
+        ...s.messages.filter((m) => m.project_id === p.id && !m.internal && !staff.has(m.author_id)).map((m) => ({ kind: 'message', body: m.body, by: m.author_id, at: m.created_at })),
+        ...(s.changes || []).filter((c) => c.project_id === p.id && c.status === 'proposed' && !staff.has(c.raised_by)).map((c) => ({ kind: 'change', body: c.title, by: c.raised_by, at: c.created_at })),
+        ...s.documents.filter((d) => d.project_id === p.id && d.kind === 'client_upload' && Date.parse(d.created_at) > Date.parse(p.created_at) + 36e5).map((d) => ({ kind: 'file', body: d.title, by: d.uploaded_by, at: d.created_at })),
+      ];
+      const settled = [s.internal[p.id]?.portal_done_at, ...s.messages.filter((m) => m.project_id === p.id && !m.internal && staff.has(m.author_id)).map((m) => m.created_at), ...(s.mail || []).filter((m) => m.direction === 'out' && m.project_id === p.id).map((m) => m.sent_at)].filter(Boolean).sort().pop() || '';
+      const open = mine.filter((x) => x.at > settled && Date.now() - Date.parse(x.at) < 60 * 864e5).sort((a, b) => a.at.localeCompare(b.at));
+      if (open.length) out.push({ project_id: p.id, kind: open[0].kind, body: open[0].body, who: s.users.find((u) => u.id === open[0].by)?.full_name || 'Client', at: open[0].at, n: open.length, due_at: new Date(Date.parse(open[0].at) + 864e5).toISOString() });
+    });
+    return out;
+  },
+  async portalReaders(pid, addrs) {
+    const s = load(); needStaff(s); const set = new Set((addrs || []).map((a) => a.toLowerCase())), waiting = (await this.portalWaiting()).some((x) => x.project_id === pid);
+    return s.members.filter((m) => m.project_id === pid).map((m) => s.users.find((u) => u.id === m.user_id)).filter((u) => u && u.role !== 'staff' && set.has(u.email.toLowerCase())).map((u) => ({ who: u.full_name || u.email, waiting }));
+  },
+  async portalAnswer(pid, answer, addrs) { if (!(await this.portalReaders(pid, addrs)).length) throw new Error('Nobody this email went to reads this project in the portal.'); await this.addMessage(pid, answer, false); },
+  async quotedProjects() { const s = load(); return [...new Set(s.documents.filter((x) => x.kind === 'quote' && x.visible_to_client && !x.superseded_at).map((x) => x.project_id))]; },
+  async portalDone(pid) { const s = load(); needStaff(s); (s.internal[pid] ||= {}).portal_done_at = now(); save(s); },
+  async recordAcceptance(docId, mailId) {
+    const s = load(); const u = needStaff(s); const d = s.documents.find((x) => x.id === docId), m = (s.mail || []).find((x) => x.id === mailId);
+    if (!d || d.kind !== 'quote' || d.superseded_at || d.approval !== 'pending') throw new Error('This quotation is not waiting for an answer.');
+    if (!m || m.direction !== 'in') throw new Error('Choose the client’s email that accepts it.');
+    d.approval = 'approved'; s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision: 'approved', comment: `Accepted by email on ${m.sent_at.slice(0, 10)} (${m.from_addr})`, on_behalf: false, actor_id: u.id, created_at: now() });
+    const pr = s.projects.find((x) => x.id === d.project_id);
+    if (['submitted', 'in_review', 'clarification', 'quote_issued'].includes(pr.stage)) { s.events.push({ id: uid(), project_id: pr.id, from_stage: pr.stage, to_stage: 'accepted', note: 'Quotation accepted.', visible_to_client: true, actor_id: null, created_at: now() }); pr.stage = 'accepted'; pr.stage_changed_at = now(); }
+    s.tasks ||= []; s.tasks.push({ id: uid(), title: 'Confirm the order with the client', kind: 'call', due_on: null, assignee_id: pr.assignee_id || null, project_id: pr.id, created_at: now(), checklist: [] });
+    save(s);
+  },
+  async mailHealth() { const s = load(); needStaff(s); return s.mailHealth || (await store.mailAccounts()).map((a) => ({ address: a.address, last_ok_at: a.last_run_at, failing: false })); },
   async mailUnfetched() { const s = load(); needStaff(s); return s.mailUnfetched || []; },
   async mailUnfetchedChecked(id) { const s = load(); needStaff(s); s.mailUnfetched = (s.mailUnfetched || []).filter((x) => x.id !== id); save(s); },
   async snoozeMail(tid, until) { const s = load(); const u = needStaff(s); s.mailSnooze ||= {}; if (until) s.mailSnooze[tid] = { until, at: now() }; else delete s.mailSnooze[tid]; (s.mailLog ||= []).unshift({ tid, at: now(), actor: u.full_name, kind: until ? 'snoozed' : 'woken', data: until ? { until } : {} }); save(s); },
@@ -796,7 +833,7 @@ export const store = {
   async setMemberRole(pid, uid, role) { const s = load(); needStaff(s); const m = s.members.find((x) => x.project_id === pid && x.user_id === uid); if (!m) throw new Error('Not saved: you cannot change this project.'); m.role = role; save(s); },
   async removeMember(pid, uid) { const s = load(); needStaff(s); s.members = s.members.filter((x) => !(x.project_id === pid && x.user_id === uid)); save(s); },
   async cancelInvite(id) { const s = load(); needStaff(s); s.invites = (s.invites || []).filter((x) => x.id !== id); save(s); },
-  async sendInviteEmailById(id) { const s = load(); needStaff(s); const i = (s.invites || []).find((x) => x.id === id); if (i) i.emailed_at = now(); save(s); },
+  async sendInviteEmailById(id) { const s = load(); needStaff(s); const i = (s.invites || []).find((x) => x.id === id); if (i?.emailed_at && Date.now() - new Date(i.emailed_at) < 600e3) throw new Error('This invitation went a moment ago. Wait ten minutes before you send it again.'); if (i) i.emailed_at = now(); save(s); },
   async sendInviteEmail(pid, email) { const s = load(); const i = (s.invites || []).find((x) => x.project_id === pid && x.email.toLowerCase() === email.trim().toLowerCase()); if (i) await this.sendInviteEmailById(i.id); },
   async inviteMember(pid, email, role) {
     const s = load(); const u = need(s);

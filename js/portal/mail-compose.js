@@ -191,32 +191,43 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const from = (m && own && rcpts.includes(low(own))) ? own : m && has(m.account) ? m.account : m && m.direction === 'out' && has(m.from_addr) ? m.from_addr : own || boxes.find((b) => /^contact@/i.test(b)) || boxes[0] || '';
   const who = m ? (m.from_name || m.from_addr) : '';
   const subj = String(m?.subject || '');
-  const quote = (t) => String(t || '').split('\n').map((l) => `> ${l}`).join('\n');
+  // The history under an answer: a very long one is cut, the server takes 50,000 characters.
+  const cut = (t, n) => { const s = String(t || ''); return s.length > n ? `${s.slice(0, n).replace(/\n[^\n]*$/, '')}\n[${tr('… earlier text left out')}]` : s; };
+  const quote = (t) => cut(t, 20000).split('\n').map((l) => `> ${l}`).join('\n');
+  let answersTo = null;
   let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0; // a new email may come written (an order to a supplier)
   if (m && (mode === 'reply' || mode === 'replyAll')) {
     // Relative to me, not to where the CRM filed it (BP-K-63): the answer goes to whoever wrote it — a colleague too —
     // unless I wrote it, then to the people I wrote to. Mine = the mailbox I send from and my own address.
     const mine = (a) => low(a) === low(from) || (myEmail && low(a) === myEmail);
-    toL = mine(m.from_addr) ? (m.to_addrs || []).filter((a) => !mine(a)) : [m.from_addr];
+    // Where the sender asked for answers (Reply-To, 0085): a form or a tender system writes from an address nobody reads.
+    const asked = (m.reply_to_addrs || []).filter((a) => EMAIL.test(a) && !OUR.test(a) && !mine(a));
+    toL = mine(m.from_addr) ? (m.to_addrs || []).filter((a) => !mine(a)) : asked.length ? asked : [m.from_addr];
+    if (asked.length && !mine(m.from_addr)) answersTo = { from: m.from_addr, to: asked };
     if (!toL.length) toL = [...(m.to_addrs || [])];
     if (mode === 'replyAll') ccL = uniq([...(m.to_addrs || []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => low(t) === low(a)));
     subject = /^\s*re\s*:/i.test(subj) ? subj : `Re: ${subj}`;
     text = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`;
   } else if (m && mode === 'forward') {
     subject = /^\s*(fwd?|fw)\s*:/i.test(subj) ? subj : `Fwd: ${subj}`;
-    text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${m.body_text || ''}`;
+    text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${cut(m.body_text, 45000)}`;
   }
   // The person's signature goes under what they write, above the quoted email (BP-K-10).
   if (signature) text = mode === 'new' ? `${text}\n\n-- \n${signature}` : `\n\n-- \n${signature}${text}`;
   if (lead) text = lead + text;
-  const project = pid || (m?.projects || [])[0] || m?.project_id || null;
+  // The project of the email. Several fit when the same person has more than one: then the person chooses, open ones first.
+  const list0 = pid || !m ? [] : await store.listProjects().catch(() => []);
+  const fit = (m?.projects || []).map((id) => list0.find((p) => p.id === id)).filter(Boolean), openFit = fit.filter((p) => !p.archived_at && !['closed', 'completed'].includes(p.stage));
+  const project = pid || m?.manual_project || m?.project_id || (fit.length < 2 ? (m?.projects || [])[0] : openFit.length === 1 ? openFit[0].id : null) || null;
+  const askProject = project || fit.length < 2 ? null : (openFit.length ? openFit : fit).map((p) => ({ id: p.id, label: `${p.ref} · ${p.name}` }));
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   st = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
     // Someone waits for our answer here: the check screen asks whether this is the full one (0078). A supplier needs no tick.
     asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && !m.queue.reason.startsWith('supplier_'), full: false,
-    thread: thread || (m ? m.id : null), threadIds: threadIds || null, seenIds: seenIds || threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
+    thread: thread || (m ? m.id : null), threadIds: threadIds || null, seenIds: seenIds || threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward' && !(m.attachments[a.index] || {}).inline])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
+  Object.assign(st, { answersTo, askProject, send_id: crypto.randomUUID() });
   sentHook = onSent;
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
   saveDraft(); open();
@@ -319,7 +330,7 @@ function attsHtml(docs0) {
       : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
     ${hid ? `<p class="hint">${tr('{n} documents for the client are hidden: this email goes to a supplier.', { n: hid })} <button type="button" class="linkish" data-mx-alldocs>${tr('Show all')}</button></p>` : st.forSupplier && st.allDocs ? `<p class="mx-warn">${tr('Careful: a client quotation shows the client’s prices to the supplier.')}</p>` : ''}
     ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
-    <div class="mx-att-up"><label class="btn btn-sm btn-ghost">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple hidden></label>
+    <div class="mx-att-up"><label class="btn btn-sm btn-ghost mx-upl">${MI.clip}<span>${tr('Attach from the computer')}</span><input type="file" data-mx-upload multiple class="visually-hidden"></label>
       <span class="hint">${tr(st.project_id ? 'The file goes into the project’s Documents (team only) and is attached from there: one copy.' : 'Choose the project first: the file is kept in its Documents and attached from there.')}</span></div>
   </fieldset>`;
 }
@@ -350,8 +361,9 @@ function draw() {
       ${st.showCc ? rcptField('cc', 'Cc') : ''}
       <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
       <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="10" placeholder="${esc(tr('Write your message…'))}">${esc(st.text)}</textarea></div>
+      ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}</span></label>`).join('')}</fieldset>` : ''}
       <div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>
-      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : ''}
+      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : `<p class="hint">${tr('No templates yet. Add them in Email, under Settings.')}</p>`}
       <div data-mx-atts-slot>${attsHtml(st.project_id ? null : [])}</div>
       <label class="consent mx-copy"><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     </div>
@@ -368,6 +380,12 @@ function draw() {
 }
 function bindAtts(panel) {
   // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
+  // Said before the file window opens, not after a file has been picked.
+  $('[data-mx-upload]', panel)?.addEventListener('click', (e) => {
+    if (st.project_id) return;
+    e.preventDefault(); toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' });
+    const p = $('.mx-c-project input[data-linker-input]', panel); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true });
+  });
   $('[data-mx-upload]', panel)?.addEventListener('change', async (e) => {
     const files = [...e.target.files]; e.target.value = '';
     if (!files.length) return;
@@ -389,7 +407,7 @@ function bindAtts(panel) {
 function bind(panel) {
   const f = $('[data-mx-form]', panel);
   const saved = $('[data-mx-saved]', panel);
-  const touch = () => { st.touched = true; saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
+  const touch = () => { st.touched = true; st.send_id = crypto.randomUUID(); saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
   f.from.addEventListener('change', () => { st.from = f.from.value; touch(); });
   f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
   f.text.addEventListener('input', () => { st.text = f.text.value; touch(); });
@@ -408,6 +426,7 @@ function bind(panel) {
   lk.addEventListener('linker:pick', (e) => { st.project_id = e.detail.id; st.project_label = e.detail.label; touch(); redrawAtts(panel); });
   $('[data-linker-input]', lk).addEventListener('input', (e) => { if (!e.target.value.trim() && st.project_id) { st.project_id = null; st.project_label = ''; touch(); redrawAtts(panel); } });
   bindAtts(panel);
+  $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; commitTyped(f); touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
   // A template fills the text above the quoted history (BP-K-10).
   $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
@@ -481,15 +500,23 @@ async function toReview() {
   if (!commitTyped(f)) return;
   if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
   if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
+  if (st.askProject && st.askedProject == null && !st.project_id) { const box = $('[data-mx-askp]', wrap); box?.classList.add('is-invalid'); box?.scrollIntoView({ block: 'center' }); $('input', box)?.focus({ preventScroll: true }); toast(tr('Choose the project this email is about, or “None of them”.'), { tone: 'error' }); return; }
   docsNow = await loadDocs(st.project_id);
   const projSet = await projectAddrs(st.project_id);
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
+  // Does one of them read this project in the portal (0088)? Ticked when they asked something there and wait for it.
+  const inPortal = st.project_id && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(st.project_id, [...st.to, ...st.cc]).catch(() => []) : [];
   if (!wrap) return;
+  const key = inPortal.length ? `${st.project_id}|${inPortal.map((r) => r.who).join()}` : '';
+  if (st.portalKey !== key) { st.portalKey = key; st.toPortal = inPortal.some((r) => r.waiting); }
+  st.portalWho = inPortal.map((r) => r.who);
   st.step = 'review'; st.replyOk = false; draw();
 }
 
 // What the person wrote themselves: before the quoted or forwarded email, without "> " lines.
 const ownText = (text) => String(text || '').split(/^\s*(?:-{4,}.*-{4,}|On .{4,200} wrote:)\s*$/m)[0].replace(/^\s*>.*$/gm, '').trim();
+// The answer alone, for the portal: without the signature and the email it answers.
+const answerText = (text) => ownText(text).split(/^-- ?$/m)[0].trim();
 function drawReview(panel) {
   const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
   const asks = st.asksFull && [...st.to, ...st.cc].some((a) => !OUR.test(a));
@@ -498,7 +525,10 @@ function drawReview(panel) {
   const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = [...st.to, ...st.cc].some((a) => !OUR.test(a)) && !st.forSupplier;
   const offers = client ? quotesIn.filter(isOffer) : [];
   const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${esc(a)}</span>`).join(' ');
+  const tooMuch = total > LIMIT || files.length > 10;
   const warns = [
+    st.answersTo && st.answersTo.to.some((a) => st.to.includes(a)) ? tr('The answer goes to {to}: the sender, {from}, asked for answers there.', { to: st.answersTo.to.join(', '), from: st.answersTo.from }) : '',
+    files.length > 10 ? tr('Up to 10 attachments.') : '',
     !st.subject.trim() ? tr('There is no subject.') : '',
     !ownText(st.text) ? tr('There is no message of your own.') : '',
     total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
@@ -524,15 +554,17 @@ function drawReview(panel) {
       ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
       ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
+      ${(st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('{who} sees your text under Messages, without the files and the quoted email. No second email goes out.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
       <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
     </div>
     <footer class="mx-c-foot">
       <button type="button" class="btn btn-sm btn-ghost" data-mx-edit>${MI.pen}<span>${tr('Edit')}</span></button>
-      <button type="button" class="btn" data-mx-send>${MI.send}<span>${tr('Send now')}</span></button>
+      <button type="button" class="btn" data-mx-send ${tooMuch ? 'disabled' : ''}>${MI.send}<span>${tr('Send now')}</span></button>
     </footer>
   </div>`;
   $('[data-mx-x]', panel).addEventListener('click', () => close());
   $('[data-mx-edit]', panel).addEventListener('click', () => { st.step = 'edit'; draw(); });
+  $('[data-mx-toportal]', panel)?.addEventListener('change', (e) => { st.toPortal = e.target.checked; saveDraft(); });
   $('[data-mx-fullreply]', panel)?.addEventListener('change', (e) => { st.full = e.target.checked; saveDraft(); });
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
@@ -551,6 +583,7 @@ function drawReview(panel) {
       $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send anyway'); btn.focus({ preventScroll: true });
     };
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
+    payload.send_id = st.send_id ||= crypto.randomUUID();
     if (st.forward_of) payload.forward_of = st.forward_of;
     if (asks) payload.full_reply = !!st.full;
     if (files.length) payload.attachments = files.map((a) => a.ref);
@@ -562,7 +595,17 @@ function drawReview(panel) {
       if (res?.conflict) { held(res.conflict); return; }
       const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (after) Promise.resolve(after()).catch(() => {});
-    } catch (err) { btn.disabled = false; btn.removeAttribute('aria-busy'); toast(tr(err.message), { tone: 'error' }); }
+      // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
+      if (st0.toPortal && (st0.portalWho || []).length && answerText(st0.text)) store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
+    } catch (err) {
+      btn.disabled = false; btn.removeAttribute('aria-busy');
+      if (!err.unclear) { toast(tr(err.message), { tone: 'error' }); return; }
+      // It may have gone: said here and kept on the screen; pressing Send once more is then the person's own decision.
+      st.send_id = crypto.randomUUID(); saveDraft();
+      $('[data-mx-held-note]', panel)?.remove();
+      $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<ul class="mx-warn" role="alert" data-mx-held-note><li>${esc(tr(err.message))}</li></ul>`);
+      $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send again');
+    }
   });
   drawPens();
   $('#mx-c-h', panel).focus({ preventScroll: true });

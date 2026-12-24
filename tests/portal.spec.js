@@ -344,7 +344,7 @@ test('CRM: opens on Email, on who waits for us; the board is one click away and 
   await expect(page.locator('h1')).toHaveText('Email');
   await expect(page).toHaveURL(/admin\.html#\/mail$/);
   await expect(page.locator('[data-mx-queue="us"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.side-nav a.is-on')).toHaveText('Email');
+  await expect(page.locator('.side-nav a.is-on .side-t')).toHaveText('Email');
   await expect(page.locator('.side-nav a.is-on')).toBeVisible(); // on a phone too: on the bar, not under "More"
   await (await crmNav(page, '#/today')).click();
   await expect(page.locator('h1')).toHaveText('Today');

@@ -8,6 +8,7 @@
 import { store } from './store.js';
 import { ALL_STAGES, STAGES, esc, fmtDay, fmtMoney, stageBadge, stageLabel, noteTitle, noteBody, $, $$, toast, softDelete, looksAfter } from './core.js';
 import { tr } from './i18n.js';
+import { waitingNow, portalHref, portalLate, portalKind } from './mail.js';
 import { loadTasks, item as taskItem, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { names } from './linker.js';
 import { BOOKING_KINDS, WAITING, t } from './project.js';
@@ -38,6 +39,11 @@ export async function myWorkView(app, nav, user) {
     ['later', 'Later', open.filter((t) => t.due_on > wk)],
     ['nodate', 'No date', open.filter((t) => !t.due_on)],
   ];
+  // Tasks the CRM made on a project nobody looks after yet: nobody's list had them (audit 24.12.2026).
+  const nobody = (tasks || []).filter((t) => !t.assignee_id && !t.created_by);
+  // Emails and portal messages waiting for this person's answer, the same ones as in Email under "Mine".
+  const waits = await waitingNow().then(({ threads, portal }) => [...threads.filter((t) => t.assignee === whose || t.projects.some((id) => looksAfter(pOf(id), whose))).map((t) => ({ href: `#/mail/${t.id}`, late: t.late, title: `${t.party}: ${t.subject || tr('(no subject)')}`, sub: t.projects.map((id) => pOf(id)?.ref).filter(Boolean).join(', ') || tr('Not on a project'), at: t.since })),
+    ...portal.filter((x) => pOf(x.project_id) && looksAfter(pOf(x.project_id), whose)).map((x) => ({ href: portalHref(x), late: portalLate(x), title: `${x.who}: ${String(x.body || '').slice(0, 90)}`, sub: `${pOf(x.project_id).ref} · ${portalKind(x)}`, at: x.at }))].sort((a, b) => String(a.at).localeCompare(String(b.at)))).catch(() => []);
   const given = (tasks || []).filter((t) => t.created_by === whose && t.assignee_id && t.assignee_id !== whose);
   const myProjects = projects.filter((p) => looksAfter(p, whose) && !['completed', 'closed'].includes(p.stage));
   // Handing over moves the first place only: on a project they share, the other owner stays where they are.
@@ -57,7 +63,9 @@ export async function myWorkView(app, nav, user) {
     <div class="work-grid">
       <div data-tasks data-project="" data-request="">
         <form class="quick-task" data-quick-task novalidate><span class="qt-ic" aria-hidden="true">${ICON.plus}</span><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
+        ${waits.length ? `<section class="today-sec" id="mw-mail"><h2 class="panel-h">${tr('Waiting for our answer')} <span class="today-n">${waits.length}</span></h2><ul class="today-list">${waits.map((x) => `<li><a class="today-row${x.late ? ' is-late' : ''}" href="${esc(x.href)}"><span class="today-t">${esc(x.title)}</span><span class="today-s">${esc(x.sub)}</span><span class="today-age">${esc(fmtDay(x.at))}</span></a></li>`).join('')}</ul></section>` : ''}
         ${buckets.map(([id, name, arr]) => `<section class="today-sec${arr.length ? '' : ' is-empty'}" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
+        ${nobody.length ? `<section class="today-sec" id="mw-nobody"><h2 class="panel-h">${tr('Nobody’s yet')} <span class="today-n">${nobody.length}</span></h2>${list(nobody, '')}</section>` : ''}
         <section class="today-sec${given.length ? '' : ' is-empty'}" id="mw-given"><h2 class="panel-h">${tr('Given to others')} <span class="today-n">${given.length}</span></h2>${list(given, 'Nothing given to others.')}</section>
       </div>
       <div>

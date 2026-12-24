@@ -1349,6 +1349,10 @@ async function hubAct(a, v, q) {
     if (a === 'send-mail') {
       const pid = projectOf(q), pr = projectsList.find((p) => p.id === pid), d = await currentOffer(pid, q.id);
       if (!d) { toast(totals(q).net > 0 ? t('The PDF is not on the project. Save the send with “Put it on project” ticked first.', 'PDF nie jest w projekcie. Najpierw zapisz wysyłkę z zaznaczonym „Wstaw do projektu”.') : t('This quote has no prices yet, so it is not a quotation to send.', 'Ta oferta nie ma jeszcze cen, więc nie ma czego wysłać.'), { tone: 'error' }); return; }
+      // The client wrote to us: the quotation goes as the answer, in the same conversation, not as a new one beside it.
+      const who = String(q.email || '').trim().toLowerCase();
+      const came = who && store.listMail ? (await store.listMail({ pid }).catch(() => [])).filter((m) => m.direction === 'in' && !m.spam_at && ((m.manual_project || m.project_id) ? (m.manual_project || m.project_id) === pid : (m.projects || []).length < 2) && String(m.from_addr || '').toLowerCase() === who && Date.now() - Date.parse(m.sent_at) < 90 * 864e5).sort((x, y) => String(y.sent_at).localeCompare(String(x.sent_at)))[0] : null;
+      if (came) { await compose({ mode: 'reply', m: came, pid, pidLabel: pr ? `${pr.ref} · ${pr.name}` : '', lead: offerText(d), attach: [d.id] }); return; }
       await compose({ mode: 'new', to: q.email || '', pid, pidLabel: pr ? `${pr.ref} · ${pr.name}` : '', subject: d.title, text: offerText(d), attach: [d.id] });
       return;
     }

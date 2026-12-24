@@ -1,7 +1,7 @@
 // Client project portal: dashboard, project detail, new project, settings.
 import { store } from './store.js';
 import { SYSTEMS, MATERIALS, stage, esc, fmtDay, ago, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
-import { route, renderAppBar, pipeline, nowCard, tabs, overviewPanel, documentsPanel, changesPanel, messagesPanel, timelinePanel, bindDetail, counts } from './ui.js';
+import { route, renderAppBar, pipeline, nowCard, tabs, overviewPanel, documentsPanel, changesPanel, messagesPanel, timelinePanel, bindDetail, counts, quoteByEmail, QUOTE_BY_EMAIL } from './ui.js';
 import { tr, LANG } from './i18n.js';
 import { readList, clearList } from '../openings-list.js';
 import { layoutName } from '../layouts.js';
@@ -50,7 +50,7 @@ async function dashboard() {
   const aud = audienceOf(user);
   const home = aud === 'home';
   document.title = `${tr(home ? 'Your orders' : 'Your projects')} | Brick & Pane`;
-  const [projects, enquiries] = await Promise.all([store.listProjects(), store.myEnquiries ? store.myEnquiries() : []]);
+  const [projects, enquiries, quoted] = await Promise.all([store.listProjects(), store.myEnquiries ? store.myEnquiries() : [], store.quotedProjects ? store.quotedProjects().catch(() => null) : null]);
   const you = projects.filter((p) => stage(p.stage).court === 'you');
   const us = projects.filter((p) => stage(p.stage).court === 'us');
   const done = projects.filter((p) => ['completed', 'closed'].includes(p.stage));
@@ -60,7 +60,7 @@ async function dashboard() {
       <h3 class="pcard-name">${esc(p.name)}</h3>
       <p class="pcard-loc">${esc(p.location)}</p>
       ${home ? tracker(p.stage) : progressBar(p.stage)}
-      <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(clientNext(p, aud))}</p>
+      <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(quoteByEmail(p, quoted) ? tr(QUOTE_BY_EMAIL) : clientNext(p, aud))}</p>
       <div class="pcard-foot"><span>${courtLabel(p.stage)}</span><span>${p.due_at && stage(p.stage).court === 'us' ? tr('Update by {date}', { date: fmtDay(p.due_at) }) : tr('Updated {ago}', { ago: ago(p.updated_at) })}</span></div>
     </a>`;
   app.innerHTML = `
@@ -78,7 +78,7 @@ async function dashboard() {
         ${you.length ? `<h2 class="list-h">${tr('Needs your action')}</h2><div class="pgrid">${you.map(card).join('')}</div>` : ''}
         <h2 class="list-h">${tr(you.length ? (home ? 'Other orders' : 'Other projects') : (home ? 'All orders' : 'All projects'))}</h2>
         <div class="pgrid">${projects.filter((p) => !you.includes(p)).map(card).join('') || `<p class="note">${tr('Nothing else right now.')}</p>`}</div>`
-      : `<div class="empty"><h2>${tr(home ? 'No orders yet' : 'No projects yet')}</h2><p>${tr(home ? 'Tell us the sizes of your opening, or add a few phone photos. We’ll prepare an individual quote, and you can follow your order here, like an online shop.' : 'Send us drawings, a window schedule or a sketch. You’ll follow every step here, with no need to phone for updates.')}</p><a class="btn" href="#/new">${tr(home ? 'Add your opening' : 'Start a project')}</a></div>`}
+      : `<div class="empty"><h2>${tr(home ? 'No orders yet' : 'No projects yet')}</h2><p>${tr(home ? 'Tell us the sizes of your opening, or add a few phone photos. We’ll prepare an individual quote, and you can follow your order here, like an online shop.' : 'Send us drawings, a window schedule or a sketch. You’ll follow every step here, with no need to phone for updates.')}</p><a class="btn" href="#/new">${tr(home ? 'Add your opening' : 'Start a project')}</a>${user.role === 'staff' || enquiries.length ? '' : `<p class="note" data-other-address>${esc(tr('You are signed in as {email}. If we invited you at another address, sign in with that one: your project is there.', { email: user.email }))}</p>`}</div>`}
     </div>`;
 }
 
@@ -101,17 +101,24 @@ async function detail(id) {
   const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1];
   if (wantTab && ['overview', 'documents', 'changes', 'messages', 'timeline'].includes(wantTab)) { activeTab = wantTab; history.replaceState(history.state, '', location.hash.replace(/[?&]tab=\w+/, '')); }
   const d = await store.getProject(id);
+  // The team looks at a project the way its client does: nothing internal, and nothing to press by mistake.
+  const looking = user.role === 'staff';
+  if (looking) {
+    d.documents = d.documents.filter((x) => x.visible_to_client); d.messages = d.messages.filter((m) => !m.internal); d.events = d.events.filter((e) => e.visible_to_client !== false);
+    d.approvals = d.approvals.filter((a) => d.documents.some((x) => x.id === a.document_id)); d.internal = undefined;
+  }
   document.title = `${d.project.name} | Brick & Pane`;
   const c = counts(d, 'client', user);
   const aud = audienceOf(user);
   app.innerHTML = `
     <div class="container section-tight">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/">${tr(aud === 'home' ? 'Orders' : 'Projects')}</a></li><li aria-current="page">${esc(d.project.ref)}</li></ol></nav>
+      ${looking ? `<p class="callout" style="margin-bottom:1.5rem" data-client-view>${tr('This is what the client sees. Nothing can be changed here.')} <a href="admin.html#/p/${esc(id)}">${tr('Back to the CRM')}</a></p>` : ''}
       <div class="detail-head">
         <div><h1 class="app-h1">${esc(d.project.name)}</h1><p class="note">${esc(d.project.ref)} · ${esc(d.project.location)}</p></div>
       </div>
       <div class="detail-grid">
-        <div>${nowCard(d.project, 'client', aud)}</div>
+        <div>${nowCard(d.project, 'client', aud, d.documents)}</div>
         <div>${pipeline(d.project, d.events, aud)}</div>
       </div>
       ${tabs(activeTab, c)}
@@ -119,6 +126,7 @@ async function detail(id) {
         ${activeTab === 'documents' ? documentsPanel(d, 'client', user) : activeTab === 'changes' ? changesPanel(d, 'client', user) : activeTab === 'messages' ? messagesPanel(d, user) : activeTab === 'timeline' ? timelinePanel(d, 'client', aud) : overviewPanel(d, 'client', aud, user)}
       </div>
     </div>`;
+  if (looking) $$('.tabpanel form', app).forEach((f) => f.remove());
   bindDetail(app, d, (t) => { activeTab = t; detail(id); });
 }
 
@@ -324,7 +332,7 @@ function settings() {
           <div class="field"><label for="s-co">${tr('Practice / company')}</label><input id="s-co" name="company" value="${esc(user.company)}"></div>
         </div>
         <div class="field"><label for="s-ph">${tr('Phone')} <span class="hint">${tr('optional')}</span></label><input id="s-ph" name="phone" type="tel" value="${esc(user.phone || '')}"></div>
-        <fieldset class="field"><legend>${tr('Email notifications')}</legend>
+        <fieldset class="field" ${user.role === 'staff' ? 'hidden' : ''}><legend>${tr('Email notifications')}</legend>
           <label class="consent"><input type="checkbox" name="notify_email" ${user.notify_email ? 'checked' : ''}> <span>${tr('Email me when a project changes stage, a document is shared, an approval is needed or someone replies.')}</span></label>
         </fieldset>
         <div><button class="btn" type="submit">${tr('Save')}</button></div>

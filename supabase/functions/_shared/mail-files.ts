@@ -6,7 +6,7 @@
 //     document (bucket project-files), followed here;
 //   - a project document: bucket project-files.
 // Used by mail-attachment (to show one) and mail-send (to attach them at the moment of sending).
-import { Imap } from './imap.ts';
+import { Imap, ImapError } from './imap.ts';
 import { HOST, safeName, secretName } from './mail-sync.ts';
 import { type AttachmentMeta, attachmentsOf, decodePart } from './mime.ts';
 
@@ -43,7 +43,7 @@ export class Loader {
 
   async mailPart(messageId: string, index: number, max = MAX_OPEN, depth = 0): Promise<Loaded> {
     if (!isUuid(messageId) || !Number.isInteger(index) || index < 0) throw new FileError(400, 'Which attachment?');
-    const { data: m } = await this.db.from('mail_messages').select('id, account_id, folder, uidvalidity, uid, attachments').eq('id', messageId).maybeSingle();
+    const { data: m } = await this.db.from('mail_messages').select('id, account_id, folder, uidvalidity, uid, message_id, attachments').eq('id', messageId).maybeSingle();
     if (!m) throw new FileError(404, 'That email is not in the CRM.');
     const att = (m.attachments as StoredAttachment[] | null)?.[index];
     if (!att) throw new FileError(404, 'That attachment is not on this email.');
@@ -61,10 +61,7 @@ export class Loader {
       return { name: att.name || 'attachment', type: att.type || data.type || typeOfName(att.name || ''), bytes: new Uint8Array(await data.arrayBuffer()) };
     }
     if (m.folder === 'CRM' || !Number(m.uidvalidity)) throw new FileError(404, 'That attachment is not on this email.');
-    const imap = await this.open(m.account_id, m.folder, Number(m.uidvalidity));
-    const uid = Number(m.uid);
-    const parts = attachmentsOf(await imap.bodystructure(uid));
-    if (!parts.length) throw new FileError(404, 'The email is no longer in the mailbox (moved or deleted in Zimbra).');
+    const { imap, uid, parts } = await this.find(m);
     // The part recorded by the sync; if the mail recorded no part (older rows, or a server without BODYSTRUCTURE),
     // the one with the same name and the nearest size.
     let p = att.part ? parts.find((x) => x.part === att.part) : undefined;
@@ -80,6 +77,39 @@ export class Loader {
     const bytes = decodePart(raw, p.enc);
     if (bytes.length > max) throw new FileError(413, 'Too large to open in the CRM: open it in Zimbra.');
     return { name: att.name || p.name, type: att.type || p.type, bytes };
+  }
+
+  // Where the email is now: where the sync saw it, another mailbox that has it too (0066), or another folder of the same
+  // mailbox when someone filed it away in Zimbra (looked up by its Message-ID, read only, and remembered).
+  private async find(m: { id: string; account_id: string; folder: string; uidvalidity: number; uid: number; message_id?: string | null }) {
+    const at = async (account: string, folder: string, uidvalidity: number, uid: number) => {
+      const imap = await this.open(account, folder, uidvalidity);
+      const parts = attachmentsOf(await imap.bodystructure(uid));
+      if (!parts.length) throw new FileError(404, 'The email is no longer in the mailbox (moved or deleted in Zimbra).');
+      return { imap, uid, parts };
+    };
+    let first: unknown;
+    try { return await at(m.account_id, m.folder, Number(m.uidvalidity), Number(m.uid)); } catch (e) { if (!(e instanceof FileError) || e.status === 503) throw e; first = e; }
+    const { data: copies } = await this.db.from('mail_message_boxes').select('account_id, folder, uidvalidity, uid').eq('message_id', m.id);
+    for (const c of (copies ?? []) as { account_id: string; folder: string; uidvalidity: number; uid: number }[]) {
+      try { return await at(c.account_id, c.folder, Number(c.uidvalidity), Number(c.uid)); } catch (e) { if (!(e instanceof FileError)) throw e; }
+    }
+    const id = String(m.message_id ?? '');
+    if (!/^<[\x21-\x7e]+>$/.test(id) || /["\\]/.test(id)) throw first;
+    const box = this.boxes.get(m.account_id);
+    if (!box) throw first;
+    for (const folder of (await box.imap.list().catch(() => [])).slice(0, 60)) {
+      try {
+        const uidvalidity = await box.imap.examine(folder);
+        box.folder = folder; box.uidvalidity = uidvalidity;
+        const uid = (await box.imap.search(`HEADER Message-ID "${id}"`)).pop();
+        if (!uid) continue;
+        const hit = await at(m.account_id, folder, uidvalidity, uid);
+        await this.db.from('mail_message_boxes').upsert({ message_id: m.id, account_id: m.account_id, folder, uidvalidity, uid }, { onConflict: 'account_id,folder,uidvalidity,uid', ignoreDuplicates: true });
+        return hit;
+      } catch (e) { if (!(e instanceof FileError) && !(e instanceof ImapError)) throw e; box.folder = null; }
+    }
+    throw first;
   }
 
   async document(documentId: string, max = MAX_OPEN): Promise<Loaded> {

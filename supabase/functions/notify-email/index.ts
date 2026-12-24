@@ -49,6 +49,9 @@ const FRAME = {
 };
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+// An answer to this email goes to the shared mailbox the CRM reads, not to the technical sender.
+const REPLY_TO = Deno.env.get('REPLY_TO') ?? 'contact@brickandpane.co.uk';
+
 Deno.serve(async (req) => {
   // The caller only says which notification to send. Everything else is read from the database, so a forged
   // request cannot put its own text in an email, and each notification is emailed once, while it is fresh.
@@ -59,6 +62,8 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', n.user_id).single();
   if (!profile?.notify_email) return new Response('opted out', { status: 200 });
+  // The team gets no emails about the portal: what the client writes there waits in Email and on Today (0086).
+  if (profile.role === 'staff') return new Response('staff: in the CRM', { status: 200 });
 
   const { data: user } = await supabase.auth.admin.getUserById(n.user_id);
   const to = user?.user?.email;
@@ -84,7 +89,7 @@ Deno.serve(async (req) => {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), to, subject: title, html }),
+    body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), reply_to: REPLY_TO, to, subject: title, html }),
   });
   if (!res.ok) {
     await supabase.from('notifications').update({ emailed_at: null }).eq('id', n.id); // a retry may send it

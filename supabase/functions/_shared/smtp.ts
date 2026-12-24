@@ -31,6 +31,11 @@ export const fileParams = (name: string) => {
   return { ascii, star: /^[\x20-\x7e]*$/.test(clean) ? '' : `; filename*=UTF-8''${encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` };
 };
 
+// The first email of the conversation and the last ten, one to a line (RFC 5322 3.6.4 and the 998-character limit).
+export const foldRefs = (refs: string) => {
+  const ids = [...new Set(refs.match(/<[^<>\s]+>/g) ?? [])];
+  return (ids.length > 11 ? [ids[0], ...ids.slice(-10)] : ids).join('\r\n ');
+};
 export function buildMessage(m: Mail): string {
   const lines = [
     `From: ${m.fromName ? `${word(m.fromName)} ` : ''}<${addr(m.from)}>`,
@@ -39,7 +44,7 @@ export function buildMessage(m: Mail): string {
     `Subject: ${word(m.subject.replace(/[\r\n]+/g, ' ').trim())}`,
     `Date: ${(m.date ?? new Date()).toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: ${m.messageId}`,
-    ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${[m.references, m.inReplyTo].filter(Boolean).join(' ').trim()}`] : []),
+    ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${foldRefs(`${m.references ?? ''} ${m.inReplyTo}`)}`] : []),
     'MIME-Version: 1.0',
   ];
   const text = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', ...(b64(m.text.replace(/\r?\n/g, '\r\n')).match(/.{1,76}/g) ?? [])];
@@ -57,6 +62,9 @@ export function buildMessage(m: Mail): string {
 export const newMessageId = (from: string) => `<${crypto.randomUUID()}@${from.split('@')[1] || 'brickandpane.co.uk'}>`;
 
 type Conn = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array>; close(): void };
+// Said no (SmtpError), or stopped answering after the whole message was handed over (UnclearError).
+export class SmtpError extends Error {}
+export class UnclearError extends Error {}
 export class Smtp {
   private reader: ReadableStreamDefaultReader<Uint8Array>; private writer: WritableStreamDefaultWriter<Uint8Array>; private buf = '';
   constructor(private conn: Conn) { this.reader = conn.readable.getReader(); this.writer = conn.writable.getWriter(); }
@@ -76,7 +84,7 @@ export class Smtp {
       if (/^\d{3} /.test(line) || /^\d{3}$/.test(line)) return { code: Number(line.slice(0, 3)), text: text.join('\n') };
     }
   }
-  async expect(code: number) { const r = await this.reply(); if (r.code !== code) throw new Error(`SMTP ${r.code}: ${r.text.slice(0, 200)}`); return r; }
+  async expect(code: number) { const r = await this.reply(); if (r.code !== code) throw new SmtpError(`SMTP ${r.code}: ${r.text.slice(0, 200)}`); return r; }
   async cmd(line: string, code: number) { await this.writer.write(enc.encode(`${line}\r\n`)); return this.expect(code); }
   // raw: the message built once by the caller, so the copy appended to "Sent" is byte for byte what went out.
   async send(user: string, pass: string, m: Mail, raw = buildMessage(m)) {
@@ -87,7 +95,9 @@ export class Smtp {
     await this.cmd('DATA', 354);
     // Dot-stuffing: a line that starts with "." gets one more (base64 lines never do, headers might).
     const body = raw.split('\r\n').map((l) => (l.startsWith('.') ? `.${l}` : l)).join('\r\n');
-    await this.writer.write(enc.encode(`${body}\r\n.\r\n`)); await this.expect(250);
+    // Once the whole message is on its way, a lost answer does not mean it was not sent.
+    try { await this.writer.write(enc.encode(`${body}\r\n.\r\n`)); await this.expect(250); }
+    catch (e) { throw e instanceof SmtpError ? e : new UnclearError(String((e as Error)?.message ?? e)); }
     try { await this.cmd('QUIT', 221); } catch { /* the mail is accepted */ }
     try { this.conn.close(); } catch { /* closed */ }
   }

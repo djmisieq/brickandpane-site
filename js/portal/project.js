@@ -9,7 +9,7 @@ import { tr, LANG } from './i18n.js';
 import { pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
 import { loadCosts, costsPanel, bindCosts } from './costs.js';
-import { loadMail, mailPanel, bindMail } from './mail.js';
+import { loadMail, mailPanel, bindMail, waitingThreads, waitingNow, portalHref, portalLate, portalKind } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { SOURCES } from './dashboard.js';
 import { loadProjectCompanies, projectCompaniesBox, bindProjectCompanies, ROLES as CO_ROLES, PERSON_ROLES } from './companies.js';
@@ -19,7 +19,7 @@ import { bindMentions } from './crm-quick.js';
 import { projectFieldsBox, bindProjectFields } from './u3.js';
 import { openingsSheet } from './sheets.js';
 import { parseTSV, gridWant } from './grid.js';
-import { dialog, head, bindClose } from './crm-quick.js';
+import { dialog, head, bindClose, bindStageExtras, lostMissing, saveStageExtras } from './crm-quick.js';
 import { isPhone, invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 
 // The openings schedule as a sheet (Excel audit 28.11.2026), plus a paste box for a whole schedule with headers.
@@ -306,6 +306,10 @@ export async function projectView(app, id, ctx) {
   const previewOwners = store.mode !== 'demo' || sessionStorage.getItem('bp-mail-crm-preview') === '1';
   const owners = previewOwners && store.listProjectOwners ? (await store.listProjectOwners(id))?.filter((o) => staff.some((s) => s.id === o)) ?? null : null;
   document.title = `${p.ref} · ${p.name} | CRM`;
+  // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
+  const portalNow = (await waitingNow().catch(() => ({ portal: [] }))).portal.find((x) => x.project_id === id);
+  const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.late, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
+    .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for our answer since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
   const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
   const watching = watchIds.includes(user.id);
@@ -339,7 +343,7 @@ export async function projectView(app, id, ctx) {
   const tasksFold = fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks);
   app.innerHTML = `
     <div class="container-wide section-tight project-card">
-      <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Pipeline')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
+      <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Projects')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
       <div class="detail-head project-head">
         <div class="ph-title"><h1 class="app-h1">${esc(p.name)}<button type="button" class="icon-btn ph-rename" data-rename aria-label="${esc(tr('Rename the project'))}" title="${esc(tr('Rename the project'))}">${PI.note}</button></h1><p class="note ph-meta"><span class="ph-ref">${esc(p.ref)}</span>${p.location ? ` · ${esc(p.location)}` : ''} · ${headClient(p, d.invites, pco, d.members || [])}</p>
           ${['closed', 'completed'].includes(p.stage) ? `<p class="next-move"><span class="next-l">${tr('Next move:')}</span> ${esc(tr('none: the project is closed'))}</p>` : nextMove(openTasks, wait, staff)}
@@ -362,7 +366,7 @@ export async function projectView(app, id, ctx) {
       <div class="crm-grid">
         <div class="crm-main">
           ${phone ? tasksFold : ''}
-          ${nowCard(p, 'staff')}
+          ${waitStrip}${nowCard(p, 'staff')}
           <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
           <div class="tabpanel" role="tabpanel" id="panel-${activeTab}" aria-labelledby="tab-${activeTab}">${panel}</div>
@@ -371,6 +375,8 @@ export async function projectView(app, id, ctx) {
           <form class="ctl" data-stage novalidate>
             <h2 class="panel-h">${tr('Move stage')}</h2>
             <div class="field"><label for="ctl-stage">${tr('New stage')}</label><select id="ctl-stage" name="stage" required><option value="">${tr('Choose the new stage…')}</option>${ALL_STAGES.filter((s) => s.id !== p.stage).map((s) => `<option value="${s.id}">${esc(tr(s.staffLabel || s.label))}${s.id === suggested ? ` ${tr('(next)')}` : ''}</option>`).join('')}</select><span class="hint">${tr('Current:')} ${esc(tr(stage(p.stage).staffLabel || stage(p.stage).label))}</span></div>
+            <div class="field" data-when="closed" hidden><label for="ctl-lost-why">${tr('Why it was lost')}</label><input id="ctl-lost-why" name="lost_reason" maxlength="500" value="${esc(d.internal?.lost_reason || '')}" placeholder="${esc(tr('e.g. price, lead time, went with the builder'))}"></div>
+      <div class="field" data-when="on_hold" hidden><label for="ctl-back">${tr('Come back to it on')}</label><input id="ctl-back" name="back_on" type="date"><span class="hint">${tr('A task for that day, so the project is not forgotten.')}</span></div>
             <div class="field"><label for="ctl-note">${tr('Note to client')}</label><textarea id="ctl-note" name="note" rows="2" placeholder="${tr('e.g. Quotation Q1 is in Documents.')}"></textarea></div>
             <div class="field"><label for="ctl-next">${tr('Next step for the client (optional)')}</label><input id="ctl-next" name="next_step" maxlength="300" value="" aria-describedby="ctl-next-hint"><span class="hint" id="ctl-next-hint" data-next-hint>${tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.')}</span></div>
             <div class="field"><label for="ctl-due">${tr('Next update by')}</label><input id="ctl-due" name="due" type="date" value="${p.due_at ? esc(new Date(p.due_at).toISOString().slice(0, 10)) : ''}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
@@ -473,6 +479,12 @@ export async function projectView(app, id, ctx) {
   bindTasks(app, user);
   bindProjectCompanies(app, id);
   if (activeTab === 'mail') bindMail(app, id);
+  // Opened from a client's message: the answer is to the client, so the box is set to that and in sight.
+  if (activeTab === 'messages' && /[?&]reply=1/.test(location.hash)) {
+    history.replaceState(history.state, '', location.hash.replace(/[?&]reply=1/, ''));
+    const r = $('.composer-mode input[value="client"]', app); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
+    const box = $('#msg-body', app); box?.scrollIntoView({ block: 'center' }); box?.focus({ preventScroll: true });
+  }
   bindLinkers(app);
   bindReqFiles();
   $$('[data-feed]', app).forEach((b) => b.addEventListener('click', () => { feedFilter = b.dataset.feed; redraw(); }));
@@ -641,9 +653,11 @@ export async function projectView(app, id, ctx) {
     if (openSheet(sf, { title: tr('Move stage'), key: 'stage', focus: '#ctl-stage' })) return; // a phone: the form comes up as a sheet
     sf.scrollIntoView({ block: 'start', behavior: 'smooth' }); sf.stage.focus({ preventScroll: true }); sf.classList.add('is-flash'); setTimeout(() => sf.classList.remove('is-flash'), 1200);
   });
+  bindStageExtras(sf);
   sf.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.stage.value) return invalid(f.stage, tr('Choose the new stage first.'));
+    if (lostMissing(f)) return invalid(f.lost_reason, tr('Say in a word why it was lost.'));
     const due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
     // Closing asks first when work is left (BP-K-04): open tasks, unpaid instalments, a quotation not accepted.
     const closing = ['closed', 'completed'].includes(f.stage.value);
@@ -660,6 +674,7 @@ export async function projectView(app, id, ctx) {
     const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal and gets an email.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
     try {
       await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due });
+      await saveStageExtras(p, f);
       // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
       if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
       // Waiting on follows the stage (BP-K-13): the client's move sets 'the client', ours clears it; another person set by hand stays.

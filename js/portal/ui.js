@@ -41,7 +41,7 @@ export async function renderAppBar(el, user, area) {
     <div class="appbar">
       <div class="${area === 'admin' ? 'container-wide' : 'container'} appbar-inner">
         <a class="appbar-title" href="${home}">${area === 'admin' ? tr('Projects CRM') : tr(user.account_type === 'homeowner' ? 'Your orders' : 'Your projects')}</a>
-        ${area === 'admin' ? `<form class="crm-gsearch" role="search" data-gsearch><label class="visually-hidden" for="crm-gq">${tr('Search the CRM')}</label><input id="crm-gq" name="q" type="search" placeholder="${tr('Search projects, enquiries, quotes')}" autocomplete="off"></form>` : ''}
+        ${area === 'admin' ? `<form class="crm-gsearch" role="search" data-gsearch><label class="visually-hidden" for="crm-gq">${tr('Search the CRM')}</label><input id="crm-gq" name="q" type="search" placeholder="${tr('Search emails, projects, clients, files')}" autocomplete="off" role="combobox" aria-haspopup="listbox"></form>` : ''}
         <div class="appbar-actions">
           ${area === 'portal' ? `<a class="btn btn-sm" href="#/new${route().name === 'p' && route().id ? `/${esc(route().id)}` : ''}">${tr(user.account_type === 'homeowner' ? 'Add your opening' : 'New project')}</a>` : ''}
           <div class="notif">
@@ -55,11 +55,11 @@ export async function renderAppBar(el, user, area) {
               </ul>
             </div>
           </div>
-          <details class="usermenu"><summary aria-label="${esc(user.full_name || user.email)}"><span class="um-av" aria-hidden="true">${esc(String(user.full_name || user.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="um-name">${esc(user.full_name || user.email)}</span></summary>
+          <details class="usermenu"><summary aria-label="${esc(tr('Your account: {name}', { name: user.full_name || user.email }))}"><span class="um-av" aria-hidden="true">${esc(String(user.full_name || user.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="um-name">${esc(user.full_name || user.email)}</span></summary>
             <div class="usermenu-panel">
               ${area === 'admin' ? `<div class="um-head"><span class="um-av" aria-hidden="true">${esc(String(user.full_name || user.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="um-who"><strong>${esc(user.full_name || user.email || '')}</strong><span class="note">${esc(user.email || '')}${user.role === 'staff' ? ` · ${tr('staff')}` : ''}</span></span></div>` : `<span class="note">${esc(user.email || '')}${user.role === 'staff' ? ` · ${tr('staff')}` : ''}</span>`}
               <div class="um-acts">
-              ${area === 'portal' ? `<a href="#/settings">${ic('user')}<span>${tr('Settings')}</span></a>` : `<a href="portal.html">${ic('eye')}<span>${tr('Client view')}</span></a>`}
+              ${area === 'portal' ? `<a href="#/settings">${ic('user')}<span>${tr('Settings')}</span></a>` : `<a href="portal.html${route().name === 'p' && route().id ? `#/p/${esc(route().id)}` : ''}">${ic('eye')}<span>${tr('Client view')}</span></a>`}
               ${user.role === 'staff' && area === 'portal' ? `<a href="${ADMIN}">${ic('board')}<span>${tr('Staff CRM')}</span></a>` : ''}
               </div>
               ${area === 'admin' ? `<label class="consent um-opt"><input type="checkbox" data-keys-on ${(() => { try { return localStorage.getItem('bp-keys-off') === '1' ? '' : 'checked'; } catch { return 'checked'; } })()}> <span>${tr('Letter shortcuts (press ? for the list)')}</span></label>` : ''}
@@ -149,8 +149,10 @@ export function pipeline(project, events, audience = 'trade') {
     </div>`;
 }
 
-export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff' : 'trade') {
+export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff' : 'trade', docs = null) {
   const s = stage(project.stage);
+  // "Accept it in Documents" only when there is a quotation there to accept: one sent by email is answered by email.
+  const noQuote = viewer === 'client' && docs && project.stage === 'quote_issued' && !docs.some((x) => x.kind === 'quote' && !x.superseded_at);
   const court = courtLabel(project.stage, viewer);
   const due = project.due_at && s.court === 'us'
     ? `<li><span>${tr('Next update by')}</span><span>${fmtDay(project.due_at)}</span></li>` : '';
@@ -164,8 +166,8 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
     <section class="now-card ${s.court === 'you' ? 'is-you' : ''}" aria-label="${tr('Current status')}">
       ${audience === 'home' ? tracker(project.stage) : ''}
       <div class="now-head">${stageBadge(project.stage, audience)}${court ? `<span class="court court-${s.court}">${court}</span>` : ''}</div>
-      <p class="now-text">${esc(viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
-      ${clientNextFresh(project) ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>`
+      <p class="now-text">${esc(noQuote ? tr(QUOTE_BY_EMAIL) : viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
+      ${noQuote ? '' : clientNextFresh(project) ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>`
         : viewer !== 'client' && project.next_step ? `<p class="now-next is-stale"><strong>${tr('The client sees the stage text')}:</strong> ${esc(stageText(project.stage, audience))} <span class="note">${tr('(the next step written earlier was for another stage and is not shown to the client)')}</span></p>` : ''}
       <ul class="proof-list">
         ${dates}${due}
@@ -174,6 +176,10 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
       </ul>
     </section>`;
 }
+
+// The same on the project's card in the list: `quoted` = projects with a quotation in Documents (null: not known).
+export const quoteByEmail = (p, quoted) => !!quoted && p.stage === 'quote_issued' && !quoted.includes(p.id);
+export const QUOTE_BY_EMAIL = 'We have sent you a quotation. Answer the email it came with, or write to us in Messages.';
 
 // ---------- tabs ----------
 export function tabs(active, c) {
@@ -236,7 +242,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
             // Staff change a role or take someone off the project (BP-R4-21); the history keeps it.
             const tools = viewer === 'staff' && !staffer ? `<span class="team-tools"><label class="visually-hidden" for="mr-${esc(m.user_id)}">${tr('Role')}</label><select id="mr-${esc(m.user_id)}" data-member-role="${esc(m.user_id)}">${Object.entries(MEMBER_ROLES).map(([k, v]) => `<option value="${k}" ${k === m.role ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select><button type="button" class="btn btn-sm btn-ghost" data-member-del="${esc(m.user_id)}" data-name="${esc(m.user?.full_name || '')}">${tr('Remove')}</button></span>` : `<span class="tag">${esc(role)}</span>`;
             return `<li><span>${esc(m.user?.full_name || m.user?.email || '')}${m.user_id === user?.id ? ` ${tr('(you)')}` : ''}</span>${tools}</li>`; }).join('')}
-          ${(d.invites || []).map((i) => `<li><span>${esc(i.email)}</span><span class="tag">${esc(tr(MEMBER_ROLES[i.role] || i.role))} · ${tr(i.emailed_at ? 'invited by email' : 'waiting to register')}</span>${viewer === 'staff' ? `<span class="team-tools">${i.emailed_at ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-invite-send="${esc(i.id)}">${tr('Send the invitation')}</button>`}<button type="button" class="btn btn-sm btn-ghost" data-invite-del="${esc(i.id)}">${tr('Cancel')}</button></span>` : ''}</li>`).join('')}
+          ${(d.invites || []).map((i) => `<li><span>${esc(i.email)}</span><span class="tag">${esc(tr(MEMBER_ROLES[i.role] || i.role))} · ${i.emailed_at ? `${tr('invited by email')}${viewer === 'staff' ? ` ${fmtDay(i.emailed_at)}` : ''}` : viewer === 'staff' && i.send_email && Date.now() - new Date(i.send_requested_at || i.created_at) > 120e3 ? `<strong>${tr('the email did not go')}</strong>` : tr('waiting to register')}</span>${viewer === 'staff' ? `<span class="team-tools"><button type="button" class="btn btn-sm btn-ghost" data-invite-send="${esc(i.id)}">${tr(i.emailed_at ? 'Send again' : 'Send the invitation')}</button><button type="button" class="btn btn-sm btn-ghost" data-invite-del="${esc(i.id)}">${tr('Cancel')}</button></span>` : ''}</li>`).join('')}
         </ul>
         ${isOwner ? `
           <form class="invite" data-invite>
@@ -358,7 +364,7 @@ export function messagesPanel(d, user) {
       </div>` : ''}
       <label for="msg-body" class="visually-hidden">${tr('Message')}</label>
       <textarea id="msg-body" name="body" rows="3" required enterkeyhint="send" placeholder="${tr(staff ? 'Write to the client…' : 'Write a message…')}"></textarea>
-      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : d.project.assignee?.full_name ? 'Goes to {who} (your contact at Brick & Pane), who gets an email.' : 'Brick & Pane gets an email.', { who: (d.project.assignee?.full_name || '').split(' ')[0] })}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
+      <div class="btn-row"><span class="note composer-hint">${tr(staff ? 'The client will see this and get an email.' : d.project.assignee?.full_name ? 'Goes to {who} (your contact at Brick & Pane) and the team.' : 'Goes to the Brick & Pane team.', { who: (d.project.assignee?.full_name || '').split(' ')[0] })}</span><button class="btn btn-sm" type="submit">${tr(staff ? 'Send to client' : 'Send')}</button></div>
     </form>`;
 }
 
@@ -451,7 +457,7 @@ export function bindDetail(root, d, refresh) {
     try { await store.removeMember(d.project.id, b.dataset.memberDel); toast(tr('Taken off the project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-invite-del]', root).forEach((b) => b.addEventListener('click', async () => { try { await store.cancelInvite(b.dataset.inviteDel); toast(tr('Invitation cancelled.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
-  $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.sendInviteEmailById(b.dataset.inviteSend); toast(tr('Invitation emailed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.sendInviteEmailById(b.dataset.inviteSend); toast(tr('The invitation is on its way.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   // Money in (0055): the date the money arrived is entered by a person; undoing a payment needs a reason.
   $$('[data-paid]', root).forEach((b) => b.addEventListener('click', async () => {
     const x = (d.payments || []).find((y) => y.id === b.dataset.paid); if (!x) return;
@@ -490,7 +496,7 @@ export function bindDetail(root, d, refresh) {
     $('button[type=submit]', composer).textContent = tr(internal ? 'Save internal note' : (radio ? 'Send to client' : 'Send'));
     // Who gets it, by name and address (BP-K-17): the client members of the project, or nobody yet.
     const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => [m.user.full_name, m.user.email].filter(Boolean).join(' · '));
-    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : d.project.assignee?.full_name ? tr('Goes to {who} (your contact at Brick & Pane), who gets an email.', { who: d.project.assignee.full_name.split(' ')[0] }) : tr('Brick & Pane gets an email.');
+    $('.composer-hint', composer).textContent = internal ? tr('Only Brick & Pane staff can see internal notes.') : radio ? (clients.length ? tr('Goes to {who}: they see it in the portal and get an email.', { who: clients.join(', ') }) : tr('Nobody gets it yet: the project has no client in the portal. It waits here for them.')) : d.project.assignee?.full_name ? tr('Goes to {who} (your contact at Brick & Pane) and the team.', { who: d.project.assignee.full_name.split(' ')[0] }) : tr('Goes to the Brick & Pane team.');
     composer.body.placeholder = tr(internal ? 'Internal note — staff only…' : (radio ? 'Write to the client…' : 'Write a message…'));
   };
   if (composer) {

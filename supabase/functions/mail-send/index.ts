@@ -14,7 +14,7 @@
 // Secrets: MAIL_PASSWORD_<BOX> (as mail-sync), optional MAIL_SEND=off to stop all sending, MAIL_APPEND=off to stop
 // the copies in "Sent".
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
-import { buildMessage, type MailFile, newMessageId, Smtp } from '../_shared/smtp.ts';
+import { buildMessage, type MailFile, newMessageId, Smtp, UnclearError } from '../_shared/smtp.ts';
 import { HOST, secretName } from '../_shared/mail-sync.ts';
 import { SentWriter } from '../_shared/imap-append.ts';
 import { replyConflict } from '../_shared/reply-check.ts';
@@ -23,6 +23,7 @@ import { cleanRef, FileError, isUuid, Loader, type Ref } from '../_shared/mail-f
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const ORIGINS = (Deno.env.get('ALLOWED_ORIGIN') ?? 'https://brickandpane.co.uk').split(',').map((s) => s.trim());
 const PER_HOUR = 30;
+const UNCLEAR = 'The mail server did not confirm, so this email may already have gone. Check the Sent folder in Zimbra before you send it again.';
 const MAX_FILES = 10;
 const MAX_TOTAL = 10 * 1024 * 1024;
 
@@ -46,7 +47,18 @@ Deno.serve(async (req) => {
   if (b?.confirm !== true) return reply(400, { error: 'Tick that you checked the recipients and the text.' });
   if (!to.length || to.length + cc.length > 10) return reply(400, { error: 'One to ten recipients.' });
   if (!subject || subject.length > 300) return reply(400, { error: 'Write a subject (up to 300 characters).' });
-  if (!text.trim() || text.length > 50000) return reply(400, { error: 'Write the message.' });
+  if (!text.trim()) return reply(400, { error: 'Write the message.' });
+  if (text.length > 50000) return reply(400, { error: 'The email is too long (over 50,000 characters): delete part of the earlier emails quoted at the bottom.' });
+  // One press of "Send", one number (0085): the same press repeated never sends twice. Older pages send none.
+  const sendId = isUuid(b?.send_id) ? String(b.send_id) : null;
+  const again = async () => {
+    if (!sendId) return null;
+    const { data: was } = await supabase.from('mail_outbox').select('send_state, message_id').eq('send_id', sendId).maybeSingle();
+    if (!was || was.send_state === 'refused') return null;
+    return was.send_state === 'sent' ? { result: 'sent', message_id: was.message_id, repeated: true } : { error: UNCLEAR, unclear: true };
+  };
+  const before = await again();
+  if (before) return reply(200, before);
   const replyTo = b?.reply_to || null, forwardOf = b?.forward_of || null;
   if ((replyTo && !isUuid(replyTo)) || (forwardOf && !isUuid(forwardOf))) return reply(400, { error: 'Which email is this a reply to?' });
   const rawRefs = Array.isArray(b?.attachments) ? b.attachments : [];
@@ -93,11 +105,18 @@ Deno.serve(async (req) => {
 
   const project_id = b?.project_id || null, messageId = newMessageId(acct.address);
   const log = { account: acct.address, to_addrs: to, cc_addrs: cc, subject, body_text: text, reply_to: replyTo, project_id, approved_by: uid, message_id: messageId };
-  // forward_of and attachments are 0059's columns; without them the attempt is still logged (the hourly limit counts it).
-  const logIt = async ({ appended_to, append_error, ...row }: Record<string, unknown>) => {
-    const r = await supabase.from('mail_outbox').insert({ ...row, forward_of: forwardOf, attachments: kept, appended_to: appended_to ?? null, append_error: append_error ?? null });
-    if (r.error) await supabase.from('mail_outbox').insert(row);
-  };
+  // Written down before it goes (the hourly limit counts it too); "failed" until the server says otherwise.
+  const { data: rows, error: logError } = await supabase.from('mail_outbox')
+    .upsert({ ...log, forward_of: forwardOf, attachments: kept, status: 'failed', error: null, send_state: 'sending', send_id: sendId ?? crypto.randomUUID() }, { onConflict: 'send_id', ignoreDuplicates: true }).select('id');
+  if (logError) return reply(200, { error: 'Not sent: the CRM could not write it down. Try again.' });
+  let outboxId = rows?.[0]?.id as string | undefined;
+  if (!outboxId) {
+    // The same press again: after a refusal it may go, and only one of two at once gets the row.
+    const { data: retry } = await supabase.from('mail_outbox').update({ ...log, forward_of: forwardOf, attachments: kept, send_state: 'sending', error: null }).eq('send_id', sendId).eq('send_state', 'refused').select('id');
+    outboxId = retry?.[0]?.id;
+    if (!outboxId) return reply(200, (await again()) ?? { error: UNCLEAR, unclear: true });
+  }
+  const logIt = async (row: Record<string, unknown>) => { await supabase.from('mail_outbox').update(row).eq('id', outboxId); };
   const mail = { from: acct.address, fromName: `${prof.full_name ? `${prof.full_name} · ` : ''}Brick & Pane`, to, cc, bcc: b?.copy_me === true ? [acct.address] : [], subject, text, inReplyTo, references: refsHeader, messageId, attachments: files };
   const raw = buildMessage(mail); // Bcc is never in the message itself, so the copy in "Sent" does not show it either
   try {
@@ -105,13 +124,15 @@ Deno.serve(async (req) => {
     await smtp.send(acct.address, pass, mail, raw);
   } catch (e) {
     const error = String((e as Error)?.message ?? e).replace(/AUTH PLAIN \S+/g, 'AUTH PLAIN ***').slice(0, 300);
-    await logIt({ ...log, status: 'failed', error });
-    console.log(JSON.stringify({ result: 'failed', account: acct.address }));
-    return reply(200, { error: `Not sent: ${error}` });
+    const unclear = e instanceof UnclearError;
+    await logIt({ status: 'failed', send_state: unclear ? 'unclear' : 'refused', error });
+    console.log(JSON.stringify({ result: unclear ? 'unclear' : 'failed', account: acct.address }));
+    return reply(200, unclear ? { error: UNCLEAR, unclear } : { error: `Not sent: ${error}` });
   }
+  await logIt({ status: 'sent', send_state: 'sent' });
   const now = new Date().toISOString();
   // Filed in the CRM first, with its Message-ID: the sync then never keeps the copy in "Sent" a second time.
-  await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refsHeader, inReplyTo].filter(Boolean).join(' ').trim(),
+  const filed = await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refsHeader, inReplyTo].filter(Boolean).join(' ').trim(),
     direction: 'out', from_addr: acct.address, from_name: prof.full_name || '', to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id, attachments: kept,
     ...(typeof b?.full_reply === 'boolean' ? { full_reply: b.full_reply } : {}) }); // 0078: the full answer, or only an acknowledgement
   // The copy in Zimbra's "Sent" (owner, 29.11.2026). It can fail without undoing anything: the mail is sent.
@@ -126,7 +147,7 @@ Deno.serve(async (req) => {
       append_error = String((e as Error)?.message ?? e).replace(/LOGIN \S+ \S+/g, 'LOGIN ***').slice(0, 300);
     } finally { await w?.logout(); }
   }
-  await logIt({ ...log, status: 'sent', appended_to, append_error });
+  await logIt({ appended_to, append_error, ...(filed.error ? { error: `filing: ${filed.error.message}`.slice(0, 300) } : {}) });
   console.log(JSON.stringify({ result: 'sent', account: acct.address, recipients: to.length + cc.length, files: files.length, appended: !!appended_to }));
-  return reply(200, { result: 'sent', message_id: messageId, appended_to, ...(append_error ? { warning: 'Sent, but the copy could not be saved in the mailbox’s Sent folder.' } : {}) });
+  return reply(200, { result: 'sent', message_id: messageId, appended_to, ...(filed.error ? { warning: 'Sent, but the CRM could not file it. It comes in from the Sent folder within a few minutes; then put it on its project.' } : append_error ? { warning: 'Sent, but the copy could not be saved in the mailbox’s Sent folder.' } : {}) });
 });
