@@ -17,6 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { buildMessage, type MailFile, newMessageId, Smtp } from '../_shared/smtp.ts';
 import { HOST, secretName } from '../_shared/mail-sync.ts';
 import { SentWriter } from '../_shared/imap-append.ts';
+import { replyConflict } from '../_shared/reply-check.ts';
 import { cleanRef, FileError, isUuid, Loader, type Ref } from '../_shared/mail-files.ts';
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -85,6 +86,10 @@ Deno.serve(async (req) => {
     if (e instanceof FileError) return reply(e.status === 413 ? 413 : 400, { error: e.status === 413 ? 'Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.' : `Attachment: ${e.message}` });
     return reply(200, { error: 'The attachments could not be fetched from the mailbox. Try again.' });
   } finally { await loader.close(); }
+
+  // Two people on one email (0084): asked last, right before it goes; the person may send anyway.
+  const conflict = await replyConflict(supabase, { reply_to: replyTo, known: b?.known, check_reply: b?.check_reply, send_anyway: b?.send_anyway }, uid);
+  if (conflict) return reply(200, { conflict });
 
   const project_id = b?.project_id || null, messageId = newMessageId(acct.address);
   const log = { account: acct.address, to_addrs: to, cc_addrs: cc, subject, body_text: text, reply_to: replyTo, project_id, approved_by: uid, message_id: messageId };

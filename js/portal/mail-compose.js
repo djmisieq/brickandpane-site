@@ -169,7 +169,7 @@ async function loadDocs(pid) {
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
 // attach: titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false, onSent = null } = {}) {
+export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', attach = [], forSupplier = false, onSent = null } = {}) {
   if (wrap) close();
   const kept = savedDraft();
   if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
@@ -205,7 +205,7 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
     // Someone waits for our answer here: the check screen asks whether this is the full one (0078). A supplier needs no tick.
     asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && !m.queue.reason.startsWith('supplier_'), full: false,
-    thread: thread || (m ? m.id : null), threadIds: threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
+    thread: thread || (m ? m.id : null), threadIds: threadIds || null, seenIds: seenIds || threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward'])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
   sentHook = onSent;
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
@@ -218,25 +218,46 @@ export function resume() { const d = savedDraft(); if (!d) return; st = { ...d, 
 let wrap = null;
 const mode = () => ({ new: 'New email', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' }[st?.mode] || 'New email');
 // "Kate is writing a reply" (0061): while a reply is open, the conversation says so to the rest of the team.
-let beat = null, beatKey = null;
+let beat = null, beatKey = null, penOff = null;
 function replying(on) {
-  clearInterval(beat); beat = null;
+  clearInterval(beat); beat = null; penOff?.(); penOff = null;
   if (beatKey && store.mailReplying) store.mailReplying(beatKey, false).catch(() => {});
   beatKey = on && st?.thread && st.mode !== 'new' ? (st.threadIds?.[0] || st.thread) : null;
   if (!beatKey || !store.mailReplying) return;
   const k = beatKey;
-  store.mailReplying(k, true).catch(() => {});
-  beat = setInterval(() => store.mailReplying(k, true).catch(() => {}), 30000);
+  // A lock that does not work is said, not swallowed (0084).
+  let failed = false;
+  const hold = () => store.mailReplying(k, true).then(() => { failed = false; }, (e) => { console.warn('mail_replying_set', e?.message || e); failed = true; }).then(others);
   // Someone else already on it: say so before two answers go out.
-  const ids = st.threadIds || [k];
-  store.listMailReplying?.().then((rows) => {
-    const others = rows.filter((r) => ids.includes(r.thread_key));
-    if (others.length) toast(tr('Someone else is writing a reply to this email right now. Check with them before you send.'), { tone: 'error' });
-  }).catch(() => {});
+  const ids = st.threadIds || [k]; let seen = '';
+  async function others() {
+    if (beatKey !== k) return;
+    let text = '';
+    try {
+      const rows = (await store.listMailReplying()).filter((r) => ids.includes(r.thread_key));
+      const names = [...new Set(rows.map((r) => r.name).filter(Boolean))].join(', ');
+      if (rows.length) text = names ? tr('{names} is writing a reply to this email right now.', { names }) : tr('Someone else is writing a reply to this email right now. Check with them before you send.');
+      if (rows.length && !seen) toast(tr('Someone else is writing a reply to this email right now. Check with them before you send.'), { tone: 'error' });
+      seen = rows.length ? 'yes' : '';
+      if (!text && failed) text = tr('Your colleagues may not see that you are writing this reply: the connection failed. We keep trying.');
+    } catch (e) { console.warn('mail_replying_list', e?.message || e); text = tr('We can’t check whether a colleague is answering this email too. We keep trying.'); }
+    if (beatKey !== k || !wrap) return;
+    penText = text; drawPens();
+  }
+  hold(); beat = setInterval(hold, 30000);
+  penOff = store.onReplying ? store.onReplying(others) : null; // the live channel (0084); every 30 s without it
+}
+// Said at the top of the reply, in both steps, for as long as it lasts.
+let penText = '';
+function drawPens() {
+  const head = $('.mx-compose .mx-c-head', wrap); if (!head) return;
+  let p = $('[data-mx-pens]', wrap); if (!penText) { p?.remove(); return; }
+  if (!p) { p = document.createElement('p'); p.className = 'mx-warn mx-pens'; p.dataset.mxPens = ''; p.setAttribute('role', 'status'); head.after(p); }
+  if (p.textContent !== penText) p.textContent = penText;
 }
 function close({ keep = true } = {}) {
   if (!wrap) return;
-  replying(false);
+  replying(false); penText = '';
   if (!keep) discard(); else { saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); }
   const back = wrap._back;
   $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); });
@@ -329,7 +350,7 @@ function draw() {
       <button type="submit" class="btn" data-mx-review>${tr('Review and send')}</button>
     </footer>
   </form>`;
-  bind(panel);
+  bind(panel); drawPens();
   loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
@@ -501,28 +522,33 @@ function drawReview(panel) {
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
-    // Someone else answering the same email: said here, and a second click sends anyway (BP-R4-04).
-    if (!st.replyOk && st.thread && st.mode !== 'new' && store.listMailReplying) {
-      const ids = st.threadIds || [st.thread];
-      const others = (await store.listMailReplying().catch(() => [])).filter((r) => ids.includes(r.thread_key));
-      if (others.length) {
-        st.replyOk = true; btn.disabled = false; btn.removeAttribute('aria-busy');
-        const names = [...new Set(others.map((r) => r.name).filter(Boolean))].join(', ');
-        $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<p class="mx-warn" role="alert">${esc(names ? tr('{names} is writing a reply to this email right now.', { names }) : tr('Someone else is writing a reply to this email right now. Check with them before you send.'))}</p>`);
-        $('span', btn).textContent = tr('Send anyway'); btn.focus(); return;
-      }
-    }
+    // Someone else on the same email: the server looks right before it goes (0084, BP-R4-04); a second press sends anyway.
+    const held = (c) => {
+      btn.disabled = false; btn.removeAttribute('aria-busy'); btn.dataset.anyway = '1';
+      const names = [...new Set((c.writing || []).filter(Boolean))].join(', ');
+      const says = [
+        c.answered ? tr('{name} has already answered this email, on {when}. Nothing of yours has gone yet.', { name: c.answered.name || tr('Someone'), when: fmtDate(c.answered.at, true) }) : '',
+        (c.writing || []).length ? (names ? tr('{names} is writing a reply to this email right now.', { names }) : tr('Someone else is writing a reply to this email right now. Check with them before you send.')) : '',
+        c.unchecked ? tr('We could not check whether a colleague has answered this email. Nothing has gone yet.') : '',
+      ].filter(Boolean);
+      $('[data-mx-held-note]', panel)?.remove();
+      $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<ul class="mx-warn" role="alert" data-mx-held-note>${says.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+      $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send anyway'); btn.focus({ preventScroll: true });
+    };
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     if (st.forward_of) payload.forward_of = st.forward_of;
     if (asks) payload.full_reply = !!st.full;
     if (files.length) payload.attachments = files.map((a) => a.ref);
+    if (st.reply_to) Object.assign(payload, { check_reply: true, known: st.seenIds || st.threadIds || [st.reply_to], ...(btn.dataset.anyway ? { send_anyway: true } : {}) });
     try {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
       const st0 = st, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
+      if (res?.conflict) { held(res.conflict); return; }
       const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (after) Promise.resolve(after()).catch(() => {});
     } catch (err) { btn.disabled = false; btn.removeAttribute('aria-busy'); toast(tr(err.message), { tone: 'error' }); }
   });
+  drawPens();
   $('#mx-c-h', panel).focus({ preventScroll: true });
 }

@@ -2279,6 +2279,11 @@ Object.assign(PL, {
   "That conversation is not on your list.": "Tego wątku nie ma na Twojej liście.",
   "Choose a day in the next 12 months.": "Wybierz dzień w ciągu 12 miesięcy.",
   "Only an email we sent can be the full answer.": "Pełną odpowiedzią może być tylko nasz mail.",
+  // Two people on one email (0084)
+  "Your colleagues may not see that you are writing this reply: the connection failed. We keep trying.": "Inni mogą nie widzieć, że piszesz tę odpowiedź: połączenie nie działa. Próbujemy dalej.",
+  "We can’t check whether a colleague is answering this email too. We keep trying.": "Nie możemy sprawdzić, czy ktoś z zespołu też odpowiada na ten mail. Próbujemy dalej.",
+  "{name} has already answered this email, on {when}. Nothing of yours has gone yet.": "Ten mail ma już odpowiedź ({name}, {when}). Twoja jeszcze nie wyszła.",
+  "We could not check whether a colleague has answered this email. Nothing has gone yet.": "Nie udało się sprawdzić, czy ktoś z zespołu już odpowiedział. Nic jeszcze nie wyszło.",
   // Spam (0081)
   "Not spam": "To nie spam",
   "Moved to Spam": "Przeniesione do spamu",

@@ -1932,3 +1932,35 @@ test('mail spam: nobody we know, nothing on a project, and only for the team', a
   await fails("select public.mail_not_spam('new@one.test')"); await fails('select * from public.mail_spam_list()');
   await fails(`select public.mail_mark_spam('${z.id}')`);
 });
+
+// ---------- two people on one email (0084) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0084_mail_reply_lock.sql', import.meta.url), 'utf8'));
+
+test('mail lock: the server names who is writing and an answer sent meanwhile, only to the sending function', async () => {
+  const { mail, db, as, fails } = await queue();
+  const K = '99999999-9999-4999-8999-999999999999';
+  await db.exec(`insert into auth.users (id, email) values ('${K}', 'kate@brickandpane.co.uk') on conflict do nothing`);
+  await db.query("insert into public.profiles (id, full_name, role) values ($1, 'Kate N', 'staff') on conflict (id) do update set full_name = 'Kate N', role = 'staff'", [K]);
+  const a = await mail({ at: '2026-06-02T10:00:00Z', from: 'ola@home.test', subject: 'Six windows' });
+  const before = await mail({ at: '2026-06-02T11:00:00Z', out: true, to: ['ola@home.test'], subject: 'Re: Six windows', re: a.message_id });
+  const check = async (known, m = a, who = S) => { await db.exec('reset role'); return (await db.query('select public.mail_reply_check($1, $2, $3) c', [m.id, known, who])).rows[0].c; };
+  assert.deepEqual(await check([a.id, before.id]), { writing: [], answered: null });
+  // Kate opens a reply on any email of the conversation; my own open reply is not "somebody else".
+  await as(S); await db.query('select public.mail_replying_set($1)', [a.id]);
+  await as(K); await db.query('select public.mail_replying_set($1)', [before.id]);
+  assert.deepEqual((await check([a.id, before.id])).writing, ['Kate N']);
+  assert.notDeepEqual((await check([a.id, before.id], a, K)).writing, ['Kate N']);
+  await db.query("update public.mail_replying set at = now() - interval '4 minutes' where user_id = $1", [K]);
+  assert.deepEqual((await check([a.id, before.id])).writing, []);
+  // A question to a supplier in the same conversation is not an answer; a reply to the client is.
+  await mail({ at: '2026-06-02T12:00:00Z', out: true, to: ['jan@okna.test'], subject: 'Fwd: Six windows', re: a.message_id });
+  assert.equal((await check([a.id, before.id])).answered, null);
+  await mail({ at: '2026-06-02T13:00:00Z', out: true, account: 'kate', to: ['Ola@home.test'], subject: 'Re: Six windows', re: a.message_id });
+  const c = (await check([a.id, before.id])).answered;
+  assert.equal(c.name, 'Kate N'); assert.equal(new Date(c.at).toISOString(), '2026-06-02T13:00:00.000Z');
+  // Another conversation is not touched by it.
+  const other = await mail({ at: '2026-06-02T10:00:00Z', from: 'x@y.test', subject: 'Doors' });
+  assert.deepEqual(await check([], other), { writing: [], answered: null });
+  await as(S); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
+  await db.exec('reset role; set role anon'); await fails(`select public.mail_reply_check('${a.id}', '{}', '${S}')`);
+});

@@ -1697,6 +1697,7 @@ body.crm .mx-att-s{flex:none;font-size:.75rem;color:var(--muted)}
 body.crm .mx-att-hint{margin:10px 0 0}
 body.crm .mx-warn{margin:10px 0 0;padding:10px 12px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.8125rem;font-weight:600;list-style:none}
 body.crm ul.mx-warn{display:grid;gap:4px}
+body.crm .mx-compose .mx-pens{margin:10px 16px 0;flex:none}
 body.crm .mx-copy{margin:14px 0 0;align-items:center}
 body.crm .mx-c-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--card-line);background:var(--card)}
 body.crm .mx-c-foot .btn:last-child{min-width:160px;justify-content:center}
