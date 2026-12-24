@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql', '0075_round4_rest.sql', '0076_project_owners.sql', '0077_mail_classification_headers.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql', '0075_round4_rest.sql', '0076_project_owners.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
 const S = '33333333-3333-3333-3333-333333333333'; // staff
 const O = '55555555-5555-5555-5555-555555555555'; // unrelated client
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0077_mail_classification_headers.sql', import.meta.url), 'utf8'));
 
 async function setup() {
   const db = new PGlite();
@@ -1620,4 +1622,27 @@ test('round 4 rest: private mailbox, shared on consent; handover confirmed by th
   assert.equal((await db.query('select count(*)::int n from public.payments_mismatch() where project_id = $1', [P])).rows[0].n, 1);
   await as(C);
   await fails('select * from public.payments_mismatch()');
+});
+
+test('mail: the list of unreadable emails is for staff, follows mailbox privacy and can be ticked off', async () => {
+  const { db, as, fails } = await setup();
+  const kate = '66666666-6666-6666-6666-666666666666';
+  await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk')", [kate]);
+  await db.query("update public.profiles set role = 'staff' where id = $1", [kate]);
+  await db.query(`insert into public.mail_unfetched (account_id, folder, uidvalidity, uid, reason, from_addr, subject)
+    select id, 'INBOX', 1, 7, 'body', 'client@example.test', address from public.mail_accounts where address in ('contact@brickandpane.co.uk', 'kate@brickandpane.co.uk')`);
+  const list = async () => (await db.query('select * from public.mail_unfetched_list()')).rows;
+  await as(A);
+  assert.equal((await list()).length, 0);
+  await fails('select * from public.mail_unfetched');
+  await as(S);
+  assert.deepEqual((await list()).map((r) => [r.account, r.retrying]), [['contact@brickandpane.co.uk', true]]);
+  await as(kate);
+  const mine = await list();
+  assert.deepEqual(mine.map((r) => r.account).sort(), ['contact@brickandpane.co.uk', 'kate@brickandpane.co.uk']);
+  const own = mine.find((r) => r.account.startsWith('kate@')).id;
+  await as(S); await fails('select public.mail_unfetched_checked($1)', [own]);
+  await as(A); await fails('select public.mail_unfetched_checked($1)', [own]);
+  await as(kate); await db.query('select public.mail_unfetched_checked($1)', [own]);
+  assert.deepEqual((await list()).map((r) => r.account), ['contact@brickandpane.co.uk']);
 });
