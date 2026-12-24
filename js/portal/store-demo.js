@@ -148,9 +148,11 @@ const taskFor = (s, t) => { // on_task_assigned: a task given to someone else te
 };
 const notifyMembers = (s, pid, type, title, body) => s.members.filter((m) => m.project_id === pid)
   .forEach((m) => s.notifications.push({ id: uid(), user_id: m.user_id, project_id: pid, type, title, body, created_at: now(), read_at: null }));
+// Both owners of a project, the account manager first (migration 0076).
+const ownerIds = (s, p) => [...new Set([p.assignee_id, s.additionalProjectOwners?.[p.id]])].filter((id) => s.users.some((u) => u.id === id && u.role === 'staff'));
 const notifyStaff = (s, pid, type, title, body) => {
   const p = s.projects.find((x) => x.id === pid);
-  const targets = p?.assignee_id ? [p.assignee_id] : s.users.filter((u) => u.role === 'staff').map((u) => u.id);
+  const targets = p?.assignee_id ? ownerIds(s, p) : s.users.filter((u) => u.role === 'staff').map((u) => u.id);
   targets.forEach((u) => s.notifications.push({ id: uid(), user_id: u, project_id: pid, type, title, body, created_at: now(), read_at: null }));
 };
 
@@ -393,7 +395,7 @@ export const store = {
       paid: sum(pays.filter((x) => x.paid_at && t(x.paid_at) >= since)), due_30: sum(pays.filter((x) => !x.paid_at && x.due_date && t(x.due_date) >= Date.now() && t(x.due_date) < Date.now() + 30 * 864e5)),
       overdue: sum(pays.filter((x) => !x.paid_at && x.due_date && t(x.due_date) < Date.now())),
       paid_by_month: Object.entries(months).sort().map(([month, gbp]) => ({ month, gbp })),
-      workload: staff.map((u) => ({ id: u.id, name: u.full_name, projects: s.projects.filter((p) => p.assignee_id === u.id && !['completed', 'closed', 'on_hold'].includes(p.stage)).length, tasks: (s.tasks || []).filter((x) => x.assignee_id === u.id && !x.done_at).length })),
+      workload: staff.map((u) => ({ id: u.id, name: u.full_name, projects: s.projects.filter((p) => ownerIds(s, p).includes(u.id) && !['completed', 'closed', 'on_hold'].includes(p.stage)).length, tasks: (s.tasks || []).filter((x) => x.assignee_id === u.id && !x.done_at).length })),
     };
   },
   // Companies and people in demo mode (live: migration 0044).
@@ -684,7 +686,8 @@ export const store = {
   async listProjects() {
     const s = load(); const u = need(s);
     return s.projects.filter((p) => canSee(s, u, p.id))
-      .map((p) => ({ ...p, owner: s.users.find((x) => x.id === p.owner_id), assignee: s.users.find((x) => x.id === p.assignee_id), internal: u.role === 'staff' ? s.internal[p.id] : undefined }))
+      .map((p) => ({ ...p, owner: s.users.find((x) => x.id === p.owner_id), assignee: s.users.find((x) => x.id === p.assignee_id), internal: u.role === 'staff' ? s.internal[p.id] : undefined,
+        owners: u.role === 'staff' ? ownerIds(s, p).map((x) => s.users.find((y) => y.id === x)) : [] }))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 
@@ -714,8 +717,7 @@ export const store = {
     const s = load(); needStaff(s);
     const project = s.projects.find((p) => p.id === id);
     if (!project) throw new Error('Project not found.');
-    const ids = new Set([project.assignee_id, s.additionalProjectOwners?.[id]]);
-    return [...ids].filter((owner) => s.users.some((u) => u.id === owner && u.role === 'staff'));
+    return ownerIds(s, project);
   },
   async setMyProjectOwnership(id, assigned) {
     const s = load(); const user = needStaff(s);
@@ -913,6 +915,9 @@ export const store = {
   async updateProject(pid, patch) {
     const s = load(); needStaff(s);
     const p = s.projects.find((x) => x.id === pid);
+    // The second owner takes a cleared first place, or gives theirs up when they become the account manager (0076).
+    const second = s.additionalProjectOwners?.[pid];
+    if ('assignee_id' in patch && second && (!patch.assignee_id || patch.assignee_id === second)) { patch = { ...patch, assignee_id: second }; delete s.additionalProjectOwners[pid]; }
     const changed = ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].filter((k) => k in patch && (patch[k] || null) !== (p[k] || null));
     ['assignee_id', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].forEach((k) => { if (k in patch && (patch[k] || null) !== (p[k] || null)) log(s, pid, 'project', pid, k, p[k], patch[k]); });
     // on_assignee_change (0050): the new account manager hears that the project is theirs.

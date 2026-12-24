@@ -28,7 +28,7 @@ const subscribe = () => {
   channel = sb.channel('portal');
   // The CRM tables too (migrations 0049/0050), so a second person sees links, tasks, bookings and notes change.
   // approvals too (0074, BP-R4-11: a client's "Ask for changes" reached the quote page only after a reload).
-  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals'].forEach((table) =>
+  ['projects', 'stage_events', 'documents', 'messages', 'notifications', 'changes', 'payments', 'project_members', 'tasks', 'project_companies', 'project_people', 'project_internal', 'supplier_quotes', 'project_bookings', 'contact_requests', 'mail_messages', 'openings', 'approvals', 'project_owners'].forEach((table) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
@@ -532,7 +532,11 @@ export const store = {
     if (me?.role === 'staff') {
       const internal = await every(() => sb.from('project_internal').select('*').order('project_id'));
       const map = Object.fromEntries(internal.map((i) => [i.project_id, i]));
-      rows.forEach((r) => { r.internal = map[r.id]; });
+      // Both owners (0076). Without the migration the list works as before, with the account manager alone.
+      const owners = await every(() => sb.from('project_owners').select(`project_id, staff:profiles(${PROFILE})`).order('assigned_at').order('project_id').order('staff_id')).catch(() => []);
+      const shared = new Map();
+      owners.forEach((o) => { if (o.staff) shared.set(o.project_id, [...(shared.get(o.project_id) || []), o.staff]); });
+      rows.forEach((r) => { r.internal = map[r.id]; r.owners = shared.get(r.id) || []; });
     }
     return rows;
   },

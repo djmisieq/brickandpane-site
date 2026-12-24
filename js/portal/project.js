@@ -304,7 +304,7 @@ export async function projectView(app, id, ctx) {
   const src = (reqs || []).find((r) => r.project_id === id) || null;
   const p = d.project, wait = d.internal || {};
   const previewOwners = store.mode !== 'demo' || sessionStorage.getItem('bp-mail-crm-preview') === '1';
-  const owners = previewOwners && store.listProjectOwners ? await store.listProjectOwners(id) : null;
+  const owners = previewOwners && store.listProjectOwners ? (await store.listProjectOwners(id))?.filter((o) => staff.some((s) => s.id === o)) ?? null : null;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
   const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
