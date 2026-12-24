@@ -4,12 +4,13 @@
 // once more, and only the button on that screen calls mail-send with confirm:true (UX audit 27.11, F5).
 // Files go BY REFERENCE: an attachment of an email already in the CRM or a document of the project. Nothing is
 // uploaded from the computer here (it would copy files the CRM already keeps; put a new file in Documents first).
-// What is typed is kept in this browser (localStorage) until it is sent or discarded.
+// What is typed is a draft of its own (mail-drafts.js) until it is sent or discarded; several can wait at once.
 import { store } from './store.js';
-import { esc, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
+import { esc, ago, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
 import { invalid, clearForm } from './flows.js';
+import { begin, reopen, keep, push, check, remove, removeById, drafts, draftsOf, syncDrafts, setOpen, isFull, isSending, markSending, hooks } from './mail-drafts.js';
 
 // ---------- small shared parts (the Email view uses them too) ----------
 const svg = (d, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -120,43 +121,63 @@ export function rankBook(list, q, projSet = new Set()) {
 }
 
 // ---------- state and draft ----------
-const KEY = 'bp-crm-mail-draft-v1';
-let st = null; // the email being written
-let sentHook = null; // what to do once this email has gone (an order marked as sent, 0075)
-// The draft lives in this browser and on the server for its author (BP-K-60: another computer, a cleared browser).
-let srvT = 0;
-const saveDraft = () => {
-  try { if (st) localStorage.setItem(KEY, JSON.stringify({ ...st, step: 'edit' })); else localStorage.removeItem(KEY); } catch { /* private window: kept in memory only */ }
-  clearTimeout(srvT); const snap = st ? { ...st, step: 'edit' } : null;
-  srvT = setTimeout(() => { if (store.saveMailDraft && (!snap || snap.touched)) store.saveMailDraft(snap).catch(() => {}); }, snap ? 1500 : 0);
+let st = null; // the email being written: a draft of its own from the first change (mail-drafts.js, 0090)
+// Kept in this browser at once and on the server a moment later (BP-K-60: another computer, a cleared browser).
+const timers = new WeakMap(); // one per draft: a file finishing its upload never holds up the email open now
+const saveDraft = (d = st) => {
+  if (!d) return;
+  keep(d); if (d === st) drawNote();
+  clearTimeout(timers.get(d)); timers.set(d, setTimeout(() => sendUp(d), 1500));
 };
-// Opening Email elsewhere: a draft kept on the server comes back here.
-export async function adoptServerDraft() {
-  if (savedDraft() || !store.loadMailDraft) return false;
-  try { const d = await store.loadMailDraft(); if (d && d.touched) { localStorage.setItem(KEY, JSON.stringify(d)); return true; } } catch { /* offline: the local one only */ }
-  return false;
-}
-export function savedDraft() { if (st) return st; try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
-const discard = () => { st = null; saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); };
-
-// A draft with something typed in it is not overwritten in silence (feedback BP-MAIL-07): a small dialog offers to go
-// back to it or to start the new email (the draft is then dropped). Resolves 'keep' | 'new' | null (closed).
+const sendUp = (d) => { clearTimeout(timers.get(d)); return push(d).then((r) => { if (d === st) { drawNote(); drawSaved(); } return (r === 'newer' || r === 'gone') && !d.dead ? push(d) : r; }); }; // split off: the new one goes up at once
+const unsaved = (d) => !!d && !!d.v && d.v !== d.sv;
+addEventListener('visibilitychange', () => { if (document.hidden && unsaved(st)) sendUp(st); }); // leaving the tab: now, not in a moment
+export const loadDrafts = async (force = false) => syncDrafts(force, await loadBoxes());
 const hasContent = (d) => !!(d && d.touched); // typed or changed by hand: an untouched reply is not a draft to keep
-function askDraft(d) {
-  return new Promise((done) => {
-    const dlg = document.createElement('dialog'); dlg.className = 'mx-ask';
-    dlg.setAttribute('aria-labelledby', 'mx-ask-h');
-    dlg.innerHTML = `<h2 id="mx-ask-h">${tr('You have an email not sent yet')}</h2>
-      <p>${esc(String(d.subject || '').trim() || tr('(no subject)'))}${(d.to || []).length ? ` · ${esc(d.to.join(', '))}` : ''}</p>
-      <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-a="new">${tr('Discard it and start this one')}</button>
-      <button type="button" class="btn btn-sm" data-a="keep" autofocus>${tr('Back to the draft')}</button></div>`;
-    document.body.append(dlg);
-    let answer = null;
-    dlg.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) { answer = b.dataset.a; dlg.close(); } else if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener('close', () => { dlg.remove(); done(answer); });
-    dlg.showModal();
+
+// The list of drafts: who it goes to, the subject, when, which conversation or project; opened or discarded from here.
+const KIND = { new: 'New email', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' };
+export function draftList() {
+  const dlg = document.createElement('dialog'); dlg.className = 'mx-ask mx-drafts'; dlg.setAttribute('aria-labelledby', 'mx-drafts-h');
+  let go = null;
+  const tags = (d) => [d.unclear ? 'may have gone already' : '', d.split === 'newer' ? 'another version' : '', isSending(d.id) ? 'being sent' : '', d.server === 'full' && !d.sv ? 'in this browser only' : ''].filter(Boolean).map((x) => `<span class="mx-pill${x === 'may have gone already' ? ' is-bad' : ''}">${esc(tr(x))}</span>`).join('');
+  const paint = () => {
+    const list = drafts(), was = document.activeElement?.closest?.('.mx-drafts [data-draft]')?.dataset.draft, wasX = document.activeElement?.matches?.('[data-draft-x]'), y = $('ul', dlg)?.scrollTop || 0;
+    if ($('[data-sure]', dlg)) return; // being asked "for good?": the list stands still
+    dlg.innerHTML = `<h2 id="mx-drafts-h" tabindex="-1">${tr('Drafts')}</h2>
+      ${isFull() ? `<p class="mx-warn" role="status">${esc(fullText())}</p>` : ''}
+      ${list.length ? `<ul>${list.map((d) => `<li data-draft="${esc(d.id)}"><button type="button" class="mx-draft-o" data-draft-open><strong>${esc(String(d.subject || '').trim() || tr('(no subject)'))}</strong>
+          <span>${esc((d.to || []).length ? `${tr('To')} ${d.to.join(', ')}` : tr('No recipient yet'))}</span>
+          <span class="note">${esc([tr(KIND[d.mode] || KIND.new), d.project_id ? d.project_label : '', ago(d.at)].filter(Boolean).join(' · '))}</span>${tags(d) ? `<span class="mx-draft-t">${tags(d)}</span>` : ''}</button>
+        <button type="button" class="btn btn-sm btn-text" data-draft-x aria-label="${esc(tr('Discard the draft: {subject}', { subject: String(d.subject || '').trim() || tr('(no subject)') }))}">${tr('Discard')}</button></li>`).join('')}</ul>` : `<p>${tr('No drafts.')}</p>`}
+      <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-draft-close>${tr('Close')}</button></div>`;
+    if ($('ul', dlg)) $('ul', dlg).scrollTop = y;
+    const li = was && $(`[data-draft="${CSS.escape(was)}"]`, dlg);
+    (li ? $(wasX ? '[data-draft-x]' : '[data-draft-open]', li) : $('[data-draft-open], [data-draft-close]', dlg))?.focus({ preventScroll: !!li });
+  };
+  dlg.addEventListener('click', async (e) => {
+    if (e.target === dlg || e.target.closest('[data-draft-close]')) { dlg.close(); return; }
+    const id = e.target.closest('[data-draft]')?.dataset.draft; if (!id) return;
+    if (e.target.closest('[data-draft-open]')) { go = id; dlg.close(); return; }
+    const x = e.target.closest('[data-draft-x]'); if (!x || x.disabled) return;
+    if (!x.dataset.sure) { $$('[data-sure]', dlg).forEach((b) => { delete b.dataset.sure; b.textContent = tr('Discard'); b.classList.remove('is-danger'); }); x.dataset.sure = '1'; x.textContent = tr('Discard for good?'); x.removeAttribute('aria-label'); x.classList.add('is-danger'); return; }
+    if (isSending(id)) { toast(tr('This email is being sent.')); return; }
+    x.disabled = true; const next = (x.closest('li').nextElementSibling || x.closest('li').previousElementSibling)?.dataset.draft;
+    const out = await removeById(id); x.disabled = false; delete x.dataset.sure;
+    said(out); paint(); if (next) $(`[data-draft="${CSS.escape(next)}"] [data-draft-open]`, dlg)?.focus();
   });
+  document.addEventListener('mx:draft', paint);
+  dlg.addEventListener('close', () => {
+    document.removeEventListener('mx:draft', paint); dlg.remove();
+    // The page may have been drawn again meanwhile: the focus goes to the button as it is now.
+    const b = $$('[data-mx-resume]').find((x) => !x.hidden) || $('[data-mx-new], [data-mail-new]'); b?.focus({ preventScroll: true });
+    if (go) resume(go);
+  });
+  document.body.append(dlg); paint(); dlg.showModal(); $('[data-draft-open], [data-draft-close]', dlg)?.focus();
+  loadDrafts(true).catch(() => {});
 }
+const fullText = () => tr('You have 30 drafts, the most we keep. The newest one stays in this browser only: send or discard another to make room.');
+const said = (out) => { if (out === 'failed') toast(tr('The draft could not be discarded: the connection failed. Try again.'), { tone: 'error' }); else if (out === 'newer') toast(tr('This draft was changed in another window meanwhile. That version stays in Drafts.'), { tone: 'error' }); else toast(tr('Draft discarded.')); };
 
 const docsOf = new Map(); // project id → its documents (those with a file)
 async function loadDocs(pid) {
@@ -174,15 +195,30 @@ export async function currentOffer(pid, quoteId = null) {
 // In the language of the quotation; the amounts are in the PDF only, so the two can never differ.
 export const offerText = (d) => (/^Oferta\b/.test(d.title) ? `Dzień dobry,\n\nw załączniku przesyłamy ofertę: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nW razie pytań lub zmian prosimy o odpowiedź na tego maila.` : `Hello,\n\nPlease find attached our quotation: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nIf you have any questions or would like something changed, just reply to this email.`);
 
+// My draft of this very email: an answer in the conversation to the same people, or a new one with the same subject on
+// the same project (an order). sameWho is false for a draft in the conversation written to somebody else (a supplier).
+function draftFor({ mode, m, pid, threadIds, subject }) {
+  if (!m) return subject ? drafts().filter((d) => !isSending(d.id) && d.mode === 'new' && d.subject === subject && (d.project_id || null) === (pid || null)).map((d) => ({ d, sameWho: true }))[0] : null;
+  const answer = (x) => x === 'reply' || x === 'replyAll', low = (a) => String(a || '').toLowerCase();
+  const party = (m.direction === 'out' ? m.to_addrs || [] : [m.from_addr, ...(m.reply_to_addrs || [])]).map(low);
+  return draftsOf(threadIds?.length ? [...threadIds, m.id] : [m.id]).filter((d) => !isSending(d.id) && answer(d.mode) === answer(mode))
+    .map((d) => ({ d, sameWho: d.reply_to === m.id || !(d.to || []).length || [...d.to, ...(d.cc || [])].some((a) => party.includes(low(a))) }))
+    .sort((a, b) => b.sameWho - a.sameWho)[0] || null;
+}
+
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
 let templates = [], signature = '';
 async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
 // lead: what our answer starts with, above the signature. attach: ids or titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
-export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, onSent = null } = {}) {
+// fresh: a new email although a draft of this one exists (asked for in the draft itself).
+export async function compose(opts = {}) {
+  const { mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, onSent = null, fresh = false } = opts;
   if (wrap) close();
-  const kept = savedDraft();
-  if (hasContent(kept)) { const a = await askDraft(kept); if (a === 'keep') { resume(); return; } if (a !== 'new') return; discard(); }
-  await Promise.all([loadBoxes(), loadSettings(), store.getUser().then((u) => { myEmail = String(u?.email || '').toLowerCase(); }).catch(() => {})]);
+  await Promise.all([loadDrafts(true), loadSettings(), store.getUser().then((u) => { myEmail = String(u?.email || '').toLowerCase(); }).catch(() => {})]);
+  // Reply where I have a draft opens that draft. An email that comes written (a quotation, an order) or a forward is a new
+  // one beside it: the draft stays, and is named at the top.
+  const mine = draftFor({ mode, m, pid, threadIds, subject: subj0 });
+  if (mine && !fresh && mine.sameWho && m && mode !== 'forward' && !lead && !attach.length) { again = { ...opts, fresh: true }; if (openDraft(mine.d.id, { kind: 'mine', at: mine.d.at })) return; }
   const low = (a) => String(a || '').toLowerCase();
   const has = (a) => boxes.some((b) => low(b) === low(a));
   // Replying: from my own mailbox when it got the email, else the mailbox it came to if I may use it, else contact@.
@@ -221,19 +257,48 @@ export async function compose({ mode = 'new', m = null, pid = null, pidLabel = '
   const project = pid || m?.manual_project || m?.project_id || (fit.length < 2 ? (m?.projects || [])[0] : openFit.length === 1 ? openFit[0].id : null) || null;
   const askProject = project || fit.length < 2 ? null : (openFit.length ? openFit : fit).map((p) => ({ id: p.id, label: `${p.ref} · ${p.name}` }));
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
-  st = {
+  const draft = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
     // Someone waits for our answer here: the check screen asks whether this is the full one (0078). A supplier needs no tick.
     asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && !m.queue.reason.startsWith('supplier_'), full: false,
     thread: thread || (m ? m.id : null), threadIds: threadIds || null, seenIds: seenIds || threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward' && !(m.attachments[a.index] || {}).inline])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
-  Object.assign(st, { answersTo, askProject, send_id: crypto.randomUUID() });
-  sentHook = onSent;
-  if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) st.project_label = `${p.ref} · ${p.name}`; }
-  saveDraft(); open();
+  Object.assign(draft, { answersTo, askProject, send_id: crypto.randomUUID(), hooked: !!onSent });
+  if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) draft.project_label = `${p.ref} · ${p.name}`; }
+  if (wrap) close(); // opened meanwhile
+  st = begin(draft); note = mine ? { kind: 'other', id: mine.d.id, at: mine.d.at } : null;
+  if (onSent) hooks.set(st.id, onSent);
+  open();
 }
-// Back to a draft kept in this browser.
-export function resume() { const d = savedDraft(); if (!d) return; st = { ...d, step: 'edit' }; open(); }
+// Back to one of the drafts.
+let again = null, note = null; // again: how to start a new one instead; note: what the top of the email says about drafts
+function openDraft(id, say = null) {
+  if (isSending(id)) { toast(tr('This email is being sent.')); return true; }
+  const d = reopen(id); if (!d) return false;
+  if (wrap) close();
+  st = { ...d, step: 'edit' }; note = say; open(); return true;
+}
+export async function resume(id) {
+  await Promise.all([loadDrafts(), loadSettings()]);
+  if (!openDraft(id)) toast(tr('This draft is no longer here: it was sent or discarded in another window.'), { tone: 'error' });
+}
+// Which draft this is, and what happened to it elsewhere: said at the top, in both steps.
+function drawNote() {
+  const head = $('.mx-compose .mx-c-head', wrap || document.createElement('div')); if (!head || !st) return;
+  const when = note ? fmtDate(note.at, true) : '';
+  const says = [
+    note?.kind === 'mine' ? [tr('Your draft from {when}.', { when }), 'new', tr('Start a new one instead')] : note?.kind === 'other' ? [tr('You have another draft of this email, from {when}. It stays in Drafts.', { when }), 'open', tr('Open that one')] : null,
+    st.split === 'newer' ? [tr('This draft was changed in another window. That version stays in Drafts, and what you write here is a separate draft.')] : st.split === 'gone' ? [tr('This draft was sent or discarded in another window. What you write here is a new draft: check the conversation before you send.')] : null,
+    st.server === 'full' && !st.sv ? [fullText()] : null,
+  ].filter(Boolean);
+  let p = $('[data-mx-dnote]', wrap); if (!says.length) { p?.remove(); return; }
+  if (!p) { p = document.createElement('div'); p.className = 'mx-warn mx-dnote'; p.dataset.mxDnote = ''; p.setAttribute('role', 'status'); head.after(p); }
+  const html = says.map(([text, act, label]) => `<p><span>${esc(text)}</span>${act ? ` <button type="button" class="linkish" data-dnote="${act}">${esc(label)}</button>` : ''}</p>`).join('');
+  if (p._html === html) return; p._html = html; p.innerHTML = html;
+  $('[data-dnote="new"]', p)?.addEventListener('click', () => { close(); compose(again); });
+  $('[data-dnote="open"]', p)?.addEventListener('click', () => resume(note.id));
+}
+const drawSaved = () => { const el = $('[data-mx-saved]', wrap || document.createElement('div')); if (el) el.textContent = tr(st.server === 'saved' ? 'Draft saved: it opens on your other devices too' : 'Draft saved in this browser'); };
 
 // ---------- the panel ----------
 let wrap = null;
@@ -276,16 +341,22 @@ function drawPens() {
   if (!p) { p = document.createElement('p'); p.className = 'mx-warn mx-pens'; p.dataset.mxPens = ''; p.setAttribute('role', 'status'); head.after(p); }
   if (p.textContent !== penText) p.textContent = penText;
 }
-function close({ keep = true } = {}) {
+function close({ stay = true } = {}) {
   if (!wrap) return;
   replying(false); penText = '';
-  if (!keep) discard(); else { saveDraft(); document.dispatchEvent(new CustomEvent('mx:draft')); }
+  // An address typed and not yet made a chip belongs to the draft too.
+  if (stay) $$('[data-rcpt]', wrap).forEach((row) => { const input = $('input', row), more = splitAddrs(input.value).filter((a) => EMAIL.test(a) && !st[row.dataset.rcpt].includes(a)); input.value = ''; if (more.length) { st[row.dataset.rcpt].push(...more); changed(st); } });
+  const d = st; st = null; setOpen(null); note = null;
+  if (d && !d.touched && !isSending(d.id)) hooks.delete(d.id);
+  if (stay && unsaved(d)) sendUp(d).catch(() => {}); // only looked at: nothing to save, so no newer version for another window
+  document.dispatchEvent(new CustomEvent('mx:draft'));
   const back = wrap._back;
   $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); });
   wrap.remove(); wrap = null; document.body.classList.remove('mx-compose-open');
   if (back?.isConnected) back.focus({ preventScroll: true });
 }
 function open() {
+  setOpen(st);
   const back = document.activeElement;
   if (!wrap) {
     wrap = document.createElement('div'); wrap.className = 'mx-cwrap'; wrap._back = back;
@@ -353,7 +424,7 @@ function draw() {
   panel.innerHTML = `<form class="mx-cform" data-mx-form novalidate>
     <span class="mx-c-grip" aria-hidden="true"></span>
     <header class="mx-c-head"><h2 id="mx-c-h">${tr(mode())}</h2>
-      <span class="mx-c-saved note" data-mx-saved>${tr(store.saveMailDraft ? 'Draft saved: it opens on your other devices too' : 'Draft saved in this browser')}</span>
+      <span class="mx-c-saved note" data-mx-saved>${tr('Draft saved in this browser')}</span>
       <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}" title="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
     <div class="mx-c-body">
       <div class="mx-rrow"><label class="mx-rl" for="mx-c-from">${tr('From')}</label><select id="mx-c-from" name="from" class="mx-from">${opts || `<option value="">${tr('No mailbox connected.')}</option>`}</select></div>
@@ -372,13 +443,15 @@ function draw() {
       <button type="submit" class="btn" data-mx-review>${tr('Review and send')}</button>
     </footer>
   </form>`;
-  bind(panel); drawPens();
-  loadDocs(st.project_id).then((docs) => { if (!wrap || st?.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  bind(panel); drawPens(); drawNote(); drawSaved();
+  const d0 = st;
+  loadDocs(st.project_id).then((docs) => { if (!wrap || st !== d0 || st.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
 }
 function bindAtts(panel) {
+  const mine = st;
   // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
   // Said before the file window opens, not after a file has been picked.
   $('[data-mx-upload]', panel)?.addEventListener('click', (e) => {
@@ -387,6 +460,7 @@ function bindAtts(panel) {
     const p = $('.mx-c-project input[data-linker-input]', panel); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true });
   });
   $('[data-mx-upload]', panel)?.addEventListener('change', async (e) => {
+    const st = mine; // the email the file was picked for, even when another one is open by the time it is uploaded
     const files = [...e.target.files]; e.target.value = '';
     if (!files.length) return;
     if (!st.project_id) { toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' }); return; }
@@ -397,17 +471,21 @@ function bindAtts(panel) {
       docsOf.delete(st.project_id);
       const docs = await loadDocs(st.project_id);
       files.forEach((f) => { const d = docs.find((x) => x.title === f.name); if (d) st.picks[`doc:${d.id}`] = true; });
-      st.touched = true; saveDraft(); redrawAtts(panel);
+      changed(st); if (st === now()) redrawAtts(panel);
       toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; const slot = $('[data-mx-atts-slot]', panel); slot.innerHTML = attsHtml(docsNow); bindAtts(panel); });
-  $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; saveDraft(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
+  $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; changed(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
 }
+// Changed by hand: a draft from here on, with a new "send once" number (0085).
+const now = () => st;
+const changed = (d = st) => { d.touched = true; d.send_id = crypto.randomUUID(); saveDraft(d); };
 function bind(panel) {
+  const d = st;
   const f = $('[data-mx-form]', panel);
   const saved = $('[data-mx-saved]', panel);
-  const touch = () => { st.touched = true; st.send_id = crypto.randomUUID(); saveDraft(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
+  const touch = () => { if (d !== st) return; changed(); drawSaved(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
   f.from.addEventListener('change', () => { st.from = f.from.value; touch(); });
   f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
   f.text.addEventListener('input', () => { st.text = f.text.value; touch(); });
@@ -417,7 +495,9 @@ function bind(panel) {
   $('[data-mx-discard]', panel).addEventListener('click', (e) => {
     const b = e.currentTarget;
     if (hasContent(st) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Discard for good?'); b.classList.add('is-danger'); return; } // stays until the person decides (BP-K-28)
-    close({ keep: false }); toast(tr('Draft discarded.'));
+    if (!hasContent(d)) { close({ stay: false }); toast(tr('Draft discarded.')); return; }
+    b.disabled = true;
+    remove(d).then((out) => { b.disabled = false; if (d === st && out !== 'failed') close({ stay: false }); said(out); });
   });
   $('[data-mx-cc]', panel)?.addEventListener('click', () => { st.showCc = true; commitTyped(f); draw(); $('#mx-c-cc')?.focus(); });
   $$('[data-rcpt]', panel).forEach((row) => bindRcpt(row, touch));
@@ -432,14 +512,14 @@ function bind(panel) {
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
 }
 function redrawAtts(panel) {
-  const slot = $('[data-mx-atts-slot]', panel); docsNow = null;
+  const slot = $('[data-mx-atts-slot]', panel), d = st; docsNow = null;
   slot.innerHTML = attsHtml(st.project_id ? null : []);
-  loadDocs(st.project_id).then((docs) => { docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  loadDocs(st.project_id).then((docs) => { if (d !== st) return; docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
 }
 // Recipients as chips: type a name or an address, pick from the CRM's people and companies; Enter, a comma or
 // leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
 function bindRcpt(row, touch) {
-  const kind = row.dataset.rcpt, input = $('input', row), list = $('.mx-sugg', row), box = $('.mx-rcpt', row);
+  const st = now(), kind = row.dataset.rcpt, input = $('input', row), list = $('.mx-sugg', row), box = $('.mx-rcpt', row);
   let items = [], active = -1, itemsFor = ''; // itemsFor: the text the list was made for
   const shut = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); box.classList.remove('is-suggesting'); active = -1; };
   const add = (addr) => {
@@ -490,23 +570,24 @@ function bindRcpt(row, touch) {
 }
 // What is still typed in a recipient field counts too (no chip made yet).
 function commitTyped(f) {
-  let ok = true;
-  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].includes(p)) st[row.dataset.rcpt].push(p); }); input.value = ''; });
-  saveDraft(); return ok;
+  let ok = true, more = false;
+  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].includes(p)) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; });
+  if (more) changed(); return ok;
 }
 async function toReview() {
-  const f = $('[data-mx-form]', wrap); if (!f) return;
+  const f = $('[data-mx-form]', wrap), d = st; if (!f) return;
   clearForm(f);
   if (!commitTyped(f)) return;
   if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
   if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
   if (st.askProject && st.askedProject == null && !st.project_id) { const box = $('[data-mx-askp]', wrap); box?.classList.add('is-invalid'); box?.scrollIntoView({ block: 'center' }); $('input', box)?.focus({ preventScroll: true }); toast(tr('Choose the project this email is about, or “None of them”.'), { tone: 'error' }); return; }
-  docsNow = await loadDocs(st.project_id);
-  const projSet = await projectAddrs(st.project_id);
+  const docs = await loadDocs(st.project_id), projSet = await projectAddrs(d.project_id);
+  if (!wrap || st !== d) return;
+  docsNow = docs;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   // Does one of them read this project in the portal (0088)? Ticked when they asked something there and wait for it.
   const inPortal = st.project_id && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(st.project_id, [...st.to, ...st.cc]).catch(() => []) : [];
-  if (!wrap) return;
+  if (!wrap || st !== d) return;
   const key = inPortal.length ? `${st.project_id}|${inPortal.map((r) => r.who).join()}` : '';
   if (st.portalKey !== key) { st.portalKey = key; st.toPortal = inPortal.some((r) => r.waiting); }
   st.portalWho = inPortal.map((r) => r.who);
@@ -529,11 +610,13 @@ function drawReview(panel) {
   const warns = [
     st.answersTo && st.answersTo.to.some((a) => st.to.includes(a)) ? tr('The answer goes to {to}: the sender, {from}, asked for answers there.', { to: st.answersTo.to.join(', '), from: st.answersTo.from }) : '',
     files.length > 10 ? tr('Up to 10 attachments.') : '',
+    st.unclear ? tr(st.unclear) : '', // said until it is sent or discarded, also when opened again
     !st.subject.trim() ? tr('There is no subject.') : '',
     !ownText(st.text) ? tr('There is no message of your own.') : '',
     total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
     [...st.to, ...st.cc].some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
     ...(client ? quotesIn.filter((d) => !isOffer(d)).map((d) => tr(d.superseded_at ? '“{name}” was replaced or withdrawn: it is not the current quotation, and the stage will not change.' : '“{name}” has no amount, so the project’s stage will not change.', { name: d.title })) : []),
+    st.hooked && !hooks.has(st.id) ? tr('This email was started from an order, and the page was closed since. After sending, the order will still say “not sent yet”. To have it marked, write the email again from the order.') : '',
     (st.outside || []).length ? tr('Outside Brick & Pane and this project: {list}. Check the address before you send.', { list: st.outside.join(', ') }) : '',
   ].filter(Boolean);
   panel.innerHTML = `<div class="mx-cform mx-review" data-mx-review-step>
@@ -568,12 +651,14 @@ function drawReview(panel) {
   $('[data-mx-fullreply]', panel)?.addEventListener('change', (e) => { st.full = e.target.checked; saveDraft(); });
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
+    const d = st;
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
     // Someone else on the same email: the server looks right before it goes (0084, BP-R4-04); a second press sends anyway.
     const held = (c) => {
-      btn.disabled = false; btn.removeAttribute('aria-busy'); btn.dataset.anyway = '1';
+      btn.disabled = false; btn.removeAttribute('aria-busy'); if (!c.draft) btn.dataset.anyway = '1';
       const names = [...new Set((c.writing || []).filter(Boolean))].join(', ');
       const says = [
+        c.draft === 'newer' ? tr('This draft was changed in another window. Look at that version in Drafts before you send. Nothing has gone from here yet.') : c.draft === 'gone' ? tr('This draft was sent or discarded in another window. Check the conversation before you send. Nothing has gone from here yet.') : '',
         c.answered ? tr('{name} has already answered this email, on {when}. Nothing of yours has gone yet.', { name: c.answered.name || tr('Someone'), when: fmtDate(c.answered.at, true) }) : '',
         (c.writing || []).length ? (names ? tr('{names} is writing a reply to this email right now.', { names }) : tr('Someone else is writing a reply to this email right now. Check with them before you send.')) : '',
         c.unchecked ? tr('We could not check whether a colleague has answered this email. Nothing has gone yet.') : '',
@@ -582,31 +667,40 @@ function drawReview(panel) {
       $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<ul class="mx-warn" role="alert" data-mx-held-note>${says.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
       $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send anyway'); btn.focus({ preventScroll: true });
     };
+    // Still the draft this window opened? Written on, sent or discarded elsewhere: said first, a second press sends (0090).
+    const other = await check(d);
+    if (st !== d) return; // closed meanwhile: nothing goes
+    if (other === 'newer' || other === 'gone') { held({ draft: other }); return; }
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     payload.send_id = st.send_id ||= crypto.randomUUID();
     if (st.forward_of) payload.forward_of = st.forward_of;
     if (asks) payload.full_reply = !!st.full;
     if (files.length) payload.attachments = files.map((a) => a.ref);
     if (st.reply_to) Object.assign(payload, { check_reply: true, known: st.seenIds || st.threadIds || [st.reply_to], ...(btn.dataset.anyway ? { send_anyway: true } : {}) });
+    markSending(d.id, true);
+    // Closed while it was going, and it did not go: it waits in Drafts, also when nothing was typed in it.
+    const waits = (why = '') => { d.touched = true; saveDraft(d); document.dispatchEvent(new CustomEvent('mx:draft')); toast(`${why} ${tr('The email “{subject}” is in Drafts.', { subject: d.subject })}`.trim(), { tone: 'error' }); };
     try {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
-      const st0 = st, res = await send.call(store, payload);
+      const st0 = d, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
-      if (res?.conflict) { held(res.conflict); return; }
-      const after = sentHook; sentHook = null; close({ keep: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
+      if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
+      const after = hooks.get(d.id); hooks.delete(d.id); remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (after) Promise.resolve(after()).catch(() => {});
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (st0.toPortal && (st0.portalWho || []).length && answerText(st0.text)) store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
     } catch (err) {
-      btn.disabled = false; btn.removeAttribute('aria-busy');
+      btn.disabled = false; btn.removeAttribute('aria-busy'); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
+      if (err.unclear) { d.send_id = crypto.randomUUID(); d.unclear = err.message; }
+      if (st !== d) { waits(tr(err.message)); return; }
+      if (err.unclear) { d.touched = true; saveDraft(); }
       if (!err.unclear) { toast(tr(err.message), { tone: 'error' }); return; }
       // It may have gone: said here and kept on the screen; pressing Send once more is then the person's own decision.
-      st.send_id = crypto.randomUUID(); saveDraft();
       $('[data-mx-held-note]', panel)?.remove();
       $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<ul class="mx-warn" role="alert" data-mx-held-note><li>${esc(tr(err.message))}</li></ul>`);
       $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send again');
-    }
+    } finally { markSending(d.id, false); }
   });
-  drawPens();
+  drawPens(); drawNote();
   $('#mx-c-h', panel).focus({ preventScroll: true });
 }
