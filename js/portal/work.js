@@ -6,7 +6,7 @@
 //    crew or a person on the same day, and an .ics file to send to a crew.
 //  - Stage playbook: the tasks each stage starts, edited by the team.
 import { store } from './store.js';
-import { ALL_STAGES, STAGES, esc, fmtDay, fmtMoney, stageBadge, stageLabel, noteTitle, noteBody, $, $$, toast, softDelete } from './core.js';
+import { ALL_STAGES, STAGES, esc, fmtDay, fmtMoney, stageBadge, stageLabel, noteTitle, noteBody, $, $$, toast, softDelete, looksAfter } from './core.js';
 import { tr } from './i18n.js';
 import { loadTasks, item as taskItem, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { names } from './linker.js';
@@ -39,10 +39,12 @@ export async function myWorkView(app, nav, user) {
     ['nodate', 'No date', open.filter((t) => !t.due_on)],
   ];
   const given = (tasks || []).filter((t) => t.created_by === whose && t.assignee_id && t.assignee_id !== whose);
-  const myProjects = projects.filter((p) => p.assignee_id === whose && !['completed', 'closed'].includes(p.stage));
+  const myProjects = projects.filter((p) => looksAfter(p, whose) && !['completed', 'closed'].includes(p.stage));
+  // Handing over moves the first place only: on a project they share, the other owner stays where they are.
+  const toHand = myProjects.filter((p) => p.assignee_id === whose);
   const chase = myProjects.filter((p) => p.internal?.waiting_on && p.internal.chase_on && p.internal.chase_on <= t0);
   const waiting = myProjects.filter((p) => p.internal?.waiting_on && !chase.includes(p));
-  const myBookings = bookings.filter((b) => b.staff_id === whose || pOf(b.project_id)?.assignee_id === whose);
+  const myBookings = bookings.filter((b) => b.staff_id === whose || looksAfter(pOf(b.project_id), whose));
   const mentions = mine ? notes.filter((n) => ['mention', 'task', 'assigned'].includes(n.type) && !n.read_at) : [];
   const list = (arr, empty) => (arr.length ? `<ul class="task-list">${arr.map((t) => taskItem(t, staff, label(t))).join('')}</ul>` : `<p class="note">${tr(empty)}</p>`);
   const prow = (p, sub) => `<li><a class="today-row" href="#/p/${esc(p.id)}"><span class="today-t">${esc(p.ref)} · ${esc(p.name)}</span><span class="today-s">${sub}</span></a></li>`;
@@ -67,7 +69,7 @@ export async function myWorkView(app, nav, user) {
         <form data-handover novalidate>
           <p class="hint">${tr('Gives every open task and every open project of {name} to someone else. Each one is logged and the new person is told.', { name: esc(me.full_name || '') })}</p>
           <div class="field"><label for="ho-to">${tr('To')}</label><select id="ho-to" name="to"><option value="">${tr('Choose…')}</option>${staff.filter((s) => s.id !== whose).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></div>
-          <label class="consent"><input type="checkbox" name="sure"> <span>${tr('Hand over {t} tasks and {p} projects', { t: open.length, p: myProjects.length })}</span></label>
+          <label class="consent"><input type="checkbox" name="sure"> <span>${tr('Hand over {t} tasks and {p} projects', { t: open.length, p: toHand.length })}</span></label>
           <button class="btn btn-sm btn-ghost" type="submit">${tr('Hand over')}</button></form></details>
       </div>
     </div></div>`;
@@ -88,7 +90,7 @@ export async function myWorkView(app, nav, user) {
     const btn = $('button[type="submit"]', f); btn.disabled = true;
     try {
       for (const t of open) await store.updateTask(t.id, { assignee_id: f.to.value });
-      for (const p of myProjects) await store.updateProject(p.id, { assignee_id: f.to.value });
+      for (const p of toHand) await store.updateProject(p.id, { assignee_id: f.to.value });
       toast(tr('Handed over.'));
     } catch (err) { btn.disabled = false; toast(tr(err.message)); }
   });
@@ -114,12 +116,12 @@ export async function calendarView(app, nav, user) {
   const NEEDS = { accepted: 'survey', survey: 'install', drawings: 'install', production: 'install', delivery: 'install' };
   const toSchedule = projects.filter((p) => NEEDS[p.stage] && !everyBooking.some((b) => b.project_id === p.id && b.kind === NEEDS[p.stage]));
   const pOf = (id) => projects.find((p) => p.id === id);
-  const shown = bookings.filter((b) => (!calWho || b.staff_id === calWho || pOf(b.project_id)?.assignee_id === calWho) && (!calKind || b.kind === calKind));
+  const shown = bookings.filter((b) => (!calWho || b.staff_id === calWho || looksAfter(pOf(b.project_id), calWho)) && (!calKind || b.kind === calKind));
   // The client's delivery and fitting dates, where no booking of that kind covers them yet.
   const client = projects.flatMap((p) => [['delivery', p.delivery_at], ['install', p.install_at]].filter(([, at]) => at && at.slice(0, 10) >= start && at.slice(0, 10) <= end)
     .filter(([k, at]) => !bookings.some((b) => b.project_id === p.id && b.kind === k && b.starts_on <= at.slice(0, 10) && b.ends_on >= at.slice(0, 10)))
     .map(([k, at]) => ({ id: `c-${p.id}-${k}`, project_id: p.id, kind: k, starts_on: at.slice(0, 10), ends_on: at.slice(0, 10), clientOnly: true })))
-    .filter((b) => (!calKind || b.kind === calKind) && (!calWho || pOf(b.project_id)?.assignee_id === calWho));
+    .filter((b) => (!calKind || b.kind === calKind) && (!calWho || looksAfter(pOf(b.project_id), calWho)));
   // Deadlines next to the bookings (BP-K-14): the project's "update by" date, deliveries promised on orders, instalments due
   // and tasks due. They show faded, like client dates, and open the project.
   const [pays, orders, dueTasks] = await Promise.all([store.allPayments ? store.allPayments().catch(() => []) : [], store.allOrders ? store.allOrders().catch(() => []) : [], loadTasks({ open: true }).catch(() => [])]);
@@ -130,10 +132,10 @@ export async function calendarView(app, nav, user) {
     ...(orders || []).filter((o) => inRange(String(o.eta || '').slice(0, 10))).map((o) => mark(`po-${o.id}`, o.project_id, 'po', String(o.eta).slice(0, 10), `${o.po_number} · ${o.supplier}`)),
     ...(pays || []).filter((x) => !x.paid_at && inRange(String(x.due_date || '').slice(0, 10))).map((x, i) => mark(`pay-${x.project_id}-${i}`, x.project_id, 'pay', String(x.due_date).slice(0, 10))),
     ...(dueTasks || []).filter((x) => x.project_id && inRange(x.due_on)).map((x) => mark(`tk-${x.id}`, x.project_id, 'task', x.due_on, taskTitle(x))),
-  ].filter((b) => !calKind || calKind === 'deadline').filter((b) => !calWho || pOf(b.project_id)?.assignee_id === calWho);
+  ].filter((b) => !calKind || calKind === 'deadline').filter((b) => !calWho || looksAfter(pOf(b.project_id), calWho));
   const all = [...shown, ...client, ...deadlines];
   // Instalments still to be paid with no due date: they cannot sit on a day, so they are listed (BP-K-14).
-  const undated = (pays || []).filter((x) => !x.paid_at && !x.due_date && pOf(x.project_id) && !pOf(x.project_id).archived_at && !['closed', 'completed'].includes(pOf(x.project_id).stage) && (!calWho || pOf(x.project_id).assignee_id === calWho));
+  const undated = (pays || []).filter((x) => !x.paid_at && !x.due_date && pOf(x.project_id) && !pOf(x.project_id).archived_at && !['closed', 'completed'].includes(pOf(x.project_id).stage) && (!calWho || looksAfter(pOf(x.project_id), calWho)));
   // A crew or a person on two jobs the same day.
   const clash = new Set();
   for (let i = 0; i < days; i++) {

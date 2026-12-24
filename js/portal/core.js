@@ -110,6 +110,8 @@ export const addWorkingDays = (from, days) => {
   while (left > 0) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) left--; }
   return d.toISOString();
 };
+// One of the project's owners (0076): the account manager or the second person who assigned themselves.
+export const looksAfter = (p, uid) => !!p && !!uid && (p.assignee_id === uid || (p.owners || []).some((o) => o.id === uid));
 export const isOverdue = (p) => p.due_at && stage(p.stage).court === 'us' && new Date(p.due_at) < new Date();
 
 // ---------- opening estimate (same assumptions as the public sizing tool) ----------

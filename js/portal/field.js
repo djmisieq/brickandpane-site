@@ -2,7 +2,7 @@
 // STAFF ONLY: imported by admin.js alone. Nothing here sends anything to anyone; a handover PDF reaches the client's
 // Documents only when the person ticks "share", and its date is the one the person enters.
 import { store } from './store.js';
-import { esc, fmtDay, SYSTEMS, stageLabel, $, $$, toast } from './core.js';
+import { esc, fmtDay, SYSTEMS, stageLabel, looksAfter, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { item, bindChecklists, bindTaskEdits, tickTask } from './tasks.js';
@@ -18,7 +18,7 @@ export async function siteView(app, user) {
   const from = dayOf(-1), to = dayOf(7);
   const [bookings, staff, projects] = await Promise.all([store.listBookings ? store.listBookings({ from, to }).catch(() => []) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.listProjects().catch(() => [])]);
   // A project in delivery, fitting or handover without a visit booked this week still belongs here (BP-K-15).
-  const unbooked = projects.filter((p) => !p.archived_at && ['delivery', 'installation', 'handover'].includes(p.stage) && !bookings.some((b) => b.project_id === p.id) && (!mineOnly || p.assignee_id === user.id));
+  const unbooked = projects.filter((p) => !p.archived_at && ['delivery', 'installation', 'handover'].includes(p.stage) && !bookings.some((b) => b.project_id === p.id) && (!mineOnly || looksAfter(p, user.id)));
   const list = bookings.filter((b) => !mineOnly || !b.staff_id || b.staff_id === user.id).filter((b) => b.ends_on >= dayOf(0));
   const ids = [...new Set(list.map((b) => b.project_id))].slice(0, 12);
   const data = new Map(await Promise.all(ids.map(async (id) => [id, await Promise.all([

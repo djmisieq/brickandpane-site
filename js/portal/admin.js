@@ -1,6 +1,6 @@
 // Internal CRM for Brick & Pane staff: pipeline board, list, enquiries from the public form, project control panel.
 import { store } from './store.js';
-import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, avatarTone, courtLabel, isOverdue, $, $$, toast } from './core.js';
+import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
 const TODAY_TONE = { fresh: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
 const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral', spam: 'neutral' };
@@ -159,8 +159,8 @@ async function board(asList) {
   const all = every.filter((p) => (showArchive ? p.archived_at : !p.archived_at));
   const q = queries.board.toLowerCase();
   // Projects audit 26.11.2026: mine or everyone's, and the list sorts by any column.
-  const projects = (q ? all.filter((p) => [p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name].join(' ').toLowerCase().includes(q)) : all)
-    .filter((p) => !boardMine || p.assignee_id === user.id);
+  const projects = (q ? all.filter((p) => [p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name, ...(p.owners || []).map((o) => o.full_name)].join(' ').toLowerCase().includes(q)) : all)
+    .filter((p) => !boardMine || looksAfter(p, user.id));
   const tasksOf = (pid) => (openT || []).filter((t) => t.project_id === pid);
   const initials = (n) => String(n || '').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const SORT = { ref: (p) => p.ref, name: (p) => p.name.toLowerCase(), client: (p) => clientName(p).toLowerCase(), stage: (p) => ALL_STAGES.findIndex((s) => s.id === p.stage), am: (p) => p.assignee?.full_name || '~', due: (p) => p.due_at || '9999', value: (p) => -(Number(p.internal?.value_gbp) || 0), waiting: (p) => p.internal?.waiting_on || '~', updated: (p) => `${9e15 - new Date(p.updated_at).getTime()}` };
@@ -175,6 +175,7 @@ async function board(asList) {
   const quoting = open.filter((p) => stage(p.stage).phase === 'Quotation' && !isTest(p));
   const noValue = quoting.filter((p) => !(Number(p.internal?.value_gbp) > 0)).length;
   const sum = (arr, w = false) => arr.reduce((t, p) => t + (Number(p.internal?.value_gbp) || 0) * (w ? (p.internal?.probability ?? 0) / 100 : 1), 0);
+  const face = (u) => `<span class="avatar av-${avatarTone(u.id || u.full_name)}" title="${esc(u.full_name)}">${esc(initials(u.full_name))}</span> `;
   const card = (p) => `
     <div class="kwrap"><button type="button" class="kpeek" data-peek="${esc(p.id)}" aria-label="${esc(tr('Preview {ref}', { ref: p.ref }))}" title="${esc(tr('Preview'))}">${ICON.eye}</button>
     <a class="kcard ${isOverdue(p) ? 'is-overdue' : ''}" href="#/p/${esc(p.id)}" draggable="true" data-pid="${esc(p.id)}">
@@ -182,7 +183,7 @@ async function board(asList) {
       <span class="kcard-name">${esc(p.name)}</span>
       <span class="kcard-client">${esc(clientName(p))}${clientOf(p)?.account_type === 'homeowner' ? ` <span class="tag">${tr('homeowner')}</span>` : ''}</span>
       ${p.internal?.waiting_on || tasksOf(p.id).length ? `<span class="kcard-tags">${p.internal?.waiting_on ? `<span class="tag tag-wait">${esc(tr('waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}</span>` : ''}${tasksOf(p.id).length ? `<span class="tag${tasksOf(p.id).some(taskLate) ? ' tag-late' : ''}">${esc(tr('{n} tasks', { n: tasksOf(p.id).length }))}</span>` : ''}</span>` : ''}
-      <span class="kcard-foot"><span>${p.assignee ? `<span class="avatar av-${avatarTone(p.assignee.id || p.assignee.full_name)}" title="${esc(p.assignee.full_name)}">${esc(initials(p.assignee.full_name))}</span> ` : ''}${p.internal?.value_gbp ? fmtMoney(p.internal.value_gbp) : '—'}</span><span>${isOverdue(p) ? tr('Overdue {date}', { date: fmtDay(p.due_at) }) : p.due_at && stage(p.stage).court === 'us' ? tr('Due {date}', { date: fmtDay(p.due_at) }) : courtLabel(p.stage, 'staff')}</span></span>
+      <span class="kcard-foot"><span>${[p.assignee, ...(p.owners || []).filter((o) => o.id !== p.assignee_id)].filter(Boolean).map(face).join('')}${p.internal?.value_gbp ? fmtMoney(p.internal.value_gbp) : '—'}</span><span>${isOverdue(p) ? tr('Overdue {date}', { date: fmtDay(p.due_at) }) : p.due_at && stage(p.stage).court === 'us' ? tr('Due {date}', { date: fmtDay(p.due_at) }) : courtLabel(p.stage, 'staff')}</span></span>
     </a></div>`;
   app.innerHTML = `
     <div class="container-wide section-tight">
@@ -273,7 +274,7 @@ async function today() {
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
   const open = all.filter((p) => !p.archived_at && !['completed', 'closed', 'on_hold'].includes(p.stage));
-  const mine = todayMine ? open.filter((p) => p.assignee_id === user.id) : open;
+  const mine = todayMine ? open.filter((p) => looksAfter(p, user.id)) : open;
   const oldest = (f) => (a, b) => new Date(f(a)) - new Date(f(b));
   const fresh = requests.filter((r) => r.status === 'new').sort(oldest((r) => r.created_at));
   const overdue = mine.filter(isOverdue).sort(oldest((p) => p.due_at));
@@ -307,7 +308,7 @@ async function today() {
     ['waiting', `Waiting on the client for ${WAIT_DAYS}+ days: chase`, waiting, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: stageBadge(p.stage, 'staff'), age: days(p.stage_changed_at) }), 'No client has kept us waiting that long.'],
   ];
   // UX audit 27.11.2026: who is out on site today and tomorrow comes first; empty lists fold into one "all clear" line.
-  const fieldOf = (d) => (books || []).filter((b) => b.starts_on <= d && (b.ends_on || b.starts_on) >= d && (!todayMine || b.staff_id === user.id || pOf(b.project_id)?.assignee_id === user.id));
+  const fieldOf = (d) => (books || []).filter((b) => b.starts_on <= d && (b.ends_on || b.starts_on) >= d && (!todayMine || b.staff_id === user.id || looksAfter(pOf(b.project_id), user.id)));
   const fieldToday = fieldOf(iso(now)), fieldTomorrow = fieldOf(tomorrow);
   const fieldCard = (b) => { const p = pOf(b.project_id); return `<li><a class="field-card cal-${esc(b.kind)}" href="#/p/${esc(b.project_id)}"><span class="field-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}</span><span class="field-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${p?.location ? `<span class="field-l">${esc(p.location)}</span>` : ''}</a></li>`; };
   const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([, , items]) => !items.length);

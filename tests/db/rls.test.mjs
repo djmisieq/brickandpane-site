@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql', '0075_round4_rest.sql']
+const MIGRATIONS = ['0001_project_portal.sql', '0002_accounts_estimates.sql', '0003_team_changes_payments.sql', '0004_materials.sql', '0005_contact_requests.sql', '0007_my_enquiries.sql', '0008_enquiry_openings_convert.sql', '0011_portal_hardening.sql', '0012_saved_lists.sql', '0014_prospects.sql', '0018_hubspot_links.sql', '0019_hubspot_stage_sync.sql', '0021_hubspot_events.sql', '0023_drop_prospects.sql', '0024_convert_invite_email.sql', '0025_quotes.sql', '0026_quote_hubspot.sql', '0028_hubspot_account_backfill.sql', '0029_hubspot_crm_events.sql', '0030_hubspot_invite_on_email.sql', '0031_costs.sql', '0032_costs_hubspot.sql', '0034_costs_hubspot_fixes.sql', '0035_mail.sql', '0037_mail_keywords_scan.sql', '0038_quote_project.sql', '0039_supplier_compare.sql', '0041_stage_unlock.sql', '0042_tasks.sql', '0043_owner_dashboard.sql', '0044_companies.sql', '0045_mail_send.sql', '0046_company_source.sql', '0047_do_not_contact.sql', '0049_project_links.sql', '0050_team_work.sql', '0051_automation_rules.sql', '0053_inbox_mail_fields.sql', '0054_sheets.sql', '0055_money_trail.sql', '0056_quote_flow.sql', '0057_search.sql', '0058_field.sql', '0059_mail_on_demand.sql', '0060_client_next_step.sql', '0061_team_mail.sql', '0062_search_files.sql', '0063_notify_well.sql', '0064_kpi_without_tests.sql', '0065_quote_truth.sql', '0066_mail_copies.sql', '0067_notify_team.sql', '0068_lifecycle.sql', '0069_mail_tools.sql', '0070_staff_enquiry.sql', '0071_profile_lang.sql', '0072_round3.sql', '0073_watch.sql', '0074_round4.sql', '0075_round4_rest.sql', '0076_project_owners.sql']
   .map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const A = '11111111-1111-1111-1111-111111111111'; // architect (owner)
 const C = '22222222-2222-2222-2222-222222222222'; // homeowner client
@@ -36,6 +36,77 @@ async function setup() {
   const fails = async (sql, params) => { await assert.rejects(db.query(sql, params)); };
   return { db, as, fails };
 }
+
+test('project owners: staff can join and leave without breaking the legacy assignee', async () => {
+  const { db, as, fails } = await setup();
+  const second = '66666666-6666-6666-6666-666666666666';
+  const third = '77777777-7777-7777-7777-777777777777';
+  await db.query("insert into auth.users (id, email) values ($1, 'second@example.test'), ($2, 'third@example.test')", [second, third]);
+  await db.query("update public.profiles set role = 'staff' where id in ($1, $2)", [second, third]);
+  const { id } = (await db.query("insert into public.projects (name, owner_id, assignee_id) values ('(TEST) Owners', $1, $2) returning id", [A, S])).rows[0];
+  const assign = async (on) => (await db.query('select public.set_my_project_ownership($1, $2) as owners', [id, on])).rows[0].owners;
+  await as(A);
+  assert.equal((await db.query('select * from public.project_owners')).rows.length, 0);
+  await assert.rejects(assign(true), /Staff only/);
+  await fails('insert into public.project_owners(project_id, staff_id) values ($1, $2)', [id, A]);
+  await as(S);
+  assert.deepEqual(await assign(true), [S]);
+  await as(second);
+  assert.deepEqual(await assign(true), [S, second]);
+  assert.deepEqual(await assign(true), [S, second]);
+  await as(third);
+  await assert.rejects(assign(true), /at most two/);
+  await as(S);
+  assert.deepEqual(await assign(false), [second]);
+  const legacy = () => db.query('select assignee_id from public.projects where id = $1', [id]).then((r) => r.rows[0].assignee_id);
+  assert.equal(await legacy(), second);
+  await as(second);
+  assert.deepEqual(await assign(false), []);
+  assert.equal(await legacy(), null);
+});
+
+test('project owners: the second owner hears the project, counts on the dashboard and takes a cleared first place', async () => {
+  const { db, as } = await setup();
+  const second = '66666666-6666-6666-6666-666666666666', third = '77777777-7777-7777-7777-777777777777';
+  await db.query("insert into auth.users (id, email) values ($1, 'second@example.test'), ($2, 'third@example.test')", [second, third]);
+  await db.query("update public.profiles set role = 'staff' where id in ($1, $2)", [second, third]);
+  const system = async () => { await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', '', false)"); };
+  const shared = async () => {
+    await db.exec('reset role');
+    const { id } = (await db.query("insert into public.projects (name, owner_id, assignee_id) values ('Shared house', $1, $2) returning id", [A, S])).rows[0];
+    await as(second); await db.query('select public.set_my_project_ownership($1, true)', [id]);
+    await system();
+    return id;
+  };
+  const state = async (id) => [
+    (await db.query('select assignee_id from public.projects where id = $1', [id])).rows[0].assignee_id,
+    (await db.query('select staff_id from public.project_owners where project_id = $1', [id])).rows.map((r) => r.staff_id).sort()];
+  const told = async (id, type) => (await db.query('select user_id from public.notifications where project_id = $1 and type = $2', [id, type])).rows.map((r) => r.user_id).sort();
+  const id = await shared();
+  await db.query("select public.notify_staff($1, 'message', 'New message', '')", [id]);
+  assert.deepEqual(await told(id, 'message'), [S, second].sort());
+  await db.query(`insert into public.mail_messages (account_id, folder, uidvalidity, uid, direction, from_addr, subject, project_id)
+    select id, 'INBOX', 1, 1, 'in', 'client@example.test', 'Hello', $1 from public.mail_accounts limit 1`, [id]);
+  assert.deepEqual(await told(id, 'mail'), [S, second].sort());
+  await as(S);
+  const load = (await db.query('select public.owner_dashboard(90) d')).rows[0].d.workload;
+  assert.deepEqual([S, second, third].map((u) => load.find((w) => w.id === u).projects), [1, 1, 0]);
+  // "Nobody" on the board: the other owner takes the place, and "nobody" again leaves the project without anyone.
+  const clear = () => db.query('update public.projects set assignee_id = null where id = $1', [id]);
+  await clear(); assert.deepEqual(await state(id), [second, [second]]);
+  await clear(); assert.deepEqual(await state(id), [null, []]);
+  // Another first owner replaces the old one and leaves the second alone.
+  const other = await shared();
+  await as(S); await db.query('update public.projects set assignee_id = $2 where id = $1', [other, third]);
+  assert.deepEqual(await state(other), [third, [second, third].sort()]);
+  // A colleague who has left the team no longer takes up a place.
+  await system(); await db.query("update public.profiles set role = 'client' where id = $1", [second]);
+  await as(S); await db.query('select public.set_my_project_ownership($1, true)', [other]);
+  assert.deepEqual(await state(other), [third, [S, third].sort()]);
+  // The account of the first owner deleted: the project stays with the other one.
+  await system(); await db.query('delete from auth.users where id = $1', [third]);
+  assert.deepEqual(await state(other), [S, [S]]);
+});
 
 test('project privacy, staff-only fields and role escalation', async () => {
   const { db, as, fails } = await setup();
