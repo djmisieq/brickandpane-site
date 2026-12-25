@@ -340,7 +340,8 @@ async function today(app = page) {
   const fieldOf = (d) => (books || []).filter((b) => b.starts_on <= d && (b.ends_on || b.starts_on) >= d && (!todayMine || b.staff_id === user.id || looksAfter(pOf(b.project_id), user.id)));
   const fieldToday = fieldOf(iso(now)), fieldTomorrow = fieldOf(tomorrow);
   const fieldCard = (b) => { const p = pOf(b.project_id); return `<li><a class="field-card cal-${esc(b.kind)}" href="#/p/${esc(b.project_id)}"><span class="field-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}</span><span class="field-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${p?.location ? `<span class="field-l">${esc(p.location)}</span>` : ''}</a></li>`; };
-  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([id, , items]) => !items.length && !(id === 'answer' && (mailFailed || portalFailed)) && !(id === 'tell' && untoldFailed));
+  const syncWarning = mailDown.includes('data-mail-down');
+  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([id, , items]) => !items.length && !(id === 'answer' && (mailFailed || portalFailed || syncWarning)) && !(id === 'tell' && untoldFailed));
   app.innerHTML = `
     <div class="container-wide section-tight">
       <div class="dash-head today-head">
@@ -365,7 +366,7 @@ async function today(app = page) {
           <h2 class="panel-h" id="th-${id}">${tr(label)} <span class="today-n">${items.length}</span></h2>
           <ul class="today-list">${items.map(html).join('')}</ul>
         </section>`).join('')}
-        ${filled.length || mailFailed || portalFailed || untoldFailed ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
+        ${filled.length || syncWarning || mailFailed || portalFailed || untoldFailed ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
         ${clear.length ? `<div class="today-clear"><span class="today-ok" aria-hidden="true">${ICON.check}</span><p><strong>${tr('Clear:')}</strong> ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p></div>` : ''}
         ${loose ? `<p class="note"><a href="#/mail?queue=loose">${tr(loose === 1 ? '1 conversation is not on any project yet' : '{n} conversations are not on any project yet', { n: loose })}</a></p>` : ''}
       </div>

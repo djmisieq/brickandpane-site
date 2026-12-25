@@ -190,11 +190,44 @@ let lastMail = null; // the last list that loaded: shown, with a warning, when t
 // Mailboxes the CRM has not been able to read for a quarter of an hour (0085). Said on Email and on Today: until then
 // the screen looked healthy while no enquiry came in.
 const DOWN_MS = 15 * 60e3;
+let syncOpen = false;
 export async function mailDownHtml() {
-  const list = store.mailHealth ? await store.mailHealth().catch(() => []) : [];
-  const down = list.filter((a) => (a.last_ok_at ? Date.now() - Date.parse(a.last_ok_at) > DOWN_MS : a.failing));
-  return down.length ? `<div class="callout tone-danger" role="alert" data-mail-down><p><strong>${esc(tr('New emails are not coming in from: {list}.', { list: down.map((a) => a.address).join(', ') }))}</strong> ${esc(down[0].last_ok_at ? tr('Last read {date}.', { date: fmtDate(down[0].last_ok_at, true) }) : '')} ${esc(tr('Until this is fixed, look in Zimbra as well. The usual cause is a changed password.'))}</p></div>` : '';
+  const list = await store.mailHealth().catch(() => null);
+  const wrap = (html) => `<div data-sync-monitor>${html}</div>`;
+  if (!list?.length) return wrap(`<p class="callout tone-danger" data-mail-down role="alert">${tr('Cannot verify Zimbra. Check the mailboxes directly.')}</p>`);
+  const stale = (a, value) => !value || !Number.isFinite(Date.parse(value)) || (Date.parse(a.checked_at) || Date.now()) - Date.parse(value) > DOWN_MS;
+  const late = list.filter((a) => a.enabled !== false && stale(a, a.last_ok_at));
+  const warnings = [];
+  if (late.length) warnings.push(tr('New emails are not coming in from: {list}.', { list: late.map((a) => a.address).join(', ') }));
+  const rows = list.map((a) => {
+    const flags = [];
+    if (a.enabled === false) flags.push(tr('Sync disabled'));
+    else {
+      if (a.failing) flags.push(tr('Last check reported an error'));
+      if (a.pending) flags.push(tr('Pending downloads: {n}', { n: a.pending }));
+      if (a.missing_folders) flags.push(tr('Folders without a cursor: {n}', { n: a.missing_folders }));
+      if (a.checked_at && stale(a, a.sampled_at)) flags.push(tr('Monitor overdue'));
+    }
+    if (flags.length) warnings.push(a.address + ' · ' + flags.join(' · '));
+    const stamp = (date) => date ? fmtDate(date, true) : '—';
+    const stats = [tr('Last successful read: {date}', { date: stamp(a.last_ok_at) }),
+      tr('Last incoming saved: {date}', { date: stamp(a.last_incoming) }),
+      tr('Warnings in 24 h: {n}', { n: a.warnings_24h ?? '—' }),
+      tr('Monitor check: {date}', { date: stamp(a.sampled_at) })];
+    return `<li><strong>${esc(a.address)}</strong> · ${esc(a.mode === 'known' ? tr('Known contacts and conversations') : tr('All senders'))}<br>${esc(stats.join(' · '))}</li>`;
+  });
+  return wrap(`${warnings.length ? `<div class="callout tone-danger" role="alert" data-mail-down>${warnings.map((s) => `<p>${esc(s)}</p>`).join('')}<strong>${tr('Check Zimbra directly.')}</strong></div>` : ''}
+    <details class="note" data-sync-details ${syncOpen ? 'open' : ''}><summary>Zimbra · ${tr('Sync status')} (${rows.length})</summary><ul>${rows.join('')}</ul></details>`);
 }
+document.addEventListener('toggle', (e) => {
+  if (e.target.matches?.('[data-sync-details]') && e.target.isConnected) syncOpen = e.target.open;
+}, true);
+setInterval(async () => {
+  const monitor = document.querySelector('[data-sync-monitor]');
+  if (!monitor || document.hidden) return;
+  const html = await mailDownHtml();
+  if (monitor.isConnected) monitor.outerHTML = html;
+}, 60000);
 export const mailFailedHtml = () => `<div class="callout tone-danger" role="alert" data-mail-failed><p><strong>${esc(tr('The emails could not be loaded, so this list may not be complete.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>`;
 // The counters of the Email view for other screens (Today): conversations, by the same rules as the list (BP-K-05).
 export function mailCounts(list) {
@@ -579,7 +612,7 @@ export async function mailView(app, switcher) {
           ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
           ${!vs.q && vs.queue === 'us' ? portalHtml(portal, projects) : ''}
           ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
-            : !vs.q && vs.queue === 'us' && (portal.length || portalFailed || (failed && list.length)) ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
+            : !vs.q && vs.queue === 'us' && (portal.length || portalFailed || downHtml.includes('data-mail-down') || (failed && list.length)) ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
         </nav>
         <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
       </div>

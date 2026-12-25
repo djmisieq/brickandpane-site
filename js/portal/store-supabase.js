@@ -504,7 +504,7 @@ export const store = {
   // The client said yes by email: recorded by a person, with that email named (0086).
   async recordAcceptance(docId, mailId) { ok(await sb.rpc('record_quote_acceptance', { doc: docId, mid: mailId })); emit(); },
   // Whether each mailbox is being read (0085): { address, last_ok_at, failing }, for everybody on the team.
-  async mailHealth() { return ok(await sb.rpc('mail_health')) || []; },
+  async mailHealth() { return ok(await sb.rpc('sync_health')) || []; },
   // Emails the mailbox server would not hand over (0077). Without the migration there is no list.
   async mailUnfetched() { const { data, error } = await sb.rpc('mail_unfetched_list'); return error ? [] : data || []; },
   async mailUnfetchedChecked(id) { ok(await sb.rpc('mail_unfetched_checked', { mid: id })); emit(); },
@@ -709,7 +709,16 @@ export const store = {
   // An unpaid instalment can change or go (BP-K-24/43/56); a paid one only through "Undo payment" (0055 guard).
   // The life of a record (0068, BP-K-50/55/16/45).
   async updateDocument(id, patch) { const row = {}; ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) row[k] = patch[k]; }); ok(await sb.from('documents').update(row).eq('id', id)); emit(); },
-  async deleteDocument(id) { const d = ok(await sb.from('documents').select('storage_path').eq('id', id).maybeSingle()); ok(await sb.from('documents').delete().eq('id', id)); if (d?.storage_path) await sb.storage.from(BUCKET).remove([d.storage_path]).catch(() => {}); emit(); },
+  async documentBin(pid) { return ok(await sb.rpc('document_bin', { pid })) || []; },
+  async deleteDocument(doc) { ok(await sb.rpc('move_document', { doc, restore: false })); emit(); },
+  async restoreDocument(item) {
+    if (item.path) {
+      const file = ok(await sb.storage.from(BUCKET).download(item.path));
+      if (!file || (item.bytes != null && file.size !== Number(item.bytes))) throw new Error('The original file could not be verified.');
+    }
+    ok(await sb.rpc('move_document', { doc: item.id, restore: true }));
+    emit();
+  },
   // Following a project (0073, BP-K-33): the people who hear what the client does on it.
   async watchers(pid) { return (ok(await sb.from('project_watchers').select('user_id').eq('project_id', pid)) || []).map((x) => x.user_id); },
   async watchProject(pid, on = true) { const { data: { user } } = await authUser(); if (on) ok(await sb.from('project_watchers').insert({ project_id: pid, user_id: user.id })); else ok(await sb.from('project_watchers').delete().eq('project_id', pid).eq('user_id', user.id)); emit(); },

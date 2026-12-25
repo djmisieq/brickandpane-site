@@ -327,7 +327,14 @@ export async function projectView(app, id, ctx) {
   const tabCount = (tid) => (tid === 'documents' ? c.documents : tid === 'changes' ? c.changes : tid === 'messages' ? c.messages : tid === 'mail' ? mail?.length : tid === 'money' ? pq.length + (costs.costs?.length || 0) : 0);
   const tabLabel = (tid, label) => `<span>${tr(label)}</span>${tabCount(tid) ? ` <span class="tab-n">${tabCount(tid)}</span>` : ''}`;
   const items = feed(d, { tasks, mail, costs, log, staff, pco, bookings, nameOf });
-  const panel = activeTab === 'documents' ? documentsPanel(d, 'staff', user) : activeTab === 'changes' ? changesPanel(d, 'staff', user) : activeTab === 'messages' ? messagesPanel(d, user)
+  const bin = activeTab === 'documents' ? await store.documentBin(id).catch(() => null) : [];
+  const recovery = !bin ? `<p class="callout" role="alert">${tr('Could not load deleted documents.')}</p>` : bin.length ? `
+    <details class="callout" data-doc-bin><summary>${tr('Deleted documents')} (${bin.length})</summary>
+      <p class="note">${tr('Restored files are visible to the team only.')}</p>
+      <ul class="doc-list">${bin.map((item) => `<li class="doc"><div><strong>${esc(item.title)}</strong> · ${esc(fmtDate(item.removed, true))}</div>
+        ${item.available ? `<button type="button" class="btn btn-sm" data-restore-doc="${esc(item.id)}">${tr('Restore document')}</button>` : `<span role="alert">${tr('The original file is missing.')}</span>`}</li>`).join('')}</ul>
+    </details>` : '';
+  const panel = activeTab === 'documents' ? recovery + documentsPanel(d, 'staff', user) : activeTab === 'changes' ? changesPanel(d, 'staff', user) : activeTab === 'messages' ? messagesPanel(d, user)
     : activeTab === 'overview' ? overviewPanel(d, 'staff', 'staff', user) : activeTab === 'mail' ? mailPanel(mail)
     : activeTab === 'openings' ? `<section class="ctl" data-openings-tab>
         <div class="pq-head"><h2 class="panel-h">${tr('Openings schedule')} <span class="today-n">${(d.openings || []).reduce((n, o) => n + (o.qty || 1), 0)}</span></h2>
@@ -596,6 +603,13 @@ export async function projectView(app, id, ctx) {
   });
   // Documents (BP-K-16/55/45): who sees it, delete with a way back, withdraw a quotation with a reason.
   $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.updateDocument(c.dataset.docVis, { visible_to_client: c.checked }); toast(tr(c.checked ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' }); } catch (err) { c.checked = !c.checked; toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-restore-doc]', app).forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      await store.restoreDocument(bin.find((item) => item.id === b.dataset.restoreDoc));
+      toast(tr('Document restored for the team only.'), { tone: 'ok' });
+    } catch (e) { b.disabled = false; toast(tr(e.message), { tone: 'error' }); }
+  }));
   $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel))));
   $$('[data-doc-withdraw]', app).forEach((b) => b.addEventListener('click', async () => {
     // What happens to the project and its unpaid instalments is asked with the reason (BP-R3-08).

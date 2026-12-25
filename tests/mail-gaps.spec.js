@@ -149,3 +149,13 @@ test('mail gaps: a very long history is cut under an answer, so it can be sent',
   expect(v.length).toBeLessThan(25000);
   expect(v).toContain('[… earlier text left out]');
 });
+
+test('sync monitor: fresh login does not hide a download backlog or stale monitor', async ({ page }) => {
+  await start(page);
+  await put(page, "s.mailHealth = [{address:'box@example.test',checked_at:new Date().toISOString(),last_ok_at:new Date().toISOString(),pending:2,mode:'known'}]");
+  await reopen(page);
+  await expect(page.locator('[data-mail-down]')).toContainText('Pending downloads: 2');
+  await expect(page.locator('[data-mail-down]')).toContainText('Monitor overdue');
+  await page.locator('[data-sync-details] summary').click();
+  await expect(page.locator('[data-sync-details] li')).toContainText('Known contacts');
+});

@@ -962,7 +962,15 @@ export const store = {
     s.payments.push({ id: uid(), project_id: pid, label, amount: +amount, due_date, paid_at: null }); save(s);
   },
   async updateDocument(id, patch) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d) { ['visible_to_client', 'kind', 'title'].forEach((k) => { if (k in patch) d[k] = patch[k]; }); log(s, d.project_id, 'document', id, 'visible_to_client', null, String(d.visible_to_client)); save(s); } },
-  async deleteDocument(id) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d?.kind === 'quote') throw new Error('A quotation is withdrawn, not deleted.'); s.documents = s.documents.filter((x) => x.id !== id); if (d) log(s, d.project_id, 'document', id, 'removed', d.title, null); save(s); },
+  async deleteDocument(id) { const s = load(); needStaff(s); const d = s.documents.find((x) => x.id === id); if (d?.kind === 'quote') throw new Error('A quotation is withdrawn, not deleted.'); s.documents = s.documents.filter((x) => x.id !== id); if (d) { (s.bin ||= []).push({ ...d, removed: now(), visible_to_client: false }); log(s, d.project_id, 'document', id, 'removed', d.title, null); } save(s); },
+  async documentBin(pid) { const s = load(); needStaff(s); return (s.bin || []).filter((d) => d.project_id === pid).map((d) => ({ ...d, available: true })); },
+  async restoreDocument(item) {
+    const s = load(); needStaff(s);
+    const entry = (s.bin || []).find((d) => d.id === item.id);
+    if (!entry) throw new Error('Document status changed. Refresh the project.');
+    s.bin = s.bin.filter((d) => d.id !== item.id);
+    delete entry.removed; s.documents.push(entry); save(s);
+  },
   async watchers(pid) { const s = load(); return (s.watchers || []).filter((w) => w.project_id === pid).map((w) => w.user_id); },
   async watchProject(pid, on = true) { const s = load(); const u = needStaff(s); s.watchers = (s.watchers || []).filter((w) => !(w.project_id === pid && w.user_id === u.id)); if (on) s.watchers.push({ project_id: pid, user_id: u.id }); save(s); },
   async projectFootprint(id) { const s = load(); needStaff(s); const n = (k, f = (x) => x.project_id === id) => (s[k] || []).filter(f).length; const out = { documents: n('documents'), messages: n('messages'), emails: n('mail'), tasks: n('tasks'), instalments: n('payments'), openings: n('openings') }; Object.keys(out).forEach((k) => { if (!out[k]) delete out[k]; }); return out; },

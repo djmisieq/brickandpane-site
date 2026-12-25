@@ -56,3 +56,46 @@ test('projects: archive and restore, duplicate with the openings, delete only wi
   await page.locator('dialog.ask-text button[type="submit"]').click();
   await expect(page.locator('.toast').last()).toContainText('Project deleted');
 });
+
+test('recovery: restore from the bin after reopening the project', async ({ page }) => {
+  await open(page);
+  await page.locator('[data-tab="documents"]').click();
+  const del = page.locator('[data-doc-del]').first();
+  const id = await del.getAttribute('data-doc-del');
+  await del.click();
+  await expect(page.locator('[data-doc-bin]')).toBeVisible({ timeout: 16000 });
+  await page.reload();
+  await page.locator('[data-tab="documents"]').click();
+  await page.locator('[data-doc-bin] summary').click();
+  await page.locator(`[data-restore-doc="${id}"]`).click();
+  await expect(page.locator(`[data-doc-vis="${id}"]`)).toBeVisible();
+  await expect(page.locator(`[data-doc-vis="${id}"]`)).not.toBeChecked();
+});
+
+test('recovery adapter: truncated file cannot be restored, complete file stays byte-identical', async ({ page }) => {
+  await page.goto('/login.html');
+  const result = await page.evaluate(async () => {
+    const file = await (await fetch('/assets/demo/sample-drawing.pdf')).blob();
+    const item = { id: 'proof', path: 'example/drawing.pdf', bytes: file.size };
+    let bytes = file.slice(0, -1), restored = false;
+    const client = {
+      auth: { onAuthStateChange() {} },
+      storage: { from: (bucket) => ({ download: async (path) => {
+        if (bucket !== 'project-files' || path !== item.path) throw new Error('Wrong file');
+        return { data: bytes };
+      } }) },
+      rpc: async (name, args) => { restored = name === 'move_document' && args.restore && args.doc === item.id; return {}; },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: restored ? { storage_path: item.path } : null }) }) }) }),
+    };
+    window.supabase = { createClient: () => client };
+    const { store } = await import('/js/portal/store-supabase.js');
+    let rejected = false;
+    try { await store.restoreDocument(item); } catch { rejected = !restored; }
+    bytes = file;
+    await store.restoreDocument(item);
+    const actual = new Uint8Array(await (await store.documentBlob(item.id)).arrayBuffer());
+    const expected = new Uint8Array(await file.arrayBuffer());
+    return { rejected, pdf: (await file.slice(0, 4).text()) === '%PDF', equal: actual.length === expected.length && expected.every((v, i) => actual[i] === v) };
+  });
+  expect(result).toEqual({ rejected: true, pdf: true, equal: true });
+});

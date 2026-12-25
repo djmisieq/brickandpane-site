@@ -1371,9 +1371,10 @@ test('lifecycle: archive and restore; merge moves everything; delete only an emp
   assert.equal((await db.query('select count(*)::int n from public.documents where project_id = $1', [B1.id])).rows[0].n, 2);
   assert.ok((await db.query('select archived_at from public.projects where id = $1', [A1.id])).rows[0].archived_at);
   await as(S);
-  await db.query('delete from public.documents where id = $1', [doc]);
+  await fails('delete from public.documents where id = $1', [doc]);
+  await db.query('select public.move_document($1,false)', [doc]);
   await db.exec('reset role');
-  assert.equal((await db.query('select count(*)::int n from public.documents where id = $1', [doc])).rows[0].n, 0);
+  assert.equal((await db.query('select count(*)::int n from public.documents where id = $1 and trashed_at is null', [doc])).rows[0].n, 0);
   assert.equal((await db.query('select count(*)::int n from public.documents where id = $1', [q])).rows[0].n, 1);
   await as(S);
   await fails('select public.delete_project($1, $2)', [A1.id, 'nope']);
@@ -2917,4 +2918,39 @@ test('portal copy once: only the sender can publish a sent delivery to the revie
   assert.deepEqual((await db.query("select id from public.messages where project_id=$1 and body='Portal copy test'", [p])).rows, [{ id: first }]);
   await db.exec('reset role; set role anon');
   await assert.rejects(copy(current), /permission denied/);
+});
+
+for (const name of ['0100_document_recovery','0101_sync_monitor'])
+  MIGRATIONS.push(readFileSync(new URL(`../../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'));
+
+test('recovery: bin retains original object and restores privately, rejects missing bytes', async () => {
+  const { db, p, as, doc } = await portalProject();
+  const id = await doc(p, { kind: 'other', path: 'proof.pdf' }), quote = await doc(p);
+  const move = (restore) => db.query('select public.move_document($1,$2)', [id, restore]);
+  const bin = async () => (await db.query('select * from public.document_bin($1)', [p])).rows;
+  const read = async () => (await db.query('select * from public.documents where id=$1', [id])).rows;
+  const path = (await read())[0].storage_path;
+  await db.exec('reset role');
+  const obj = (await db.query("insert into storage.objects(bucket_id,name) values ('project-files',$1) returning id",[path])).rows[0].id;
+  await as(C); assert.equal((await read()).length,1); await assert.rejects(move(false));
+  await as(S); await assert.rejects(db.query('select public.move_document($1,false)',[quote]),/withdrawn/);
+  await move(false); assert.equal((await bin())[0].available,true); assert.equal((await read()).length,0);
+  await as(C); assert.equal((await bin()).length,0); assert.equal((await read()).length,0); await assert.rejects(move(true));
+  await as(S); await move(true);
+  assert.equal((await read())[0].storage_path,path);
+  assert.equal((await db.query('select id from storage.objects where name=$1',[path])).rows[0].id,obj);
+  await as(C); assert.equal((await read()).length,0);
+  await as(S); await move(false);
+  await db.exec('reset role'); await db.query('delete from storage.objects where id=$1',[obj]);
+  await as(S); assert.equal((await bin())[0].available,false); await assert.rejects(move(true),/missing/);
+});
+
+test('sync monitor: stale IMAP and missing folders recorded without exposing errors', async () => {
+  const {db,as}=await setup();
+  await db.exec("update public.mail_accounts set last_ok_at=now()-interval '20 minutes',last_error='private'; select crm_private.sample_sync()");
+  await as(C); assert.equal((await db.query('select * from public.sync_health()')).rows.length,0);
+  await as(S); const rows=(await db.query('select * from public.sync_health()')).rows;
+  assert.ok(rows.length && rows.every((r)=>r.failing && Number(r.missing_folders)>0 && Number(r.warnings_24h)>0));
+  assert.ok(!JSON.stringify(rows).includes('private'));
+  await assert.rejects(db.query('select crm_private.sample_sync()'));
 });
