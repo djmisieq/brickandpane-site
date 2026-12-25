@@ -4,7 +4,7 @@
 // messages, email, files, tasks, supplier quotes, bookings and every relink in time order. The side keeps the forms:
 // stage, waiting on, who is on the project, tasks, dates and bookings, commercial, sharing a file, payments.
 import { store } from './store.js';
-import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
+import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, noImport, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
@@ -169,7 +169,7 @@ function feed(d, ctx) {
   const who = (id) => staff.find((s) => s.id === id)?.full_name || d.members?.find((m) => m.user_id === id)?.user?.full_name || '';
   const out = [];
   const push = (at, kind, icon, title, body = '', actor = '', internal = true, extra = '') => { if (at) out.push({ at, kind, icon, title, body, actor, internal, extra }); };
-  d.events.forEach((e) => push(e.created_at, 'stage', '▸', `${tr('Stage')}: ${stageBadge(e.to_stage, 'staff')}${e.visible_to_client ? '' : ` <span class="tag">${tr('hidden from client')}</span>`}`, e.note ? esc(tr(e.note)) : '', e.actor?.full_name || '', !e.visible_to_client));
+  d.events.forEach((e) => push(e.created_at, 'stage', '▸', `${tr('Stage')}: ${stageBadge(e.to_stage, 'staff')}${e.visible_to_client ? '' : ` <span class="tag">${tr('hidden from client')}</span>`}`, noImport(e.note) ? esc(tr(noImport(e.note))) : '', e.actor?.full_name || '', !e.visible_to_client));
   d.messages.forEach((m) => push(m.created_at, m.internal ? 'note' : 'message', m.internal ? '✎' : '💬', esc(tr(m.internal ? 'Internal note' : m.author?.role === 'staff' ? 'Message to the client' : 'Message from the client')), esc(m.body).replace(/\n/g, '<br>'), m.author?.full_name || '', m.internal));
   d.documents.forEach((x) => push(x.created_at, 'file', '📄', `${esc(tr(DOC_KINDS[x.kind] || 'Document'))}: ${esc(docTitle(x.title))}${x.version ? ` · ${esc(x.version)}` : ''}${x.visible_to_client ? '' : ` <span class="tag">${tr('internal')}</span>`}`, '', x.uploader?.full_name || '', !x.visible_to_client));
   (d.approvals || []).forEach((a) => { const doc = d.documents.find((x) => x.id === a.document_id); push(a.created_at, 'file', a.decision === 'approved' ? '✓' : '↺', `${esc(tr(a.decision === 'approved' ? 'Approved' : 'Changes requested'))}: ${esc(doc?.title || '')}`, a.comment ? esc(a.comment) : '', a.actor?.full_name || '', false); });
@@ -550,7 +550,7 @@ export async function projectView(app, id, ctx) {
           ...(unpaid.length ? [{ name: 'pays', label: tr('Unpaid instalments ({n})', { n: unpaid.length }), value: '', options: yes }] : []),
         ] });
         if (!choice) return;
-        const nid = await store.createProject({ name: `${p.name} (${tr('copy')})`, location: p.location || '', brief: p.brief || '', systems: p.systems || [] }, (d.openings || []).map((o) => ({ ref: o.ref, system: o.system, material: o.material, width_mm: o.width_mm, height_mm: o.height_mm, config: o.config, glazing: o.glazing, qty: o.qty, notes: o.notes })), []);
+        const nid = await store.createProject({ name: `${p.name} (${tr('copy')})`, location: p.location || '', brief: noImport(p.brief), systems: p.systems || [] }, (d.openings || []).map((o) => ({ ref: o.ref, system: o.system, material: o.material, width_mm: o.width_mm, height_mm: o.height_mm, config: o.config, glazing: o.glazing, qty: o.qty, notes: o.notes })), []);
         await store.updateProject(nid, { assignee_id: p.assignee_id || user.id }).catch(() => {});
         const took = [tr('the openings')];
         if (choice.people) { for (const x of pco?.people || []) await store.linkPerson?.(nid, x.person.id, x.role, x.is_main).catch(() => {}); for (const x of pco?.links || []) await store.linkCompany?.(nid, x.company.id, x.role).catch(() => {}); took.push(tr('people and companies')); }

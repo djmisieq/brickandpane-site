@@ -2,7 +2,7 @@
 // A practice, a contractor, a developer or a supplier is a company with its people; a project lists the companies
 // it works with, each in a role. Imported by admin.js alone.
 import { store } from './store.js';
-import { esc, stageBadge, $, $$, toast, softDelete } from './core.js';
+import { noImport, keepImport, esc, stageBadge, $, $$, toast, softDelete } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 
@@ -133,7 +133,7 @@ export async function companyView(app, id) {
           <div class="field"><label for="co-kind">${tr('Kind')}</label><select id="co-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${c.kind === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
           ${fld('website', 'Website', c.website, 'text', 300)}${fld('email', 'Email', c.email, 'email')}${fld('phone', 'Phone', c.phone, 'tel', 60)}
           <div class="field"><label for="co-address">${tr('Address')}</label><textarea id="co-address" name="address" rows="2" maxlength="500">${esc(c.address)}</textarea></div>
-          <div class="field"><label for="co-notes">${tr('Notes')}</label><textarea id="co-notes" name="notes" rows="3" maxlength="4000">${esc(c.notes)}</textarea></div>
+          <div class="field"><label for="co-notes">${tr('Notes')}</label><textarea id="co-notes" name="notes" rows="3" maxlength="4000">${esc(noImport(c.notes))}</textarea></div>
           <label class="consent"><input type="checkbox" name="dnc" ${c.do_not_contact ? 'checked' : ''}> <span>${tr('Do not contact (no campaign mail; kept so they are not added again)')}</span></label>
           <button class="btn btn-sm" type="submit">${tr('Save')}</button></form>
         <form class="ctl" data-co-merge novalidate><h2 class="panel-h">${tr('Merge a duplicate')}</h2>
@@ -145,7 +145,7 @@ export async function companyView(app, id) {
     </div></div>`;
   $('[data-co-edit]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, name = f.name.value.trim(); if (!name) { f.name.focus(); toast(tr('Enter the company name.')); return; }
-    try { await store.saveCompany({ id, name, kind: f.kind.value, website: f.website.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), notes: f.notes.value.trim(), do_not_contact: f.dnc.checked }); toast(tr('Saved.')); } catch (err) { toast(friendly(err)); }
+    try { await store.saveCompany({ id, name, kind: f.kind.value, website: f.website.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), notes: keepImport(c.notes, f.notes.value.trim()), do_not_contact: f.dnc.checked }); toast(tr('Saved.')); } catch (err) { toast(friendly(err)); }
   });
   $('[data-co-del]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); if (!e.currentTarget.sure.checked) { toast(tr('Tick the box to delete the company.')); return; }

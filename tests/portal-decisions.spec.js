@@ -189,13 +189,20 @@ test('the client view opened by the team shows what the client sees: no dates', 
   for (const part of ['.now-card', '.pipeline']) { await expect(page.locator(part)).toBeVisible(); expect(await page.locator(part).innerText()).not.toMatch(DATE); }
 });
 
-test('HubSpot is gone: no code of the CRM uses it, and an imported project shows no brief about it', async ({ page }) => {
-  for (const f of readdirSync('js/portal')) if (f !== 'ui.js') expect(readFileSync(`js/portal/${f}`, 'utf8'), f).not.toMatch(/hubspot/i);
+test('HubSpot is gone: no code of the CRM uses it, and what the import wrote is shown nowhere and kept in the row', async ({ page }) => {
+  for (const f of readdirSync('js/portal')) if (f !== 'core.js') expect(readFileSync(`js/portal/${f}`, 'utf8'), f).not.toMatch(/hubspot/i);
   expect(readdirSync('supabase/functions').join()).not.toMatch(/hubspot/i);
   await staffIn(page); const id = await idOf(page, 'Garden room');
-  await page.evaluate(([k, pid]) => { const s = JSON.parse(localStorage.getItem(k)); s.projects.find((x) => x.id === pid).brief = 'From HubSpot deal 123456 (import 25.11.2026).'; localStorage.setItem(k, JSON.stringify(s)); }, [KEY, id]);
+  await page.evaluate(([k, pid]) => { const s = JSON.parse(localStorage.getItem(k)); s.projects.find((x) => x.id === pid).brief = 'From HubSpot deal 123456 (import 25.11.2026).'; s.events.push({ id: 'e-imp', project_id: pid, from_stage: 'submitted', to_stage: 'quote_issued', note: 'Quote sent (from HubSpot).', visible_to_client: true, actor_id: null, created_at: new Date().toISOString() }); s.companies = [{ id: 'co-imp', name: 'Old Import Ltd', kind: 'client', website: '', email: '', phone: '', address: '', notes: 'From HubSpot company 987 (import 25.11.2026).', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]; localStorage.setItem(k, JSON.stringify(s)); }, [KEY, id]);
   for (const path of ['/portal.html', '/admin.html']) {
     await page.goto('about:blank'); await page.goto(`${path}#/p/${id}?tab=overview`); await expect(page.locator('.now-card')).toBeVisible();
     await expect(page.locator('#app')).not.toContainText('HubSpot');
+    await page.locator(`[data-tab="${path === '/admin.html' ? 'activity' : 'timeline'}"]`).click(); await expect(page.locator('#app')).not.toContainText('HubSpot');
   }
+  const first = () => page.evaluate((k) => { const x = JSON.parse(localStorage.getItem(k)).companies[0]; return { id: x.id, notes: x.notes }; }, KEY);
+  await page.goto(`/admin.html#/company/${(await first()).id}`);
+  const notes = page.locator('#co-notes'); await expect(notes).toHaveValue('');
+  if (!(await notes.isVisible())) await page.locator('details', { has: notes }).first().locator('summary').first().click();
+  await notes.fill('Pays on time'); await notes.locator('xpath=ancestor::form').locator('[type="submit"]').click();
+  await expect.poll(async () => (await first()).notes).toBe('From HubSpot company 987 (import 25.11.2026).\nPays on time');
 });
