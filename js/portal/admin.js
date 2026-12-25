@@ -386,7 +386,7 @@ const NAV = [
   ['mail', '#/mail', 'Email', 1], ['today', '#/today', 'Today', 1], ['board', '#/board', 'Projects', 1], ['calendar', '#/calendar', 'Calendar', 1], ['my', '#/my', 'My work', 1],
   ['enquiries', '#/enquiries', 'Enquiries', 0], ['site', '#/site', 'On site', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
-const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
+const NAV_OF = { list: 'board', p: 'board', company: 'companies', people: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
 let side = null, navWaits = null, navRequest = 0;
 async function sideNav(r) {
   if (!side) {
@@ -424,6 +424,10 @@ async function sideNav(r) {
     <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span>${id === 'enquiries' && fresh ? `<span class="seg-count">${fresh}</span>` : ''}</a></li>`).join('')}
       <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
     <div class="side-foot">${lang}</div>`;
+  // Tab from More into the links it reveals, in the same order as the desktop menu.
+  const extras = $$('.side-list > li:not(.is-main):not(.side-more-li)', side);
+  extras[0]?.before($('.side-more-li', side));
+  $('[data-more]', side).setAttribute('aria-controls', extras.map((li, i) => (li.id = `side-extra-${i}`)).join(' '));
   badge();
 }
 

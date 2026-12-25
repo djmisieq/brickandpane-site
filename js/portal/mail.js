@@ -564,7 +564,9 @@ export async function mailView(app, switcher) {
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
   if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
-  const scroll = $('.mx-list', app)?.scrollTop || 0;
+  // Keep the reading position on refresh, but show new search and filter results from the top.
+  const previousList = $('.mx-list', app), filterKey = JSON.stringify(vs);
+  const scroll = previousList?.dataset.filters === filterKey ? previousList.scrollTop : 0;
   const onRow = document.activeElement?.closest?.('.mx-list .mx-row')?.dataset.thread; // the keyboard stays on its row when the list redraws
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
   const boxesSeg = [['', tr('All')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
@@ -617,7 +619,9 @@ export async function mailView(app, switcher) {
         <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
       </div>
     </div>`;
-  const listEl = $('.mx-list', app); if (listEl) listEl.scrollTop = scroll;
+  const listEl = $('.mx-list', app);
+  listEl.dataset.filters = filterKey;
+  listEl.scrollTop = scroll;
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);

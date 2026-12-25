@@ -1297,6 +1297,9 @@ body.crm #inbox,body.crm #automations{max-width:1120px}
 body.crm .inbox-list{max-width:none}
 body.crm .inbox-i{transition:border-color .12s,box-shadow .12s}
 body.crm .inbox-i:hover{border-color:var(--ctrl-line)}
+body.crm .inbox-i:not(.is-read){border-left-color:var(--accent)}
+body.crm .inbox-i:not(.is-read) .inbox-t{font-weight:700}
+body.crm .inbox-i.is-read .inbox-t{font-weight:500;color:var(--ink-2)}
 body.crm .inbox-main{min-width:0}
 body.crm .rules{max-width:none}
 /* The rule's switch as a switch: a pill with a knob, green when on. */
