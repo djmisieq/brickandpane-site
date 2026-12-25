@@ -109,7 +109,6 @@ export function newDialog(user, kind = 'project') {
       <div class="field"><label for="qt-title">${tr('Task')}</label><input id="qt-title" name="title" required maxlength="300"></div>
       <div class="field"><label for="qt-due">${tr('Due')}</label><input id="qt-due" name="due" type="date" value="${isoDay()}"></div>
       ${linker({ id: 'qt-project', label: `${tr('Project')} (${tr('optional')})`, kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…') })}
-      <p class="note tone-danger" data-task-error role="alert" hidden></p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Add the task')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>
     <p class="qd-more note">${tr('Also new:')} <a href="#/companies?new=company" data-close>${tr('Company')}</a> · <a href="#/companies?new=person" data-close>${tr('Person')}</a> · <a href="#/quotes?new=1" data-close>${tr('Quote')}</a></p>`);
@@ -123,9 +122,29 @@ export function newDialog(user, kind = 'project') {
   // or the arrow keys away (BP-R3-19: the kinds could only be reached with Shift+Tab).
   $(`[data-new-kind="${kind}"]`, d)?.focus();
   $('.qd-tabs', d).addEventListener('keydown', (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const bs = $$('[data-new-kind]', d), i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; show(nb.dataset.newKind); nb.focus(); });
+  // The page toast sits behind a native dialog. Keep errors alongside the field that needs work.
+  const invalid = (form, message, field) => {
+    const error = $('[data-new-error]', form);
+    if (field) {
+      field.after(error); field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', error.id); field.focus();
+    } else $('.qd-acts', form).before(error);
+    error.textContent = message || tr('Something went wrong. Please try again.'); error.hidden = false;
+    error.scrollIntoView({ block: 'nearest' });
+  };
+  $$('[data-new]', d).forEach((form) => {
+    form.insertAdjacentHTML('beforeend', `<span class="note tone-danger" data-new-error id="new-${form.dataset.new}-error" role="alert" hidden></span>`);
+    const clear = () => {
+      $('[data-new-error]', form).hidden = true;
+      $$('[aria-invalid]', form).forEach((el) => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
+    };
+    form.addEventListener('input', clear); form.addEventListener('linker:pick', clear); form.addEventListener('submit', clear);
+  });
   $('[data-new="project"]', d).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    if (!f.name.value.trim()) { f.name.setAttribute('aria-invalid', 'true'); f.name.focus(); toast(tr('Give the project a name.'), { tone: 'error' }); return; }
+    if (!f.name.value.trim()) return invalid(f, tr('Give the project a name.'), f.name);
+    if (!f.who.value.trim() && (f.phone.value.trim() || f.email.value.trim())) return invalid(f, tr('Write their name.'), f.who);
+    if (!f.email.validity.valid) return invalid(f, tr('Enter a valid email.'), f.email);
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try {
       const id = await store.createProject({ name: f.name.value.trim(), location: f.location.value.trim(), brief: f.brief.value.trim(), systems: [] }, [], []);
@@ -135,40 +154,33 @@ export function newDialog(user, kind = 'project') {
         if (pe && store.linkPerson) await store.linkPerson(id, pe.id, 'decision', true).catch(() => {});
       }
       d.close(); toast(tr('Project created.'), { tone: 'ok' }); location.hash = `#/p/${id}`;
-    } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+    } catch (err) { btn.disabled = false; invalid(f, tr(err.message)); }
   });
   $('[data-new="enquiry"]', d).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    if (!f.name.value.trim()) { f.name.focus(); toast(tr('Write their name.'), { tone: 'error' }); return; }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.value.trim())) { f.email.focus(); toast(tr('Write their email address.'), { tone: 'error' }); return; }
+    if (!f.name.value.trim()) return invalid(f, tr('Write their name.'), f.name);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.value.trim())) return invalid(f, tr('Write their email address.'), f.email);
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try { const id = await store.addRequest({ name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), company: f.company.value.trim(), location: f.location.value.trim(), message: f.message.value.trim() });
       // Somebody owns it from the start (BP-R3-17): a task to answer it, for the person chosen.
       if (store.addTask) await store.addTask({ title: tr('Answer the enquiry from {name}', { name: f.name.value.trim() }), kind: 'call', request_id: id, due_on: new Date().toISOString().slice(0, 10), assignee_id: f.am.value || user.id }).catch(() => {});
       d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
-    catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+    catch (err) { btn.disabled = false; invalid(f, tr(err.message)); }
   });
   const task = $('[data-new="task"]', d);
   bindLinkers(task);
-  const error = $('[data-task-error]', task);
-  const invalid = (message, field) => {
-    error.textContent = message; error.hidden = false;
-    field?.setAttribute('aria-invalid', 'true'); field?.focus();
-  };
-  task.addEventListener('input', (e) => { error.hidden = true; e.target.removeAttribute('aria-invalid'); });
-  task.addEventListener('linker:pick', () => { error.hidden = true; $('#qt-project', task).removeAttribute('aria-invalid'); });
   task.addEventListener('submit', async (e) => {
     e.preventDefault();
     const button = $('button[type="submit"]', task), project = picked(task, 'project');
     if (button.disabled) return;
-    if (!task.title.value.trim()) return invalid(tr('Write what needs doing.'), task.title);
+    if (!task.title.value.trim()) return invalid(task, tr('Write what needs doing.'), task.title);
     const field = $('#qt-project', task);
-    if (field.value.trim() && !project) return invalid(tr('Choose the project from the list.'), field);
+    if (field.value.trim() && !project) return invalid(task, tr('Choose the project from the list.'), field);
     button.disabled = true;
     try {
       await store.addTask({ title: task.title.value.trim(), due_on: task.due.value || null, assignee_id: user.id, project_id: project?.id || null });
       d.close(); toast(tr('Task added.'), { tone: 'ok' });
-    } catch (err) { button.disabled = false; invalid(tr(err.message)); }
+    } catch (err) { button.disabled = false; invalid(task, tr(err.message)); }
   });
 }
 

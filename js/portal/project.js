@@ -482,7 +482,26 @@ export async function projectView(app, id, ctx) {
       </div>
     </div>`;
 
-  const redraw = () => projectView(app, id, ctx);
+  // Project tabs redraw the side controls too. Keep unsaved tasks and calls on this card only.
+  const redraw = async () => {
+    const drafts = $$('[data-task-add], [data-task-log]', app).map((form) => ({
+      selector: form.hasAttribute('data-task-add') ? '[data-task-add]' : '[data-task-log]',
+      fields: [...form.elements].filter((el) => el.name && el.dataset.dirty)
+        .map((el) => ({ name: el.name, value: el.value, checked: el.checked })),
+    }));
+    await projectView(app, id, ctx);
+    if (lastId !== id || !app.isConnected) return;
+    for (const { selector, fields } of drafts) {
+      const form = $(selector, app);
+      for (const { name, value, checked } of fields) {
+        const el = form?.elements.namedItem(name);
+        if (!el || el.dataset.dirty) continue;
+        if (el.type === 'checkbox') el.checked = checked;
+        else el.value = value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  };
   // The tab bar scrolls sideways on a phone: keep the open tab in view (sideways only, the page stays put).
   const tabBar = $('.tabs', app), onTab = $('[role="tab"][aria-selected="true"]', app);
   if (tabBar && onTab && tabBar.scrollWidth > tabBar.clientWidth) { const a = tabBar.getBoundingClientRect(), b = onTab.getBoundingClientRect(); tabBar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }

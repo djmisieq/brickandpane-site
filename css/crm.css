@@ -1404,6 +1404,10 @@ body.crm .quick-task input#qt-mw-due{min-height:calc(var(--ctl-h) - 8px);height:
   body.crm .seg::-webkit-scrollbar{display:none}
   body.crm .seg :is(a,button){flex:none;white-space:nowrap}
   body.crm .seg :is(a,button):focus-visible{outline-offset:-2px}
+  body.crm .seg.qd-tabs{display:flex;width:calc(100% - 40px)}
+  body.crm .seg.qd-tabs button{flex:1 1 auto;min-height:44px;padding-inline:6px;white-space:normal;line-height:1.25}
+  body.crm .qd{scroll-padding-block:80px calc(76px + env(safe-area-inset-bottom))}
+  body.crm .qd-acts .btn{min-height:44px}
 }
 /* Pressed: everything round answers the finger the same way. */
 body.crm :is(.icon-btn,.notif-btn,.qd-x,.pal-x,.kpeek,.q-icon){transition:background-color .15s var(--ease),transform .08s var(--ease)}
@@ -1769,8 +1773,7 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
 @media (prefers-reduced-motion:reduce){body.crm .mx-compose,.mx-cbg{animation:none}}
 
 /* ===== Mail feedback 29.11.2026 (BP-MAIL-07/09) ===== */
-/* Phone: switches and chips are 44 px targets; mailbox names stay whole (the row scrolls sideways); the New button
-   gives way in Email, which has its own "New email". */
+/* Phone: keep mailbox names whole in a scrollable row. */
 @media (max-width:767px){
   body.crm .mx-toggle{min-height:44px;padding:0 14px}
   body.crm .mx-seg button{min-height:44px}
@@ -1778,7 +1781,6 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
   body.crm .mx-seg::-webkit-scrollbar{display:none}
   body.crm .mx-seg button{flex:none;white-space:nowrap}
   body.crm .mx-head-acts .mx-set-btn{width:44px;min-height:44px}
-  body.crm:has([data-mx]) .btn.crm-new{display:none}
   body.crm .mx-list{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 }
 /* "You have an email not sent yet": a small card in the middle of the screen. */

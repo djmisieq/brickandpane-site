@@ -66,10 +66,10 @@ test('A reply fits a narrow phone and starts above quoted history', async ({page
 });
 
 test('Quick task requires an explicit project match when typing a project', async ({page}) => {
-  await page.goto('/admin.html#/today');
+  await page.goto('/admin.html#/mail');
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('[data-crm-new]').click();
-  await page.locator('.qd-tabs button').last().click();
+  await page.locator('[data-new-kind=task]').last().click();
   await page.locator('#qt-title').fill('Review scope');
   const project = page.locator('#qt-project');
   await project.fill('No such project');
@@ -80,4 +80,20 @@ test('Quick task requires an explicit project match when typing a project', asyn
   await expect(page.locator('#qt-project-v')).not.toHaveValue('');
   await page.locator('[data-new="task"] button[type=submit]').click();
   await expect(page.locator('.qd-new')).toBeHidden();
+});
+
+test('Editing the project in a reply cannot silently file it under the old project', async ({page}) => {
+  await page.goto('/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.mx-row').first().click();
+  await page.locator('.mx-acts [data-mx-act="reply"]').click();
+  await page.locator('#mx-c-text').fill('Review scope');
+  const project = page.locator('.mx-c-project [data-linker-input]');
+  await project.fill('Dulwich');
+  await page.locator('.mx-c-project [role=option]').first().click();
+  await expect(page.locator('.mx-c-project [data-linker-value]')).not.toHaveValue('');
+  await project.fill('Different job');
+  await page.locator('[data-mx-review]').click();
+  await expect(project).toHaveAttribute('aria-invalid','true');
+  await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
 });

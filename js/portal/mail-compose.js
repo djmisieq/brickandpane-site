@@ -505,7 +505,7 @@ function bind(panel) {
     b.disabled = true;
     remove(d).then((out) => { b.disabled = false; if (d === st && out !== 'failed') close({ stay: false }); said(out); });
   });
-  $('[data-mx-cc]', panel)?.addEventListener('click', () => { st.showCc = true; commitTyped(f); draw(); $('#mx-c-cc')?.focus(); });
+  $('[data-mx-cc]', panel)?.addEventListener('click', () => { if (!commitTyped(f)) return; st.showCc = true; draw(); $('#mx-c-cc')?.focus(); });
   $$('[data-rcpt]', panel).forEach((row) => bindRcpt(row, touch));
   bindLinkers(panel);
   const lk = $('.mx-c-project [data-linker]', panel);
@@ -519,7 +519,7 @@ function bind(panel) {
     touch(); redrawAtts(panel);
   });
   bindAtts(panel);
-  $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; commitTyped(f); touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
+  $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { if (!commitTyped(f)) { $$('[name=askp]', f).forEach((el) => { el.checked = el.value === st.askedProject; }); return; } const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
   // A template fills the text above the quoted history (BP-K-10).
   $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
@@ -545,6 +545,7 @@ function bindRcpt(row, touch) {
   };
   const redraw = () => { $$('.mx-rchip', box).forEach((c) => c.remove()); input.insertAdjacentHTML('beforebegin', st[kind].map((a) => chip(a, kind)).join('')); input.placeholder = kind === 'to' && !st.to.length ? tr('Name or email address') : ''; bindDel(); };
   const bindDel = () => $$('[data-rcpt-del]', box).forEach((b) => { b.onclick = () => { const a = b.closest('.mx-rchip').dataset.addr; st[kind] = st[kind].filter((x) => x !== a); touch(); redraw(); input.focus(); }; });
+  row.refreshRecipients = redraw;
   const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.classList.toggle('is-active', i === active); li.setAttribute('aria-selected', String(i === active)); if (i === active) input.setAttribute('aria-activedescendant', li.id); });
   const suggest = async () => {
     const q = input.value.trim().toLowerCase();
@@ -585,7 +586,7 @@ function bindRcpt(row, touch) {
 // What is still typed in a recipient field counts too (no chip made yet).
 function commitTyped(f) {
   let ok = true, more = false;
-  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].includes(p)) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; });
+  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].some((a) => a.toLowerCase() === p.toLowerCase())) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; row.refreshRecipients(); });
   if (more) changed(); return ok;
 }
 async function portalAudience(pid) {
@@ -685,10 +686,20 @@ function drawReview(panel) {
   const btn = $('[data-mx-send]', panel);
   btn.addEventListener('click', async () => {
     const d = st;
+    // Keep the reviewed message stable while checking other tabs and sending.
+    const locked = $$('[data-mx-edit], [data-mx-toportal], [data-mx-fullreply]', panel).filter((el) => !el.disabled);
+    const label = $('span', btn), before = label.textContent;
+    const unlock = () => {
+      locked.forEach((el) => { el.disabled = false; });
+      label.textContent = before;
+      btn.disabled = false; btn.removeAttribute('aria-busy');
+    };
+    locked.forEach((el) => { el.disabled = true; });
+    label.textContent = tr('Sending…');
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
     // Someone else on the same email: the server looks right before it goes (0084, BP-R4-04); a second press sends anyway.
     const held = (c) => {
-      btn.disabled = false; btn.removeAttribute('aria-busy'); if (!c.draft) btn.dataset.anyway = '1';
+      unlock(); if (!c.draft) btn.dataset.anyway = '1';
       const names = [...new Set((c.writing || []).filter(Boolean))].join(', ');
       const says = [
         c.draft === 'newer' ? tr('This draft was changed in another window. Look at that version in Drafts before you send. Nothing has gone from here yet.') : c.draft === 'gone' ? tr('This draft was sent or discarded in another window. Check the conversation before you send. Nothing has gone from here yet.') : '',
@@ -701,8 +712,10 @@ function drawReview(panel) {
       $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send anyway'); btn.focus({ preventScroll: true });
     };
     // Still the draft this window opened? Written on, sent or discarded elsewhere: said first, a second press sends (0090).
-    const other = await check(d);
-    if (st !== d) return; // closed meanwhile: nothing goes
+    let other;
+    try { other = await check(d); }
+    catch (err) { unlock(); toast(tr(err.message), { tone: 'error' }); return; }
+    if (st !== d || !btn.isConnected) return; // closed meanwhile: nothing goes
     if (other === 'newer' || other === 'gone') { held({ draft: other }); return; }
     const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     payload.send_id = st.send_id ||= crypto.randomUUID();
@@ -727,7 +740,7 @@ function drawReview(panel) {
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (copy) publishCopy(copy);
     } catch (err) {
-      btn.disabled = false; btn.removeAttribute('aria-busy'); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
+      unlock(); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
       if (err.unclear) { d.send_id = crypto.randomUUID(); d.unclear = err.message; }
       if (st !== d) { waits(tr(err.message)); return; }
       if (err.unclear) { d.touched = true; saveDraft(); }
