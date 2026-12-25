@@ -580,6 +580,15 @@ function commitTyped(f) {
   $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].includes(p)) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; });
   if (more) changed(); return ok;
 }
+async function portalAudience(pid) {
+  try {
+    const { members } = await store.getProject(pid);
+    if (!members?.length || members.some((m) => !m.user_id || !m.user?.full_name?.trim())) return null;
+    const names = members.map((m) => m.user.full_name.trim());
+    const key = JSON.stringify([pid, members.map((m, i) => [m.user_id, names[i]]).sort()]);
+    return { names, key };
+  } catch { return null; }
+}
 async function toReview() {
   const f = $('[data-mx-form]', wrap), d = st; if (!f) return;
   clearForm(f);
@@ -591,12 +600,15 @@ async function toReview() {
   if (!wrap || st !== d) return;
   docsNow = docs;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
-  // Does one of them read this project in the portal (0088)? Ticked when they asked something there and wait for it.
-  const inPortal = st.project_id && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(st.project_id, [...st.to, ...st.cc]).catch(() => []) : [];
-  if (!wrap || st !== d) return;
-  const key = inPortal.length ? `${st.project_id}|${inPortal.map((r) => r.who).join()}` : '';
-  if (st.portalKey !== key) { st.portalKey = key; st.toPortal = inPortal.some((r) => r.waiting); }
-  st.portalWho = inPortal.map((r) => r.who);
+  // The email recipients establish eligibility, but the whole project can read the copy.
+  const pid = st.project_id;
+  const readers = pid && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(pid, [...st.to, ...st.cc]).catch(() => null) : [];
+  const audience = readers?.length ? await portalAudience(pid) : null;
+  if (!wrap || st !== d || st.project_id !== pid) return;
+  st.toPortal = false;
+  st.portalKey = audience?.key;
+  st.portalWho = audience?.names || [];
+  st.portalUnavailable = !readers || (!!readers.length && !audience);
   st.step = 'review'; st.replyOk = false; draw();
 }
 
@@ -642,7 +654,8 @@ function drawReview(panel) {
       ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
       ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
-      ${(st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('{who} sees your text under Messages, without the files and the quoted email. No second email goes out.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
+      ${st.portalUnavailable && answerText(st.text) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
+      ${(st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
       <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
     </div>
     <footer class="mx-c-foot">
@@ -693,7 +706,10 @@ function drawReview(panel) {
       remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
-      if (st0.toPortal && (st0.portalWho || []).length && answerText(st0.text)) store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
+      if (st0.toPortal && st0.portalKey && answerText(st0.text)) portalAudience(st0.project_id).then((current) => {
+        if (current?.key !== st0.portalKey) throw new Error('Portal audience changed');
+        return store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]);
+      }).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
     } catch (err) {
       btn.disabled = false; btn.removeAttribute('aria-busy'); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
       if (err.unclear) { d.send_id = crypto.randomUUID(); d.unclear = err.message; }

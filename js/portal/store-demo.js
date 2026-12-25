@@ -691,7 +691,7 @@ export const store = {
         ...(s.changes || []).filter((c) => c.project_id === p.id && c.status === 'proposed' && !staff.has(c.raised_by)).map((c) => ({ kind: 'change', body: c.title, by: c.raised_by, at: c.created_at })),
         ...s.documents.filter((d) => d.project_id === p.id && d.kind === 'client_upload' && Date.parse(d.created_at) > Date.parse(p.created_at) + 36e5).map((d) => ({ kind: 'file', body: d.title, by: d.uploaded_by, at: d.created_at })),
       ];
-      const settled = [s.internal[p.id]?.portal_done_at, ...s.messages.filter((m) => m.project_id === p.id && !m.internal && staff.has(m.author_id)).map((m) => m.created_at), ...(s.mail || []).filter((m) => m.direction === 'out' && m.project_id === p.id).map((m) => m.sent_at)].filter(Boolean).sort().pop() || '';
+      const settled = [s.internal[p.id]?.portal_done_at, ...s.messages.filter((m) => m.project_id === p.id && !m.internal && staff.has(m.author_id)).map((m) => m.created_at), ...(s.mail || []).filter((m) => m.direction === 'out' && m.project_id === p.id && [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => demoClient(s, p.id, a))).map((m) => m.sent_at)].filter(Boolean).sort().pop() || '';
       const open = mine.filter((x) => x.at > settled && Date.now() - Date.parse(x.at) < 60 * 864e5).sort((a, b) => a.at.localeCompare(b.at));
       if (open.length) out.push({ project_id: p.id, kind: open[0].kind, body: open[0].body, who: s.users.find((u) => u.id === open[0].by)?.full_name || 'Client', at: open[0].at, n: open.length, due_at: new Date(Date.parse(open[0].at) + 864e5).toISOString() });
     });

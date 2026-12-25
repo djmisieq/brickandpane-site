@@ -2861,3 +2861,19 @@ test('quote evidence: unrelated sender rejected, selected message linked private
   await as(C);
   await assert.rejects(db.query('select * from crm_private.quote_email_evidence'));
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0098_ambiguous_acceptance.sql', import.meta.url), 'utf8'));
+
+test('quote evidence: two projects require an explicit match', async () => {
+  const { db, as, p, project, email, mail, doc, now } = await portalProject();
+  const b = await project(), d = await doc(p);
+  const m = await mail({ at: now, from: email });
+  await db.query("insert into public.project_members(project_id,user_id,role) values ($1,$2,'client') on conflict do nothing", [b, C]);
+  await as(S);
+  const accept = () => db.query('select public.record_quote_acceptance($1,$2)', [d, m.id]);
+  await assert.rejects(accept(), /Assign this email/);
+  await db.query('update public.mail_messages set project_id=$1 where id=$2', [b, m.id]);
+  await assert.rejects(accept(), /client’s email/);
+  await db.query('update public.mail_messages set project_id=$1 where id=$2', [p, m.id]);
+  await accept();
+});
