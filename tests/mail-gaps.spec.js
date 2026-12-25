@@ -29,6 +29,30 @@ const reopen = async (page, hash = '#/mail') => { await page.goto('about:blank')
 const sent = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).mail.filter((m) => m.folder === 'CRM'), KEY);
 const review = async (page, text = 'Thank you.') => { await page.locator('#mx-c-text').fill(text); await page.locator('[data-mx-review]').click(); };
 
+for (const screen of ['mail', 'today']) {
+  test(`queue failure: ${screen} warns when the portal queue is unavailable`, async ({ page }) => {
+    await start(page);
+    await page.route('**/js/portal/store.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: await response.text() + '\nstore.portalWaiting = async () => { throw new Error("Portal offline"); };' });
+    });
+    await reopen(page, `#/${screen}`);
+    await expect(page.locator('[role=alert]:not(.seg-count)').filter({ hasText: 'The portal queue could not be loaded.' }).first()).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Nobody is waiting for us');
+  });
+}
+
+test('queue failure: a failed refresh with zero saved emails does not report success', async ({ page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    store.syncMailNow = async () => ({ failed: 1, saved: 0 });
+  });
+  await page.locator('[data-mx-sync]').click();
+  await expect(page.locator('.toast')).toContainText('Some mailboxes could not be refreshed.');
+  await expect(page.locator('body')).not.toContainText('The mailboxes are up to date.');
+});
+
 test('mail gaps: emails that could not be loaded are never shown as "nobody is waiting"', async ({ page }) => {
   await start(page, [{ h: 3, who: 'ola@home.example', subject: 'Six windows' }]);
   await put(page, 's.mailBroken = true');

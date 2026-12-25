@@ -214,8 +214,13 @@ let nowAt = 0, nowP = null;
 export function waitingNow({ fresh = false } = {}) {
   if (!fresh && nowP && Date.now() - nowAt < 20e3) return nowP;
   nowAt = Date.now();
-  nowP = Promise.all([store.listMail ? store.listMail({ lim: mailLim }) : [], store.portalWaiting ? store.portalWaiting().catch(() => []) : []])
-    .then(([list, portal]) => ({ list, portal, threads: waitingThreads(list) }));
+  nowP = Promise.allSettled([store.listMail ? store.listMail({ lim: mailLim }) : [], store.portalWaiting ? store.portalWaiting() : []])
+    .then(([mail, web]) => {
+      const list = mail.value || [], portal = web.value || [];
+      const incomplete = mail.status === 'rejected' || web.status === 'rejected';
+      if (incomplete) nowAt = 0;
+      return { list, portal, threads: waitingThreads(list), incomplete };
+    });
   nowP.catch(() => { nowP = null; });
   return nowP;
 }
@@ -502,14 +507,14 @@ export async function mailView(app, switcher) {
   // A link straight to a queue (Today): #/mail?queue=loose.
   const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
   if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; history.replaceState(history.state, '', '#/mail'); }
-  let failed = false;
+  let failed = false, portalFailed = false;
   const [loaded, accounts, projects, contacts, my, held, pens, spammers, downHtml] = await Promise.all([
     fetchMail().then((x) => { lastMail = x; return x; }, (err) => { console.error(err); failed = true; return lastMail || []; }), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
     store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
     store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [], store.listMailReplying ? store.listMailReplying().catch(() => []) : [],
     store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(),
   ]);
-  const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => []) : [];
+  const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [];
   let list = loaded;
   projectsNow = projects; contactsNow = contacts; writing = pens;
   await Promise.all([loadBoxes(), loadDrafts().catch(() => {})]);
@@ -555,7 +560,9 @@ export async function mailView(app, switcher) {
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
       <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
-      ${failed ? mailFailedHtml() : ''}${downHtml}${heldHtml(held)}
+      ${failed ? mailFailedHtml() : ''}
+      ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
+      ${downHtml}${heldHtml(held)}
       <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${nWait(k) ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${nWait(k)}</span>` : ''}</button>`).join('')}</div>
       <div class="mx-tools">
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
@@ -570,7 +577,7 @@ export async function mailView(app, switcher) {
           ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
           ${!vs.q && vs.queue === 'us' ? portalHtml(portal, projects) : ''}
           ${shown.length ? `<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
-            : !vs.q && vs.queue === 'us' && portal.length && !failed ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
+            : !vs.q && vs.queue === 'us' && (portal.length || portalFailed || (failed && list.length)) ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
         </nav>
         <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
       </div>
@@ -579,7 +586,7 @@ export async function mailView(app, switcher) {
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   const again = () => mailView(app, switcher);
-  $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; again(); });
+  $$('[data-mail-retry]', app).forEach((b) => b.addEventListener('click', () => { b.disabled = true; again(); }));
   $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
   const msgById = (id) => list.find((m) => m.id === id);
@@ -631,7 +638,14 @@ export async function mailView(app, switcher) {
   // Read the mailboxes now instead of waiting for the next 5-minute run (C2).
   $('[data-mx-sync]', app)?.addEventListener('click', async (e) => {
     const b = e.currentTarget; b.disabled = true; b.setAttribute('aria-busy', 'true');
-    try { const r = await store.syncMailNow(); toast(r?.saved ? tr('{n} new emails.', { n: r.saved }) : tr('The mailboxes are up to date.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try {
+      const r = await store.syncMailNow();
+      if (r?.error || r?.failed || r?.nopassword || (r?.result !== 'fresh' && (!Number.isSafeInteger(r?.saved) || r.saved < 0))) {
+        toast(tr('Some mailboxes could not be refreshed.'), { tone: 'error' });
+        return;
+      }
+      toast(r.saved ? tr('{n} new emails.', { n: r.saved }) : tr('The mailboxes are up to date.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { b.disabled = false; b.removeAttribute('aria-busy'); }
   });
   $('[data-mx-resume]', app)?.addEventListener('click', () => draftList());

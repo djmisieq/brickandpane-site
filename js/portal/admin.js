@@ -8,7 +8,7 @@ import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
 import { mailView, mailCounts, waitingNow, waitingThreads, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
-import { untoldFor, untoldText } from './tell.js';
+import { untoldText } from './tell.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
@@ -290,8 +290,8 @@ let todayMine = false;
 async function today(app = page) {
   document.title = `${tr('Today')} | CRM`;
   const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), tomorrow = iso(new Date(Date.now() + DAY));
-  let mailFailed = false;
-  const [all, requests, mail, sent, openT, books, mailDown, portal, untoldAll] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => []) : [], untoldFor()]);
+  let mailFailed = false, portalFailed = false, untoldFailed = false;
+  const [all, requests, mail, sent, openT, books, mailDown, portal, untoldAll] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [], store.clientUntold ? store.clientUntold().catch(() => { untoldFailed = true; return []; }) : []]);
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const pOf = (pid) => all.find((p) => p.id === pid);
@@ -340,7 +340,7 @@ async function today(app = page) {
   const fieldOf = (d) => (books || []).filter((b) => b.starts_on <= d && (b.ends_on || b.starts_on) >= d && (!todayMine || b.staff_id === user.id || looksAfter(pOf(b.project_id), user.id)));
   const fieldToday = fieldOf(iso(now)), fieldTomorrow = fieldOf(tomorrow);
   const fieldCard = (b) => { const p = pOf(b.project_id); return `<li><a class="field-card cal-${esc(b.kind)}" href="#/p/${esc(b.project_id)}"><span class="field-k">${esc(tr(BOOKING_KINDS[b.kind] || b.kind))}</span><span class="field-p">${esc(p ? `${p.ref} · ${p.name}` : '')}</span>${p?.location ? `<span class="field-l">${esc(p.location)}</span>` : ''}</a></li>`; };
-  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([id, , items]) => !items.length && !(id === 'answer' && mailFailed));
+  const filled = SECTIONS.filter(([, , items]) => items.length), clear = SECTIONS.filter(([id, , items]) => !items.length && !(id === 'answer' && (mailFailed || portalFailed)) && !(id === 'tell' && untoldFailed));
   app.innerHTML = `
     <div class="container-wide section-tight">
       <div class="dash-head today-head">
@@ -354,6 +354,7 @@ async function today(app = page) {
         </div>
       </div>
       ${mailFailed ? mailFailedHtml() : ''}${mailDown}
+      ${portalFailed || untoldFailed ? `<p class="callout tone-danger" role="alert">${esc(tr('The portal queue could not be loaded.'))}</p>` : ''}
       ${filled.length ? `<div class="stats today-stats" role="group" aria-label="${esc(tr('Jump to a list'))}">${filled.map(([id, label, items]) => `<button type="button" class="stat tone-${TODAY_TONE[id] || 'neutral'}" data-jump="${id}"><span class="stat-dd">${items.length}</span><span class="stat-dt">${tr(label)}</span></button>`).join('')}</div>` : ''}
       <section class="field-strip" aria-labelledby="th-field">
         <h2 class="panel-h" id="th-field">${tr('Out on site today')} <span class="today-n">${fieldToday.length}</span></h2>
@@ -364,7 +365,7 @@ async function today(app = page) {
           <h2 class="panel-h" id="th-${id}">${tr(label)} <span class="today-n">${items.length}</span></h2>
           <ul class="today-list">${items.map(html).join('')}</ul>
         </section>`).join('')}
-        ${filled.length ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
+        ${filled.length || mailFailed || portalFailed || untoldFailed ? '' : `<div class="empty-state">${ICON.check}<p class="today-done">${tr('All done for now.')}</p><button type="button" class="btn btn-sm btn-ghost" data-today-task>${ICON.plus}<span>${tr('New task')}</span></button></div>`}
         ${clear.length ? `<div class="today-clear"><span class="today-ok" aria-hidden="true">${ICON.check}</span><p><strong>${tr('Clear:')}</strong> ${clear.map(([, , , , empty]) => esc(tr(empty))).join(' ')}</p></div>` : ''}
         ${loose ? `<p class="note"><a href="#/mail?queue=loose">${tr(loose === 1 ? '1 conversation is not on any project yet' : '{n} conversations are not on any project yet', { n: loose })}</a></p>` : ''}
       </div>
@@ -385,7 +386,7 @@ const NAV = [
   ['enquiries', '#/enquiries', 'Enquiries', 0], ['site', '#/site', 'On site', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
 const NAV_OF = { list: 'board', p: 'board', company: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
-let side = null, navWaits = null;
+let side = null, navWaits = null, navRequest = 0;
 async function sideNav(r) {
   if (!side) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
@@ -402,8 +403,17 @@ async function sideNav(r) {
     document.addEventListener('click', (e) => { if (sheet() && side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
   }
   // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.
-  const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
-  waitingNow().then(({ threads, portal }) => { navWaits = { n: threads.length + portal.length, late: threads.some((t) => t.late) || portal.some(portalLate) }; badge(); }).catch(() => {});
+  const request = ++navRequest;
+  const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.failed) li.insertAdjacentHTML('beforeend', `<span class="seg-count is-late" role="alert" title="${esc(tr('The portal queue could not be loaded.'))}"><span aria-hidden="true">!</span><span class="visually-hidden">${esc(tr('The portal queue could not be loaded.'))}</span></span>`); else if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
+  waitingNow().then(({ threads, portal, incomplete }) => {
+    if (request !== navRequest) return;
+    navWaits = { failed: incomplete, n: threads.length + portal.length, late: threads.some((t) => t.late) || portal.some(portalLate) };
+    badge();
+  }).catch(() => {
+    if (request !== navRequest) return;
+    navWaits = { failed: true };
+    badge();
+  });
   const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
   r = route(); // where they are now, not where they were when this began
   const on = NAV_OF[r.name] ?? r.name;

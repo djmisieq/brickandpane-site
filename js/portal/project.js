@@ -310,8 +310,10 @@ export async function projectView(app, id, ctx) {
   const owners = previewOwners && store.listProjectOwners ? (await store.listProjectOwners(id))?.filter((o) => staff.some((s) => s.id === o)) ?? null : null;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
-  const portalNow = (await waitingNow().catch(() => ({ portal: [] }))).portal.find((x) => x.project_id === id);
-  const untold = await untoldFor(id); // in the portal, and no email about it yet (0092)
+  const queue = await waitingNow();
+  const portalNow = queue.portal.find((x) => x.project_id === id);
+  const notices = await untoldFor(id).catch(() => null);
+  const untold = notices || []; // in the portal, and no email about it yet (0092)
   const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.late, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
     .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for our answer since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
@@ -370,7 +372,7 @@ export async function projectView(app, id, ctx) {
       <div class="crm-grid">
         <div class="crm-main">
           ${phone ? tasksFold : ''}
-          ${waitStrip}${untoldHtml(untold)}${nowCard(p, 'staff', 'staff', null, answerBox(d))}
+          ${queue.incomplete || !notices ? `<p class="callout tone-danger" role="alert">${esc(tr('The waiting list may be incomplete.'))}</p>` : ''}${waitStrip}${untoldHtml(untold)}${nowCard(p, 'staff', 'staff', null, answerBox(d))}
           <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
           <div class="tabpanel" role="tabpanel" id="panel-${activeTab}" aria-labelledby="tab-${activeTab}">${panel}</div>

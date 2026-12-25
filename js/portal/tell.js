@@ -6,7 +6,7 @@ import { compose } from './mail-compose.js';
 import { tr, trIn } from './i18n.js';
 
 const PORTAL = 'https://brickandpane.co.uk';
-export const untoldFor = async (pid = null) => { const all = store.clientUntold ? await store.clientUntold().catch(() => []) : []; return pid ? all.filter((x) => x.project_id === pid) : all; };
+export const untoldFor = async (pid = null) => { const all = store.clientUntold ? await store.clientUntold() : []; return pid ? all.filter((x) => x.project_id === pid) : all; };
 export const untoldText = (x) => `${noteTitle(x.title)}${x.kind === 'message' && x.body ? `: ${String(x.body).replace(/\s+/g, ' ').slice(0, 90)}` : ''}`;
 
 export const untoldHtml = (items) => (!items.length ? '' : `<section class="callout ph-untold" data-untold aria-labelledby="untold-h">
