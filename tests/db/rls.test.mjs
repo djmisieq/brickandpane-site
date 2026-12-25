@@ -2954,3 +2954,22 @@ test('sync monitor: stale IMAP and missing folders recorded without exposing err
   assert.ok(!JSON.stringify(rows).includes('private'));
   await assert.rejects(db.query('select crm_private.sample_sync()'));
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0103_delivery_probe.sql', import.meta.url), 'utf8'));
+
+test('delivery probe: only an exact registered message bypasses the CRM queue', async () => {
+  const { db, mail, as } = await queue();
+  const sender = 'control@example.test';
+  const nonce = (await db.query("insert into crm_private.delivery_probes(account_id,sender) select id,$1 from public.mail_accounts where address='contact@brickandpane.co.uk' returning nonce",[sender])).rows[0].nonce;
+  const subject = 'BP-SYNC ' + nonce;
+  const msg = { at: new Date().toISOString(), subject, from: sender, body: subject };
+  assert.ok(await mail({ ...msg, from:'other@example.test' }));
+  assert.ok(await mail({ ...msg, account:'kate' }));
+  assert.ok(await mail({ ...msg, body:'Real question' }));
+  assert.ok(await mail({ ...msg, files:[{ name:'plan.pdf' }] }));
+  assert.equal(await mail(msg), undefined);
+  assert.equal(await mail(msg), undefined);
+  assert.equal((await db.query('select folder from crm_private.delivery_probes where received_at is not null')).rows[0].folder,'INBOX');
+  assert.equal((await db.query('select count(*)::int n from public.mail_messages where subject=$1',[subject])).rows[0].n,4);
+  await as(C); await assert.rejects(db.query('select * from crm_private.delivery_probes'));
+});
