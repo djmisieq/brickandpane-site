@@ -48,3 +48,36 @@ test('Mailbox controls have names and Escape restores focus', async ({page}) => 
   await expect(settings).toBeFocused();
   await expect(settings).toHaveAttribute('aria-expanded','false');
 });
+
+test('A reply fits a narrow phone and starts above quoted history', async ({page},info) => {
+  test.skip(info.project.name !== 'mobile', 'narrow phone');
+  await page.setViewportSize({width:320,height:640});
+  await page.goto('/pl/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.mx-row').first().click();
+  await page.locator('.mx-acts [data-mx-act="reply"]').click();
+  const body = page.locator('#mx-c-text');
+  await expect(body).toBeFocused();
+  expect(await body.evaluate(el=>el.selectionStart)).toBe(0);
+  const panel = page.locator('.mx-compose');
+  expect(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  await panel.locator('[data-mx-x]').click();
+  await expect(panel).toBeHidden();
+});
+
+test('Quick task requires an explicit project match when typing a project', async ({page}) => {
+  await page.goto('/admin.html#/today');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('[data-crm-new]').click();
+  await page.locator('.qd-tabs button').last().click();
+  await page.locator('#qt-title').fill('Review scope');
+  const project = page.locator('#qt-project');
+  await project.fill('No such project');
+  await page.locator('[data-new="task"] button[type=submit]').click();
+  await expect(project).toHaveAttribute('aria-invalid','true');
+  await project.fill('Dulwich');
+  await page.locator('[data-new="task"] [role=option]').first().click();
+  await expect(page.locator('#qt-project-v')).not.toHaveValue('');
+  await page.locator('[data-new="task"] button[type=submit]').click();
+  await expect(page.locator('.qd-new')).toBeHidden();
+});

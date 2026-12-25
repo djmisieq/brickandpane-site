@@ -5,6 +5,7 @@ import { store } from './store.js';
 import { ALL_STAGES, stage, esc, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
+import { linker, bindLinkers, picked } from './linker.js';
 
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayOf = (iso) => (iso ? isoDay(new Date(iso)) : '');
@@ -107,7 +108,8 @@ export function newDialog(user, kind = 'project') {
     <form class="qd-body" data-new="task" ${kind === 'task' ? '' : 'hidden'} novalidate>
       <div class="field"><label for="qt-title">${tr('Task')}</label><input id="qt-title" name="title" required maxlength="300"></div>
       <div class="field"><label for="qt-due">${tr('Due')}</label><input id="qt-due" name="due" type="date" value="${isoDay()}"></div>
-      <p class="hint">${tr('A task of your own, not on a project. Tasks on a project are added on its card.')}</p>
+      ${linker({ id: 'qt-project', label: `${tr('Project')} (${tr('optional')})`, kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…') })}
+      <p class="note tone-danger" data-task-error role="alert" hidden></p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Add the task')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>
     <p class="qd-more note">${tr('Also new:')} <a href="#/companies?new=company" data-close>${tr('Company')}</a> · <a href="#/companies?new=person" data-close>${tr('Person')}</a> · <a href="#/quotes?new=1" data-close>${tr('Quote')}</a></p>`);
@@ -146,10 +148,27 @@ export function newDialog(user, kind = 'project') {
       d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
     catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
-  $('[data-new="task"]', d).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
-    if (!f.title.value.trim()) { f.title.setAttribute('aria-invalid', 'true'); f.title.focus(); return; }
-    try { await store.addTask({ title: f.title.value.trim(), due_on: f.due.value || null, assignee_id: user.id }); d.close(); toast(tr('Task added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  const task = $('[data-new="task"]', d);
+  bindLinkers(task);
+  const error = $('[data-task-error]', task);
+  const invalid = (message, field) => {
+    error.textContent = message; error.hidden = false;
+    field?.setAttribute('aria-invalid', 'true'); field?.focus();
+  };
+  task.addEventListener('input', (e) => { error.hidden = true; e.target.removeAttribute('aria-invalid'); });
+  task.addEventListener('linker:pick', () => { error.hidden = true; $('#qt-project', task).removeAttribute('aria-invalid'); });
+  task.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = $('button[type="submit"]', task), project = picked(task, 'project');
+    if (button.disabled) return;
+    if (!task.title.value.trim()) return invalid(tr('Write what needs doing.'), task.title);
+    const field = $('#qt-project', task);
+    if (field.value.trim() && !project) return invalid(tr('Choose the project from the list.'), field);
+    button.disabled = true;
+    try {
+      await store.addTask({ title: task.title.value.trim(), due_on: task.due.value || null, assignee_id: user.id, project_id: project?.id || null });
+      d.close(); toast(tr('Task added.'), { tone: 'ok' });
+    } catch (err) { button.disabled = false; invalid(tr(err.message)); }
   });
 }
 

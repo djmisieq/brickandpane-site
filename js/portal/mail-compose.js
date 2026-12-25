@@ -442,8 +442,8 @@ function draw() {
     </footer>
   </form>`;
   bind(panel); drawPens(); drawNote(); drawSaved();
-  const d0 = st;
-  loadDocs(st.project_id).then((docs) => { if (!wrap || st !== d0 || st.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  const d0 = st, initialProject = st.project_id;
+  loadDocs(initialProject).then((docs) => { if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
@@ -510,7 +510,14 @@ function bind(panel) {
   bindLinkers(panel);
   const lk = $('.mx-c-project [data-linker]', panel);
   lk.addEventListener('linker:pick', (e) => { st.project_id = e.detail.id; st.project_label = e.detail.label; touch(); redrawAtts(panel); });
-  $('[data-linker-input]', lk).addEventListener('input', (e) => { if (!e.target.value.trim() && st.project_id) { st.project_id = null; st.project_label = ''; touch(); redrawAtts(panel); } });
+  // Editing the project text invalidates the pick, including its documents.
+  $('[data-linker-input]', lk).addEventListener('input', () => {
+    if (!st.project_id || $('[data-linker-value]', lk).value) return;
+    st.project_id = null; st.project_label = ''; st.attach = []; st.allDocs = false;
+    st.askedProject = null;
+    $$('[name="askp"]', panel).forEach((r) => { r.checked = false; });
+    touch(); redrawAtts(panel);
+  });
   bindAtts(panel);
   $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; commitTyped(f); touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
   // A template fills the text above the quoted history (BP-K-10).
@@ -520,7 +527,8 @@ function bind(panel) {
 function redrawAtts(panel) {
   const slot = $('[data-mx-atts-slot]', panel), d = st; docsNow = null;
   slot.innerHTML = attsHtml(st.project_id ? null : []);
-  loadDocs(st.project_id).then((docs) => { if (d !== st) return; docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  const pid = st.project_id;
+  loadDocs(pid).then((docs) => { if (d !== st || st.project_id !== pid || st.step !== 'edit' || !slot.isConnected) return; docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
 }
 // Recipients as chips: type a name or an address, pick from the CRM's people and companies; Enter, a comma or
 // leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
@@ -596,16 +604,18 @@ async function toReview() {
   if (!commitTyped(f)) return;
   if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
   if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
+  const projectInput = $('.mx-c-project [data-linker-input]', f);
+  if (!st.project_id && projectInput.value.trim()) { invalid(projectInput, tr('Choose the project from the list.')); return; }
   if (st.askProject && st.askedProject == null && !st.project_id) { const box = $('[data-mx-askp]', wrap); box?.classList.add('is-invalid'); box?.scrollIntoView({ block: 'center' }); $('input', box)?.focus({ preventScroll: true }); toast(tr('Choose the project this email is about, or “None of them”.'), { tone: 'error' }); return; }
-  const docs = await loadDocs(st.project_id), projSet = await projectAddrs(d.project_id);
-  if (!wrap || st !== d) return;
+  const pid = st.project_id, revision = st.send_id;
+  const [docs, projSet] = await Promise.all([loadDocs(pid), projectAddrs(pid)]);
+  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || !f.isConnected) return;
   docsNow = docs;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   // The email recipients establish eligibility, but the whole project can read the copy.
-  const pid = st.project_id;
   const readers = pid && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(pid, [...st.to, ...st.cc]).catch(() => null) : [];
   const audience = readers?.length ? await portalAudience(pid) : null;
-  if (!wrap || st !== d || st.project_id !== pid) return;
+  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || !f.isConnected) return;
   st.toPortal = false;
   st.portalOwner = audience?.owner;
   st.portalKey = audience?.key;
