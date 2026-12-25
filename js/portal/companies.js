@@ -72,6 +72,11 @@ let peopleQ = '';
 export async function peopleView(app, nav) {
   document.title = `${tr('People')} | CRM`;
   const [people, cos] = await Promise.all([store.listPeople(), store.listCompanies().catch(() => [])]);
+  const person = people.find((p) => p.id === route().id);
+  if (person) {
+    peopleQ = person.full_name;
+    history.replaceState(history.state, '', '#/people');
+  }
   const coOf = new Map(cos.map((c) => [c.id, c]));
   const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const draw = () => {

@@ -196,11 +196,21 @@ export async function palette(user, { q: start = '', enterSearch = false } = {})
   if ($('dialog.qd-pal')) return;
   const d = dialog('qd-pal', `<form class="pal" role="search" data-pal><label class="visually-hidden" for="pal-q">${tr('Find or go to')}</label>
     <span class="pal-ico">${ICON.search}</span><input id="pal-q" type="search" autocomplete="off" placeholder="${esc(tr('Find a project, enquiry, company or person… or type a command'))}" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
-    <kbd class="pal-k">Esc</kbd><button type="button" class="pal-x" data-close aria-label="${esc(tr('Close'))}">${ICON.close}</button></form><ul class="pal-list" id="pal-list" role="listbox"></ul>`);
+    <kbd class="pal-k">Esc</kbd><button type="button" class="pal-x" data-close aria-label="${esc(tr('Close'))}">${ICON.close}</button></form><p class="note" role="status" data-search-status>${tr('Loading…')}</p><ul class="pal-list" id="pal-list" role="listbox"></ul>`);
   bindClose(d);
   const q = $('#pal-q', d), list = $('#pal-list', d);
   q.value = start; q.focus(); // typed in the search box of the app bar: carried over (BP-K-08)
-  const [projects, reqs, cos, ppl] = await Promise.all([store.listProjects().catch(() => []), store.listRequests ? store.listRequests().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : []]);
+  const status = $('[data-search-status]', d);
+  let partial = false, deepFailed = false;
+  const failed = () => { partial = true; return []; };
+  // Enter can arrive before the staff directory loads. Never submit the page form.
+  $('[data-pal]', d).addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (q.value.trim()) { d.close(); location.hash = `#/search/${encodeURIComponent(q.value.trim())}`; }
+  });
+  const [projects, reqs, cos, ppl] = await Promise.all([store.listProjects().catch(failed), store.listRequests?.().catch(failed) || [], store.listCompanies?.().catch(failed) || [], store.listPeople?.().catch(failed) || []]);
+  if (!d.open) return;
+  const companies = new Map(cos.map((c) => [c.id, c.name]));
   const client = (p) => (p.owner && p.owner.role !== 'staff' ? p.owner.company || p.owner.full_name || '' : '');
   const items = [
     { kind: 'action', label: tr('New project from a call'), sub: tr('Command'), run: () => newDialog(user, 'project') },
@@ -209,31 +219,33 @@ export async function palette(user, { q: start = '', enterSearch = false } = {})
     ...projects.map((p) => ({ kind: 'project', label: `${p.ref} · ${p.name}`, sub: [p.archived_at ? tr('archived') : '', tr(stage(p.stage).staffLabel || stage(p.stage).label), p.location, client(p)].filter(Boolean).join(' · '), href: `#/p/${p.id}`, hay: [p.ref, p.name, p.location, client(p), p.assignee?.full_name].join(' ') })),
     ...reqs.map((r) => ({ kind: 'enquiry', label: `${r.ref || ''} · ${r.name || r.email}`, sub: [tr('Enquiry'), r.company, r.location].filter(Boolean).join(' · '), href: `#/enquiries/${r.id}`, hay: [r.ref, r.name, r.email, r.company, r.location, r.phone].join(' ') })),
     ...cos.map((c) => ({ kind: 'company', label: c.name, sub: tr('Company'), href: `#/company/${c.id}`, hay: [c.name, c.email, c.phone].join(' ') })),
-    ...ppl.map((p) => ({ kind: 'person', label: p.full_name, sub: [tr('Person'), cos.find((c) => c.id === p.company_id)?.name].filter(Boolean).join(' · '), href: p.company_id ? `#/company/${p.company_id}` : '#/companies', hay: [p.full_name, p.email, p.phone].join(' ') })),
+    ...ppl.map((p) => ({ kind: 'person', label: p.full_name, sub: [tr('Person'), companies.get(p.company_id)].filter(Boolean).join(' · '), href: p.company_id ? `#/company/${p.company_id}` : `#/people/${p.id}`, hay: [p.full_name, p.email, p.phone].join(' ') })),
   ];
   // Recently opened projects first when nothing is typed (kept in this browser only).
   let recent = []; try { recent = JSON.parse(localStorage.getItem('bp-crm-recent') || '[]'); } catch { /* private mode */ }
   let shown = [], at = 0;
-  const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
   // Top-CRM audit 28.11.2026: what the team wrote (emails, notes, messages, openings, tasks, quotations) is searched
   // on the server (crm_search, migration 0057) and listed under the names found here.
-  let deep = [], asked = '', timer = 0;
+  let deep = [], request = 0, timer = 0;
   const KIND = { mail: 'Email', attachment: 'Email attachment', document: 'Document', message: 'Message', task: 'Task', opening: 'Opening', quote: 'Quote' };
   const hrefOf = (h) => (h.kind === 'enquiry' ? `#/enquiries/${h.id}` : h.kind === 'company' ? `#/company/${h.id}` : h.kind === 'quote' ? `#/quotes/${h.id}` : h.kind === 'mail' || h.kind === 'attachment' ? `#/mail/${h.id}` : h.kind === 'document' && h.project_id ? `#/p/${h.project_id}?tab=documents` : h.project_id ? `#/p/${h.project_id}` : h.kind === 'task' ? '#/my' : '#/board');
   const ask = () => {
     clearTimeout(timer);
-    const text = q.value.trim();
-    if (!store.search || text.length < 3) { deep = []; asked = ''; return; }
+    const text = q.value.trim(), seq = ++request;
+    if (!store.search || text.length < 3) return;
     timer = setTimeout(async () => {
-      if (text === asked) return; asked = text;
-      const hits = await store.search(text).catch(() => []);
-      if (q.value.trim() !== text) return;
+      const hits = await store.search(text).catch(() => null);
+      if (!d.open || seq !== request) return;
+      if (!hits) { deepFailed = true; draw(); return; }
       const proj = new Map(projects.map((p) => [p.id, p]));
       deep = hits.filter((h) => KIND[h.kind]).map((h) => ({ kind: 'deep', label: `${tr(KIND[h.kind])}: ${h.title || ''}`, sub: [proj.get(h.project_id)?.ref, String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '), href: hrefOf(h) }));
       draw();
     }, 250);
   };
   const draw = () => {
+    status.hidden = !partial && !deepFailed;
+    status.textContent = status.hidden ? '' : tr('Some search results could not be loaded.');
     const words = fold(q.value).split(/\s+/).filter(Boolean);
     // A short number is a reference, not a piece of a phone number (BP-R4-35: "120" found real companies' phones).
     const shortNum = words.length === 1 && /^\d{1,5}$/.test(words[0]);
@@ -252,14 +264,15 @@ export async function palette(user, { q: start = '', enterSearch = false } = {})
     if (x.run) { x.run(); return; }
     location.hash = x.href;
   };
-  q.addEventListener('input', () => { at = 0; deep = []; draw(); ask(); });
+  q.addEventListener('input', () => { at = 0; moved = false; deepFailed = false; deep = []; draw(); ask(); });
   q.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); moved = true; at = Math.min(shown.length - 1, at + 1); draw(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moved = true; at = Math.max(0, at - 1); draw(); }
     else if (e.key === 'Enter') { e.preventDefault(); if (enterSearch && !moved && q.value.trim()) { d.close(); location.hash = `#/search/${encodeURIComponent(q.value.trim())}`; return; } go(shown[at]); }
   });
   list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) go(shown[Number(li.dataset.i)]); });
-  draw(); if (start) ask();
+  draw(); if (q.value.trim()) ask();
+  d.addEventListener('close', () => clearTimeout(timer));
 }
 // Remember the last projects opened, for the palette (this browser only; nothing is stored on the server).
 export const rememberRecent = (hash) => {

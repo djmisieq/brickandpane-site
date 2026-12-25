@@ -558,7 +558,7 @@ export async function mailView(app, switcher) {
   if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
   // An old email from the search at the top of the CRM: the list is read further back until it is there.
-  if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => list); lastMail = list; }
+  if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => { failed = true; return list; }); lastMail = list; }
   if (!/^#\/mail(?![\w-])/.test(location.hash)) return; // moved on to another page while this was loading: that page stays
   const all = rowsNow = toThreads(list); draftsNow = drafts();
   // A link to one email (from a project's Activity) opens its conversation with that email unfolded.
@@ -598,7 +598,7 @@ export async function mailView(app, switcher) {
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
       <section class="mx-settings" id="mx-settings" aria-label="${esc(tr('Mailboxes and contacts'))}" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
-      ${failed ? mailFailedHtml() : ''}
+      ${failed ? mailFailedHtml() : wanted && !sel ? `<div class="callout" role="status">${tr('This email could not be found in the loaded messages.')} <a href="#/mail">${tr('Back to the list')}</a></div>` : ''}
       ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
       <div data-pending-copies></div>
       ${downHtml}${heldHtml(held)}
@@ -625,6 +625,16 @@ export async function mailView(app, switcher) {
   const listEl = $('.mx-list', app);
   listEl.dataset.filters = filterKey;
   listEl.scrollTop = scroll;
+  // A phone hides the list while reading. Restore the actual row even if new mail arrived.
+  if (!wanted && history.state?.mxReturn) {
+    const { mxReturn, ...rest } = history.state;
+    history.replaceState(rest, '');
+    const row = $(`.mx-row[data-thread="${CSS.escape(mxReturn.id)}"]`, listEl);
+    if (row && matchMedia('(max-width:1099px)').matches) {
+      row.focus({ preventScroll: true });
+      scrollBy(0, row.getBoundingClientRect().top - mxReturn.top);
+    }
+  }
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
@@ -662,7 +672,7 @@ export async function mailView(app, switcher) {
     await again();
     $('#mx-q', app)?.focus({ preventScroll: true });
   });
-  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ again(); }, 200); });
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { if (!app.isConnected || !/^#\/mail(?![\w-])/.test(location.hash)) return; vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ again(); }, 200); });
   if (typing) { q.value = typing.v; q.focus({ preventScroll: true }); q.setSelectionRange(...typing.at); if (typing.v.trim() !== vs.q) q.dispatchEvent(new Event('input')); }
   q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const first = $('.mx-row', app); if (first) { e.preventDefault(); first.focus(); } } });
   // The list: a click opens the conversation in place (no reload); ↑/↓ walk it.
@@ -670,7 +680,10 @@ export async function mailView(app, switcher) {
     a.addEventListener('click', (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
       e.preventDefault();
-      history.pushState({ mx: 1 }, '', a.getAttribute('href'));
+      if (location.hash === '#/mail' && matchMedia('(max-width:1099px)').matches) {
+        history.replaceState({ ...history.state, mxReturn: { id: a.dataset.thread, top: a.getBoundingClientRect().top } }, '');
+      }
+      if (location.hash !== a.getAttribute('href')) history.pushState({ mx: 1 }, '', a.getAttribute('href'));
       const t = all.find((x) => x.id === a.dataset.thread);
       $$('.mx-row', app).forEach((r) => { r.classList.toggle('is-sel', r === a); if (r === a) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
       $('[data-mx-read]', app).innerHTML = pane(t, projects);

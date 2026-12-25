@@ -296,7 +296,7 @@ body.crm .pal-x{display:none}
 body.crm .pal-list{padding:6px}
 body.crm .pal-i{align-items:center;gap:12px;padding:8px 10px;border-radius:10px;min-height:44px}
 body.crm .pal-i.is-on,body.crm .pal-i:hover{background:var(--crm-bg)}
-body.crm .pal-i.is-on{box-shadow:none;background:var(--tint-accent)}
+body.crm .pal-i.is-on{box-shadow:inset 3px 0 var(--accent);background:var(--tint-accent)}
 body.crm .pal-ic{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--track);color:var(--ink-2)}
 body.crm .pal-ic .ico{width:16px;height:16px}
 body.crm .pal-i.is-on .pal-ic{background:var(--card);color:var(--accent)}
@@ -1435,11 +1435,18 @@ body.crm .side-foot .lang-switch a{justify-content:center;min-width:36px;padding
 }
 body.crm .today>.note{margin-top:var(--sp-2);font-size:var(--fs-2)}
 
-/* ---------- Ctrl+K on a phone: a record's details go under its name instead of cutting both ---------- */
+/* Keep references, names and matching snippets together when choosing a record. */
+body.crm .pal-i:not(.pal-place,.pal-action){display:grid;grid-template-columns:30px minmax(0,1fr);row-gap:2px}
+body.crm .pal-i:not(.pal-place,.pal-action) .pal-ic{grid-row:1/3}
+body.crm .pal-i:not(.pal-place,.pal-action) .pal-s{grid-column:2;max-width:none}
+body.crm .pal-i .pal-t{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+body.crm .pal-deep .pal-s,body.crm .pal-place .pal-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+body.crm #search-results .today-row{grid-template-columns:minmax(0,1fr)}
+body.crm #search-results .today-s{white-space:normal;overflow-wrap:anywhere}
 @media (max-width:767px){
-  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person){display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:12px;row-gap:0}
-  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-ic{grid-row:1/3;align-self:center}
-  body.crm .pal-i:is(.pal-project,.pal-enquiry,.pal-company,.pal-person) .pal-s{grid-column:2;max-width:none}
+  body.crm .pal-i:is(.pal-place,.pal-action){display:grid;grid-template-columns:30px minmax(0,1fr);row-gap:0}
+  body.crm .pal-i:is(.pal-place,.pal-action) .pal-ic{grid-row:1/3}
+  body.crm .pal-i:is(.pal-place,.pal-action) .pal-s{grid-column:2;max-width:none}
 }
 
 /* ---------- Notifications: one inset, quieter time ---------- */

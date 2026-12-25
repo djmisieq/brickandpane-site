@@ -52,7 +52,10 @@ const isOpenReq = (r) => r.status === 'new' || r.status === 'replied';
 let enqFocused = null; // the enquiry a #/enquiries/<id> link already opened and scrolled to
 // One read of the enquiries per redraw: the side menu, the view and its counters share it (UX audit 27.11.2026).
 let reqP = null;
-const listRequests = () => (reqP ||= store.listRequests ? store.listRequests().catch(() => []) : Promise.resolve([]));
+const listRequests = (report = false) => {
+  reqP ||= store.listRequests ? store.listRequests() : Promise.resolve([]);
+  return report ? reqP : reqP.catch(() => []);
+};
 
 // CRM-only styles (css: body.crm): tool density, red reserved for what needs action.
 document.body.classList.add('crm');
@@ -149,7 +152,7 @@ async function drawInto(app, fromStore) {
     else if (r.name === 'purchases') { const { purchasesView } = await import('./costs.js'); await purchasesView(app); }
     else if (r.name === 'people') await peopleView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'owner') await dashboardView(app, viewSwitch('owner', await listRequests()));
-    else if (r.name === 'search') await searchView(decodeURIComponent(r.id || ''), app);
+    else if (r.name === 'search') await searchView(searchTerm(r.id), app);
     else if (r.name === 'today') await today(app);
     else if (r.name === 'my') await myWorkView(app, viewSwitch('my', await listRequests()), user);
     else if (r.name === 'calendar') await calendarView(app, viewSwitch('calendar', await listRequests()), user);
@@ -456,10 +459,20 @@ async function sideNav(r) {
 }
 
 // One search for the whole CRM in the app bar (audit, phase 1): projects, enquiries and quotes at once.
+function searchTerm(id = '') {
+  try { return decodeURIComponent(id); } catch { return id; }
+}
 async function searchView(raw, app = page) {
   const q = raw.trim().toLowerCase();
   document.title = `${tr('Search')} | CRM`;
-  const [all, reqs, qs, cos, ppl, deep] = await Promise.all([store.listProjects(), listRequests(), findQuotes(q).catch(() => []), store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : [], q && store.search ? store.search(raw.trim()).catch(() => []) : []]);
+  let partial = false;
+  const failed = () => { partial = true; return []; };
+  const [all, reqs, qs, cos, ppl, deep] = await Promise.all([
+    store.listProjects().catch(failed), listRequests(true).catch(failed), findQuotes(q).catch(failed),
+    store.listCompanies?.().catch(failed) || [], store.listPeople?.().catch(failed) || [],
+    q && store.search ? store.search(raw.trim()).catch(failed) : [],
+  ]);
+  const companies = new Map(cos.map((c) => [c.id, c]));
   const projName = (pid) => { const p = all.find((x) => x.id === pid); return p ? `${p.ref} · ${p.name}` : ''; };
   // Every word, in any order, without Polish marks (BP-K-05: "Runda3 Firma" found nothing); a short number is a
   // reference, not a phone number ("120" hit real companies by their phone).
@@ -472,20 +485,22 @@ async function searchView(raw, app = page) {
   const sec = (label, list, html) => `<section class="today-sec"><h2 class="panel-h">${tr(label)} <span class="tag">${list.length}</span></h2>${list.length ? `<ul class="today-list">${list.map(html).join('')}</ul>` : `<p class="hint">${tr('Nothing found.')}</p>`}</section>`;
   app.innerHTML = `<div class="container-wide section-tight" id="search-results">
     <h1 class="app-h1">${q ? tr('Search: {q}', { q: esc(raw.trim()) }) : tr('Search')}</h1>
+    ${partial ? `<p class="callout" role="alert">${tr('Some search results could not be loaded.')} <button type="button" class="linkish" data-retry-search>${tr('Try again')}</button></p>` : ''}
     ${q ? `${sec('Projects', ps, (p) => li(`#/p/${esc(p.id)}`, `${esc(p.ref)} · ${esc(p.name)}`, `${stageBadge(p.stage, 'staff')}${p.archived_at ? ` <span class="tag">${tr('archived')}</span>` : ''} ${esc(p.location || '')}`))}
     ${sec('Enquiries', rs, (r) => li(`#/enquiries/${esc(r.id)}`, esc(r.name || r.email || ''), `${esc(fmtDate(r.created_at))} · ${esc(r.location || r.email || '')}`))}
-    ${sec('Companies and people', [...cos.filter((c) => has(c.name, c.email, shortNum ? '' : c.phone, c.website)).map((c) => ({ c })), ...ppl.filter((p) => has(p.full_name, p.email, shortNum ? '' : p.phone, p.job_title)).map((p) => ({ p, c: cos.find((c) => c.id === p.company_id) }))], (x) => x.p ? li(x.c ? `#/company/${esc(x.c.id)}` : '#/companies', esc(x.p.full_name), esc([x.p.job_title, x.c?.name, x.p.email].filter(Boolean).join(' · '))) : li(`#/company/${esc(x.c.id)}`, esc(x.c.name), esc(tr(CO_KINDS[x.c.kind] || x.c.kind))))}
+    ${sec('Companies and people', [...cos.filter((c) => has(c.name, c.email, shortNum ? '' : c.phone, c.website)).map((c) => ({ c })), ...ppl.filter((p) => has(p.full_name, p.email, shortNum ? '' : p.phone, p.job_title)).map((p) => ({ p, c: companies.get(p.company_id) }))], (x) => x.p ? li(x.c ? `#/company/${esc(x.c.id)}` : `#/people/${esc(x.p.id)}`, esc(x.p.full_name), esc([x.p.job_title, x.c?.name, x.p.email].filter(Boolean).join(' · '))) : li(`#/company/${esc(x.c.id)}`, esc(x.c.name), esc(tr(CO_KINDS[x.c.kind] || x.c.kind))))}
     ${sec('Quotes', qs, (x) => li(`#/quotes/${esc(x.id)}`, esc(x.reference), esc([x.customer, x.site].filter(Boolean).join(' · '))))}
     ${sec('Emails and their files', deep.filter((h) => h.kind === 'mail' || h.kind === 'attachment'), (h) => li(`#/mail/${esc(h.id)}`, `${h.kind === 'attachment' ? '📎 ' : ''}${esc(h.title || tr('(no subject)'))}`, esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 140))))}
     ${sec('Documents', deep.filter((h) => h.kind === 'document'), (h) => li(`#/p/${esc(h.project_id)}?tab=documents`, esc(h.title), esc(projName(h.project_id))))}
     ${sec('Notes, messages, tasks and openings', deep.filter((h) => ['message', 'task', 'opening'].includes(h.kind)), (h) => li(h.project_id ? `#/p/${esc(h.project_id)}` : '#/my', esc(tr(h.title || h.kind)), esc([projName(h.project_id), String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '))))}` : `<p class="hint">${tr('Type a name, a reference, an email or a postcode in the search box above.')}</p>`}
   </div>`;
+  $('[data-retry-search]', app)?.addEventListener('click', () => render(), { once: true });
 }
 function bindSearch(typed) {
   const f = $('[data-gsearch]', bar); if (!f) return;
   const r = route();
   if (typed) { f.q.value = typed.v; if (typed.focus) { f.q.focus(); try { f.q.setSelectionRange(typed.at, typed.at); } catch { /* search inputs in some browsers */ } } }
-  else if (r.name === 'search') f.q.value = decodeURIComponent(r.id || '');
+  else if (r.name === 'search') f.q.value = searchTerm(r.id);
   f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.q.value.trim(); location.hash = `#/search/${encodeURIComponent(v)}`; });
   // Results as you type (BP-K-08): the first hits under the box (projects, people, emails, files, documents…);
   // ↓ walks them, Enter on the box still opens the full page, Esc closes the list.

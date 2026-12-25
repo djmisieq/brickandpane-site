@@ -4,6 +4,8 @@ export const LANG = document.documentElement.lang === 'pl' ? 'pl' : 'en';
 export const locale = LANG === 'pl' ? 'pl-PL' : 'en-GB';
 
 const PL = {
+  'This email could not be found in the loaded messages.': 'Nie znaleziono tego maila wśród wczytanych wiadomości.',
+  'Some search results could not be loaded.': 'Nie udało się wczytać części wyników wyszukiwania.',
   'Uploading attachments…': 'Przesyłanie załączników…',
   'Files saved in Documents, but not attached.': 'Pliki zapisano w dokumentach, ale nie załączono ich do wiadomości.',
   'The client can approve this file once it is visible to them.': 'Klient będzie mógł zatwierdzić plik, gdy go udostępnisz.',

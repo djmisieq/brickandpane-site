@@ -116,3 +116,18 @@ test('Uploading a revision selects its own document even with identical filename
     await expect(picks).toHaveCount(0);
   }
 });
+
+test('Search keeps project hits if one source fails and explains a missing message', async ({page}) => {
+  await page.goto('/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await expect(page.locator('.mx-row').first()).toBeVisible();
+  await page.evaluate(async () => {
+    const {store} = await import('/js/portal/store.js');
+    store.search = async () => { throw new Error('test failure'); };
+    location.hash = '#/search/Dulwich';
+  });
+  await expect(page.locator('#search-results')).toContainText('Garden room, Dulwich');
+  await expect(page.getByText('Some search results could not be loaded.',{exact:false}).first()).toBeVisible();
+  await page.evaluate(() => location.hash = '#/mail/no-such-message');
+  await expect(page.getByText('This email could not be found in the loaded messages.',{exact:false}).first()).toBeVisible();
+});
