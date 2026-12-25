@@ -94,7 +94,7 @@ test('mail portal: somebody with no project is told which address they used', as
   await expect(page.locator('[data-other-address]')).toContainText('anna@example-studio.co.uk');
 });
 
-test('mail portal: sharing requires opt-in and names project members outside the email recipients', async ({ page }) => {
+const preparePortalReply = async (page) => {
   await start(page, [{ h: 2, who: 'anna@example-studio.co.uk', subject: 'Colour of the frames', body_text: 'Can they be black?' }]);
   const id = await page.evaluate((k) => {
     const s = JSON.parse(localStorage.getItem(k)), p = s.projects.find((x) => s.members.some((m) => m.project_id === x.id && m.user_id === 'u-anna'));
@@ -111,6 +111,11 @@ test('mail portal: sharing requires opt-in and names project members outside the
   await page.locator('[data-mx-act="reply"]').click();
   await page.locator('#mx-c-text').evaluate((t) => { t.value = `Yes, RAL 9005.\n\n-- \nKate\n${t.value}`; t.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.locator('[data-mx-review]').click();
+  return id;
+};
+
+test('mail portal: sharing requires opt-in and names project members outside the email recipients', async ({ page }) => {
+  const id = await preparePortalReply(page);
   const tick = page.locator('[data-mx-toportal]');
   await expect(tick).not.toBeChecked();
   await expect(page.locator('label').filter({ has: tick })).toContainText('Ravi Patel');
@@ -118,4 +123,34 @@ test('mail portal: sharing requires opt-in and names project members outside the
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p4-review-${page.viewportSize().width}.png` });
   await page.locator('[data-mx-send]').click();
   await expect.poll(() => page.evaluate(([k, pid]) => JSON.parse(localStorage.getItem(k)).messages.filter((m) => m.project_id === pid && !m.internal).map((m) => m.body), [KEY, id])).toEqual(['Can the frames be black?', 'Yes, RAL 9005.']);
+});
+
+test('portal retry: after reload publish the missing copy without sending another email', async ({ page }) => {
+  const id = await preparePortalReply(page);
+  const state = () => page.evaluate(([k, pid]) => {
+    const s = JSON.parse(localStorage.getItem(k));
+    return {
+      sent: s.mail.filter((m) => m.direction === 'out').map((m) => m.id),
+      messages: s.messages.filter((m) => m.project_id === pid && !m.internal).map((m) => m.body),
+    };
+  }, [KEY, id]);
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    store.portalAnswer = async () => {
+      window.portalAttempted = true;
+      throw new Error('Portal offline');
+    };
+  });
+  await page.locator('[data-mx-toportal]').check();
+  await page.locator('[data-mx-send]').click();
+  await page.waitForFunction(() => window.portalAttempted);
+  const before = await state();
+  expect(before.sent).toHaveLength(1);
+  expect(before.messages).toEqual(['Can the frames be black?']);
+
+  await page.reload();
+  await page.locator('[data-portal-retry]').click();
+  await page.locator('dialog[open] button[type="submit"]').click();
+  await expect.poll(state).toEqual({ sent: before.sent, messages: [...before.messages, 'Yes, RAL 9005.'] });
+  await expect(page.locator('[data-portal-retry]')).toHaveCount(0);
 });

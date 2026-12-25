@@ -107,3 +107,37 @@ test('mail project: in Polish', async ({ page }) => {
   await expect(page.locator('.toast')).toContainText('Założono projekt BP-');
   await expect(page.locator('[data-mx-made] label')).toContainText('Nazwa:');
 });
+
+test('mail project: choose the destination and confirm or cancel a separately named attachment copy', async ({ page }) => {
+  await start(page, [{ h: 2, who: 'ola@home.example', subject: 'Garden elevation', attachments: [file('garden.dwg')] }]);
+  const pid = await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), [first, second] = s.projects;
+    s.mailKeywords = [first, second].map((p) => ({ project_id: p.id, keyword: 'Garden elevation' }));
+    for (const title of ['GARDEN.dwg', 'garden (2).dwg']) {
+      s.documents.push({ id: title, project_id: second.id, title, kind: 'drawing', visible_to_client: true, created_at: new Date().toISOString() });
+    }
+    localStorage.setItem(k, JSON.stringify(s));
+    return second.id;
+  }, KEY);
+  await page.reload();
+  await row(page, 'Garden elevation').click();
+  const dialog = page.locator('dialog.ask-text[open]');
+  const choose = async () => {
+    await page.locator('[data-mx-save]').click();
+    await expect(dialog.locator('select')).toHaveValue('');
+    await dialog.locator('select').selectOption(pid);
+    await dialog.locator('[type="submit"]').click();
+    await expect(dialog).toContainText('Save a separate copy as garden (3).dwg?');
+  };
+  const before = (await state(page)).documents;
+  await choose();
+  await dialog.locator('[data-no]').click();
+  await expect(page.locator('[data-mx-save]')).toBeEnabled();
+  expect((await state(page)).documents).toEqual(before);
+  await choose();
+  await dialog.locator('[type="submit"]').click();
+  await expect(page.locator('.toast')).toContainText('Saved in the project’s Documents (team only).');
+  expect((await state(page)).documents).toEqual([...before, expect.objectContaining({
+    project_id: pid, title: 'garden (3).dwg', kind: 'drawing', visible_to_client: false,
+  })]);
+});

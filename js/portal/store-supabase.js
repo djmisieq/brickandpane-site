@@ -489,7 +489,15 @@ export const store = {
   async portalWaiting() { return ok(await sb.rpc('portal_waiting')) || []; },
   // An answer from Email shown in the portal too (0088).
   async portalReaders(pid, addrs) { return ok(await sb.rpc('portal_readers', { pid, addrs })) || []; },
-  async portalAnswer(pid, answer, addrs) { ok(await sb.rpc('portal_answer', { pid, answer, addrs })); emit(); },
+  async portalDelivery(delivery) {
+    const user = await this.getUser();
+    return ok(await sb.from('mail_outbox').select('project_id,subject,body_text,to_addrs,cc_addrs')
+      .eq('send_id', delivery).eq('approved_by', user.id).eq('send_state', 'sent').maybeSingle());
+  },
+  async portalAnswer(pid, answer, addrs, delivery, viewers) {
+    ok(await sb.rpc('portal_copy_once', { pid, answer, addrs, delivery, viewers }));
+    emit();
+  },
   // The client's own projects that have a quotation in Documents to look at.
   async quotedProjects() { return [...new Set((ok(await sb.from('documents').select('project_id').eq('kind', 'quote').eq('visible_to_client', true).is('superseded_at', null)) || []).map((x) => x.project_id))]; },
   async portalDone(pid) { ok(await sb.rpc('portal_done', { pid })); emit(); },

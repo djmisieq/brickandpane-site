@@ -2877,3 +2877,44 @@ test('quote evidence: two projects require an explicit match', async () => {
   await db.query('update public.mail_messages set project_id=$1 where id=$2', [p, m.id]);
   await accept();
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0099_portal_copy_once.sql', import.meta.url), 'utf8'));
+
+test('portal copy once: only the sender can publish a sent delivery to the reviewed membership', async () => {
+  const { db, as, p, email } = await portalProject();
+  const members = async () => (await db.query('select user_id from public.project_members where project_id = $1', [p])).rows.map((r) => r.user_id);
+  const initial = await members();
+  const delivery = (await db.query(`insert into public.mail_outbox
+    (send_id, account, to_addrs, project_id, approved_by, body_text, status, send_state)
+    values (gen_random_uuid(),'s@bp.com',array[$1::text],$2,$3,'Portal copy test','failed','sending') returning send_id`, [email, p, S])).rows[0].send_id;
+  const copy = (viewers = initial, pid = p, addresses = [email]) => db.query(
+    "select public.portal_copy_once($1,'Portal copy test',$2,$3,$4) as id", [pid, addresses, delivery, viewers]);
+  await as(S);
+  await assert.rejects(copy(), /No matching sent email/);
+  await db.exec('reset role');
+  await db.query("update public.mail_outbox set status='sent', send_state='sent' where send_id=$1", [delivery]);
+  await db.query("select set_config('request.jwt.claim.sub', '', false)");
+  await db.query("update public.profiles set role='staff' where id=$1", [O]);
+  await as(O);
+  await assert.rejects(copy(), /No matching sent email/);
+  await as(C);
+  await assert.rejects(copy(), /staff only/);
+  await as(S);
+  await assert.rejects(copy(initial, A), /No matching sent email/);
+  await assert.rejects(copy(initial, p, ['someone@example.test']), /recipients changed/);
+  await assert.rejects(copy(null), /audience changed/);
+  await db.exec('reset role');
+  const extra = initial.includes(A) ? O : A;
+  await db.query("insert into public.project_members(project_id,user_id,role) values ($1,$2,'client')", [p, extra]);
+  const current = await members();
+  await as(S);
+  await assert.rejects(copy(), /audience changed/);
+  const first = (await copy(current)).rows[0].id;
+  assert.ok(first);
+  assert.equal((await copy(current.reverse())).rows[0].id, first);
+  await assert.rejects(db.query('select * from crm_private.portal_copies'));
+  await as(C);
+  assert.deepEqual((await db.query("select id from public.messages where project_id=$1 and body='Portal copy test'", [p])).rows, [{ id: first }]);
+  await db.exec('reset role; set role anon');
+  await assert.rejects(copy(current), /permission denied/);
+});

@@ -11,7 +11,7 @@ import { ICON } from './icons.js';
 import { askText } from './flows.js';
 import { threads } from './mail-threads.js';
 import { orderBadge } from './costs.js';
-import { compose as openComposer, currentOffer, offerText, draftList, loadDrafts, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
+import { renderPendingCopies, compose as openComposer, currentOffer, offerText, draftList, loadDrafts, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
 import { drafts, draftsOf } from './mail-drafts.js';
 
 // Reminded about a silent client (0089): the last word is ours, so no "is this the full answer?" is asked (after our
@@ -163,6 +163,7 @@ export function bindMail(root, pid = null) {
 // conversations on the left, the open one on the right (on a phone: the list, then the conversation full screen).
 const vs = { queue: 'us', who: 'all', account: '', folder: 'in', unread: false, mine: false, archive: false, q: '' };
 const QUEUES = [['us', 'Waiting for us'], ['loose', 'Not on a project'], ['client', 'Waiting for the client'], ['supplier', 'Waiting for the supplier'], ['later', 'Put off'], ['spam', 'Spam'], ['all', 'All']];
+document.addEventListener('mx:copies', () => renderPendingCopies(document.querySelector('[data-pending-copies]'), me?.id));
 let me = null, team = []; // the signed-in person and the staff (who answers, who read it)
 let boxChosen = false; // the first visit opens my own mailbox (BP-R3-05), later the one picked
 // Mine: an email I wrote (from my address), not every email that went out of the company (BP-R3-05: "me" on Kate's mail at Chris's).
@@ -562,6 +563,7 @@ export async function mailView(app, switcher) {
       <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
       ${failed ? mailFailedHtml() : ''}
       ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
+      <div data-pending-copies></div>
       ${downHtml}${heldHtml(held)}
       <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${nWait(k) ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${nWait(k)}</span>` : ''}</button>`).join('')}</div>
       <div class="mx-tools">
@@ -585,6 +587,7 @@ export async function mailView(app, switcher) {
   const listEl = $('.mx-list', app); if (listEl) listEl.scrollTop = scroll;
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+  renderPendingCopies($('[data-pending-copies]', app), me?.id);
   const again = () => mailView(app, switcher);
   $$('[data-mail-retry]', app).forEach((b) => b.addEventListener('click', () => { b.disabled = true; again(); }));
   $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
@@ -758,13 +761,41 @@ export async function mailView(app, switcher) {
     $('[data-mx-archive]', read)?.addEventListener('click', async (e) => { const on = !!e.currentTarget.dataset.mxArchive; try { await store.archiveMail(t.ms.map((m) => m.id), on); toast(tr(on ? 'Archived in the CRM (nothing moves in Zimbra).' : 'Back in the list.'), { tone: 'ok', undo: () => store.archiveMail(t.ms.map((m) => m.id), !on) }); location.hash = '#/mail'; } catch (err) { toast(tr(err.message), { tone: 'error' }); } });
     $('[data-mx-print]', read)?.addEventListener('click', () => { document.body.classList.add('mx-printing'); setTimeout(() => { print(); document.body.classList.remove('mx-printing'); }, 50); });
     $$('[data-mx-save]', read).forEach((b) => b.addEventListener('click', async () => {
-      const m = msgById(b.closest('[data-mail]').dataset.mail), a = m?.attachments?.[+b.dataset.mxSave], pid = (m?.projects || [])[0] || m?.project_id;
-      if (!a || !pid) return;
+      const m = msgById(b.closest('[data-mail]').dataset.mail), a = m?.attachments?.[+b.dataset.mxSave];
+      if (!a) return;
+      const ids = [...new Set([...(m.projects || []), m.project_id].filter(Boolean))];
+      if (!ids.length) return;
       b.disabled = true;
-      // Saved once (BP-R3-21): the same file name already in the project's Documents is not filed again.
-      const have = await store.getProject(pid).then((x) => (x.documents || []).some((d) => d.title === a.name)).catch(() => false);
-      if (have) { b.disabled = false; toast(tr('Already in the project’s Documents.'), { tone: 'ok' }); return; }
-      try { const blob = await store.mailAttachment(m.id, +b.dataset.mxSave); const kind = /\.(dwg|dxf)$/i.test(a.name) ? 'drawing' : 'other'; await store.uploadFiles(pid, [new File([blob], a.name, { type: blob.type || a.type || 'application/octet-stream' })], { kind, visible: false }); toast(tr('Saved in the project’s Documents (team only).'), { tone: 'ok' }); }
+      try {
+        let pid = ids[0];
+        if (ids.length > 1) {
+          const options = ids.map((id) => {
+            const p = projects.find((x) => x.id === id);
+            return [id, p ? [p.ref, p.name].filter(Boolean).join(' · ') : id];
+          });
+          const pick = await askText(tr('Where should {name} be saved?', { name: a.name }), [], { text: false, choices: [
+            { name: 'pid', label: tr('Project'), value: '', options: [['', tr('Choose a project…')], ...options] },
+          ] });
+          if (!pick) return;
+          if (!ids.includes(pick.pid)) { toast(tr('Choose a project first.'), { tone: 'error' }); return; }
+          pid = pick.pid;
+        }
+        const { documents } = await store.getProject(pid);
+        const names = new Set(documents.map((d) => (d.title || '').trim().toLowerCase()));
+        let name = a.name;
+        if (names.has(name.trim().toLowerCase())) {
+          const dot = name.lastIndexOf('.'), base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+          let n = 2;
+          do { name = `${base} (${n++})${ext}`; } while (names.has(name.trim().toLowerCase()));
+          if (!await askText(tr('Save a separate copy as {name}?', { name }), [], {
+            text: false, note: tr('A document named {name} already exists. The original will stay unchanged. Only the team will see the copy.', { name: a.name }),
+          })) return;
+        }
+        const blob = await store.mailAttachment(m.id, +b.dataset.mxSave);
+        const kind = /\.(dwg|dxf)$/i.test(name) ? 'drawing' : 'other';
+        await store.uploadFiles(pid, [new File([blob], name, { type: blob.type || a.type || 'application/octet-stream' })], { kind, visible: false });
+        toast(tr('Saved in the project’s Documents (team only).'), { tone: 'ok' });
+      }
       catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
     }));
     $('[data-mx-unread]', read)?.addEventListener('click', async (e) => {

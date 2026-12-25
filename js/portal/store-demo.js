@@ -612,7 +612,7 @@ export const store = {
     if (kept.reduce((n, a) => n + (a.size || 0), 0) > 10 * 1024 * 1024) throw new Error('Attachments over 10 MB together: OVH guarantees delivery only up to 10 MB. Send fewer files or a link.');
     const message_id = `<${uid()}@brickandpane.co.uk>`;
     const orig = reply_to && s.mail.find((x) => x.id === reply_to);
-    s.mail.unshift({ id: uid(), account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
+    s.mail.unshift({ id: uid(), send_id, approved_by: u.id, account: from, folder: 'CRM', direction: 'out', from_addr: from, from_name: u.full_name, to_addrs: list(to), cc_addrs: list(cc), subject, body_text: text, sent_at: now(), attachments: kept, project_id, message_id, in_reply_to: orig?.message_id || null, forward_of, full_reply, too_large: false, dismissed: false });
     if (send_id) (s.mailSent ||= []).push(send_id);
     save(s);
     // Mirrors crm_private.offer_went() (0083): an email with a quotation in force moves the project to "Quote issued".
@@ -701,7 +701,18 @@ export const store = {
     const s = load(); needStaff(s); const set = new Set((addrs || []).map((a) => a.toLowerCase())), waiting = (await this.portalWaiting()).some((x) => x.project_id === pid);
     return s.members.filter((m) => m.project_id === pid).map((m) => s.users.find((u) => u.id === m.user_id)).filter((u) => u && u.role !== 'staff' && set.has(u.email.toLowerCase())).map((u) => ({ who: u.full_name || u.email, waiting }));
   },
-  async portalAnswer(pid, answer, addrs) { if (!(await this.portalReaders(pid, addrs)).length) throw new Error('Nobody this email went to reads this project in the portal.'); await this.addMessage(pid, answer, false); },
+  async portalDelivery(delivery) {
+    const s = load(), u = needStaff(s);
+    return s.mail.find((m) => m.send_id === delivery && m.approved_by === u.id && m.direction === 'out');
+  },
+  async portalAnswer(pid, answer, addrs, delivery, viewers) {
+    const s = load();
+    if (s.portalCopies?.includes(delivery)) return;
+    if ((await this.portalDelivery(delivery))?.project_id !== pid || !(await this.portalReaders(pid, addrs)).length ||
+      s.members.filter((m) => m.project_id === pid).map((m) => m.user_id).sort().join() !== [...viewers].sort().join()) throw new Error('Check the project members.');
+    await this.addMessage(pid, answer, false);
+    const latest = load(); (latest.portalCopies ||= []).push(delivery); save(latest);
+  },
   async quotedProjects() { const s = load(); return [...new Set(s.documents.filter((x) => x.kind === 'quote' && x.visible_to_client && !x.superseded_at).map((x) => x.project_id))]; },
   async portalDone(pid) { const s = load(); needStaff(s); (s.internal[pid] ||= {}).portal_done_at = now(); save(s); },
   async recordAcceptance(docId, mailId) {

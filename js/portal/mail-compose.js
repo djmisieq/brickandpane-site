@@ -9,7 +9,7 @@ import { store } from './store.js';
 import { esc, ago, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
-import { invalid, clearForm } from './flows.js';
+import { invalid, clearForm, askText } from './flows.js';
 import { begin, reopen, keep, push, check, remove, removeById, drafts, draftsOf, syncDrafts, setOpen, isFull, isSending, markSending } from './mail-drafts.js';
 
 // ---------- small shared parts (the Email view uses them too) ----------
@@ -582,11 +582,12 @@ function commitTyped(f) {
 }
 async function portalAudience(pid) {
   try {
-    const { members } = await store.getProject(pid);
+    const [{ members }, owner] = await Promise.all([store.getProject(pid), store.getUser()]);
+    if (!owner?.id) return null;
     if (!members?.length || members.some((m) => !m.user_id || !m.user?.full_name?.trim())) return null;
     const names = members.map((m) => m.user.full_name.trim());
     const key = JSON.stringify([pid, members.map((m, i) => [m.user_id, names[i]]).sort()]);
-    return { names, key };
+    return { names, key, owner: owner.id, viewers: members.map((m) => m.user_id) };
   } catch { return null; }
 }
 async function toReview() {
@@ -606,7 +607,10 @@ async function toReview() {
   const audience = readers?.length ? await portalAudience(pid) : null;
   if (!wrap || st !== d || st.project_id !== pid) return;
   st.toPortal = false;
+  st.portalOwner = audience?.owner;
   st.portalKey = audience?.key;
+  const body = answerText(st.text);
+  st.copyTooLong = !!audience && (body.length > 10000 || !st.text.includes(body));
   st.portalWho = audience?.names || [];
   st.portalUnavailable = !readers || (!!readers.length && !audience);
   st.step = 'review'; st.replyOk = false; draw();
@@ -655,7 +659,8 @@ function drawReview(panel) {
       <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
       ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
       ${st.portalUnavailable && answerText(st.text) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
-      ${(st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
+      ${st.copyTooLong ? `<p class="mx-warn" role="status">${tr('To copy to the portal, keep the reply together above the quote and within 10,000 characters.')}</p>` : ''}
+      ${!st.copyTooLong && (st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
       <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
     </div>
     <footer class="mx-c-foot">
@@ -700,16 +705,17 @@ function drawReview(panel) {
     const waits = (why = '') => { d.touched = true; saveDraft(d); document.dispatchEvent(new CustomEvent('mx:draft')); toast(`${why} ${tr('The email “{subject}” is in Drafts.', { subject: d.subject })}`.trim(), { tone: 'error' }); };
     try {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
+      const copy = d.toPortal && d.portalKey && answerText(payload.text) ? {
+        owner: d.portalOwner, key: d.portalKey, pid: payload.project_id, delivery: payload.send_id,
+        text: answerText(payload.text), addrs: [...d.to, ...d.cc],
+      } : null;
       const st0 = d, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
       if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
       remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
-      if (st0.toPortal && st0.portalKey && answerText(st0.text)) portalAudience(st0.project_id).then((current) => {
-        if (current?.key !== st0.portalKey) throw new Error('Portal audience changed');
-        return store.portalAnswer(st0.project_id, answerText(st0.text), [...st0.to, ...st0.cc]);
-      }).catch(() => toast(tr('The email has gone, but the answer did not reach the portal. Write it there under Messages.'), { tone: 'error' }));
+      if (copy) publishCopy(copy);
     } catch (err) {
       btn.disabled = false; btn.removeAttribute('aria-busy'); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
       if (err.unclear) { d.send_id = crypto.randomUUID(); d.unclear = err.message; }
@@ -724,4 +730,55 @@ function drawReview(panel) {
   });
   drawPens(); drawNote();
   $('#mx-c-h', panel).focus({ preventScroll: true });
+}
+
+// A retry never calls sendMail. Only an opaque delivery id is kept in this browser.
+// The authenticated sender re-reads the sent message and confirms the current audience.
+const pendingPrefix = (owner) => 'bp-portal-copy:' + owner + ':';
+const failedCopies = new Set();
+function markCopy(owner, id, pending) {
+  const key = pendingPrefix(owner) + id;
+  if (pending) failedCopies.add(key); else failedCopies.delete(key);
+  try { if (pending) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* memory only */ }
+  document.dispatchEvent(new Event('mx:copies'));
+}
+async function publishCopy({ owner, key, pid, delivery, text, addrs }) {
+  markCopy(owner, delivery, true);
+  try {
+    const current = await portalAudience(pid);
+    if (!current || current.owner !== owner || current.key !== key) throw new Error('Audience changed');
+    await store.portalAnswer(pid, text, addrs, delivery, current.viewers);
+    markCopy(owner, delivery, false);
+  } catch {
+    toast(tr('Email sent. Check the pending portal copy in Email.'), { tone: 'error' });
+  }
+}
+export function renderPendingCopies(container, owner) {
+  if (!container || !owner) return;
+  const prefix = pendingPrefix(owner), keys = new Set(failedCopies);
+  try { Object.keys(localStorage).forEach((key) => keys.add(key)); } catch { /* memory only */ }
+  const ids = [...keys].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+  container.innerHTML = ids.map((id) => `<div class="callout" role="status">${esc(tr('Portal copy pending. The email has been sent.'))}
+    <button class="btn btn-sm" type="button" data-portal-retry="${esc(id)}">${esc(tr('Review portal copy'))}</button>
+    <button class="btn btn-sm btn-ghost" type="button" data-forget-copy="${esc(id)}">${esc(tr('Dismiss reminder'))}</button></div>`).join('');
+  $$('[data-portal-retry]', container).forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const delivery = btn.dataset.portalRetry;
+    try {
+      const sent = await store.portalDelivery(delivery);
+      const current = sent?.project_id && await portalAudience(sent.project_id);
+      const text = answerText(sent?.body_text);
+      if (!current || current.owner !== owner || !text) throw new Error('Unavailable');
+      if (!await askText(tr('Publish this copy to the project members and staff?'), [], {
+        text: false, note: [current.names.join(', '), sent.subject, text].join(' — '),
+      })) return;
+      await store.portalAnswer(sent.project_id, text, [...sent.to_addrs, ...sent.cc_addrs], delivery, current.viewers);
+      markCopy(owner, delivery, false);
+      toast(tr('Portal copy confirmed.'), { tone: 'ok' });
+    } catch { toast(tr('Could not confirm the portal copy. Check the project and try again.'), { tone: 'error' }); }
+    finally { btn.disabled = false; }
+  }));
+  $$('[data-forget-copy]', container).forEach((btn) => btn.addEventListener('click', async () => {
+    if (await askText(tr('Dismiss this reminder without publishing?'), [], { text: false })) markCopy(owner, btn.dataset.forgetCopy, false);
+  }));
 }
