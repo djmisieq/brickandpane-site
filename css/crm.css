@@ -1960,3 +1960,6 @@ body.crm .mx-dnote .linkish{font-weight:700;color:inherit;text-decoration:underl
   body.crm .mx-drafts .btn{min-height:44px;min-width:44px}
   body.crm .mx-dnote .linkish{min-height:44px;padding:0 4px}
 }
+/* The client's answer to what went by email (0094), under the current stage. */
+body.crm .now-answer{display:grid;justify-items:start;gap:var(--sp-2,8px);margin-top:var(--sp-3,12px)}
+body.crm .now-answer .doc-meta{margin:0}

@@ -1,6 +1,6 @@
 // Internal CRM for Brick & Pane staff: pipeline board, list, enquiries from the public form, project control panel.
 import { store } from './store.js';
-import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
+import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
 const TODAY_TONE = { fresh: 'info', tell: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
 const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral', spam: 'neutral' };
@@ -24,7 +24,8 @@ import { myWorkView, calendarView, playbookView } from './work.js';
 import { siteView, handoverView } from './field.js';
 import { companiesView, companyView, peopleView, KINDS as CO_KINDS } from './companies.js';
 
-const app = $('#app');
+let page = $('#app'); // the screen on the page now; every view draws into the one it was given (newScreen)
+let drawing = 0;
 const bar = $('#appbar');
 let user = null;
 // Search text per view: a search typed on the board must not silently filter the enquiries (audit 24.11.2026).
@@ -72,14 +73,18 @@ function skeleton(name = '') {
 async function render(fromStore = false) {
   reqP = null;
   if (fromStore) { await draw(fromStore); return; }
-  document.body.classList.add('is-loading'); app.setAttribute('aria-busy', 'true');
   // Only on the way into another view: a redraw of the same view keeps what it reads back from the page (open rows).
-  const r = route(), place = `${r.name}/${r.id}`, fresh = place !== render.at; render.at = place;
+  const r = route(), place = `${r.name}/${r.id}`, fresh = place !== render.at;
+  if (fresh && (drawing || r.name !== render.screen)) { page = newScreen(page); bindScreen(page); render.title = ''; }
+  render.at = place; render.screen = r.name;
+  const app = page;
+  document.body.classList.add('is-loading'); app.setAttribute('aria-busy', 'true');
   let drawn = !fresh;
   const watch = new MutationObserver(() => { drawn = true; });
   watch.observe(app, { childList: true, subtree: true, characterData: true });
   const skel = setTimeout(() => { if (!drawn) { watch.disconnect(); app.innerHTML = skeleton(r.name); } }, 160);
-  try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); document.body.classList.remove('is-loading'); app.removeAttribute('aria-busy'); }
+  try { await draw(fromStore); } finally { clearTimeout(skel); watch.disconnect(); app.removeAttribute('aria-busy'); if (app === page) document.body.classList.remove('is-loading'); }
+  if (app !== page) return; // somebody went on to another screen meanwhile
   // From "New" (BP-K-51): ?new=company|person opens the form to add one, ?new=1 on Quotes starts a quote.
   const nw = r.q?.new;
   if (fresh && nw) {
@@ -88,6 +93,13 @@ async function render(fromStore = false) {
   }
 }
 async function draw(fromStore) {
+  const app = page; drawing++;
+  try { await drawInto(app, fromStore); } finally {
+    drawing--;
+    if (app === page) render.title = document.title; else if (render.title) document.title = render.title;
+  }
+}
+async function drawInto(app, fromStore) {
   user = await store.getUser();
   if (!user) { location.href = `login.html?next=${encodeURIComponent('admin.html' + (/^#\/[\w/-]*$/.test(location.hash) ? location.hash : ''))}`; return; }
   if (user.role !== 'staff') { app.innerHTML = `<div class="container section-tight"><p class="callout">${esc(tr('This area is for Brick & Pane staff.'))} <a href="portal.html">${tr('Go to your projects')}</a>.</p></div>`; await renderAppBar(bar, user, 'portal'); return; }
@@ -119,14 +131,14 @@ async function draw(fromStore) {
   try {
     if (r.name === 'p' && r.id) { await projectView(app, r.id, { user, listRequests, REQ_TOPICS, bindReqFiles }); if (!fromStore) { const h = $('h1', app); if (h && !app.contains(document.activeElement)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } }
     else if (r.name === 'quotes') await quotesView(app, r.id, r.id ? '' : viewSwitch('quotes', await listRequests()));
-    else if (r.name === 'enquiries') await enquiries();
+    else if (r.name === 'enquiries') await enquiries(app);
     else if (r.name === 'companies') await companiesView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'company' && r.id) await companyView(app, r.id);
     else if (r.name === 'purchases') { const { purchasesView } = await import('./costs.js'); await purchasesView(app); }
     else if (r.name === 'people') await peopleView(app, viewSwitch('companies', await listRequests()));
     else if (r.name === 'owner') await dashboardView(app, viewSwitch('owner', await listRequests()));
-    else if (r.name === 'search') await searchView(decodeURIComponent(r.id || ''));
-    else if (r.name === 'today') await today();
+    else if (r.name === 'search') await searchView(decodeURIComponent(r.id || ''), app);
+    else if (r.name === 'today') await today(app);
     else if (r.name === 'my') await myWorkView(app, viewSwitch('my', await listRequests()), user);
     else if (r.name === 'calendar') await calendarView(app, viewSwitch('calendar', await listRequests()), user);
     else if (r.name === 'site') await siteView(app, user);
@@ -136,9 +148,10 @@ async function draw(fromStore) {
     else if (r.name === 'inbox') await inboxView(app);
     else if (r.name === 'timeline') await timelineView(app);
     else if (r.name === 'mail') await mailView(app, viewSwitch('mail', await listRequests()));
-    else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list');
-    else await today(); // an address the CRM does not know
+    else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list', app);
+    else await today(app); // an address the CRM does not know
   } catch (e) { const gone = /not found|coerce|uuid/i.test(String(e?.message || '')); app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e?.message) || tr('Something went wrong. Please try again.'))} ${gone ? `<a class="btn btn-sm btn-ghost" href="#/board">${tr('Back to projects')}</a>` : `<button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button>`}</p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); }
+  if (app !== page) return;
   Object.entries(keep).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (dirty.has(id) || (!el.value && el.tagName !== 'SELECT'))) { el.value = v; if (dirty.has(id)) el.dataset.dirty = '1'; } });
   // A box someone ticked (e.g. tell the client) stays ticked through a live redraw.
   Object.entries(ticks).forEach(([id, on]) => { const el = document.getElementById(id); if (el && el.checked !== on) { el.checked = on; el.dataset.dirty = '1'; el.dispatchEvent(new Event('change', { bubbles: true })); } });
@@ -154,7 +167,7 @@ const GROUPS = {
   am: ['Group by account manager', (p) => p.assignee?.full_name || tr('Unassigned'), (p) => (p.assignee ? 0 : 1)],
   waiting: ['Group by who we wait on', (p) => (p.internal?.waiting_on ? tr(WAITING[p.internal.waiting_on]) : tr('Nobody: our move')), (p) => (p.internal?.waiting_on ? 0 : 1)],
 };
-async function board(asList) {
+async function board(asList, app = page) {
   document.title = `${tr('Projects CRM')} | Brick & Pane`;
   const [every, requests, openT, staff] = await Promise.all([store.listProjects(), listRequests(), loadTasks({ open: true }), asList ? store.listStaff().catch(() => []) : []]);
   // Archived projects are off the board and the list (0068), behind ?archive=1; the search still finds them.
@@ -247,8 +260,8 @@ async function board(asList) {
   $$('[data-cell-am]', app).forEach((s) => s.addEventListener('change', async () => { try { await store.updateProject(s.dataset.cellAm, { assignee_id: s.value || null }); toast(tr('Account manager saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-cell-due]', app).forEach((i) => i.addEventListener('change', async () => { try { await store.updateProject(i.dataset.cellDue, { due_at: i.value ? new Date(`${i.value}T17:00:00`).toISOString() : null }); toast(tr('Due date saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-peek]', app).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); peekProject(b.dataset.peek); }));
-  $$('[data-board-mine]', app).forEach((b) => b.addEventListener('click', () => { boardMine = !!b.dataset.boardMine; board(asList); }));
-  $('[data-list-group]', app)?.addEventListener('change', (e) => { const v = e.target.value; history.replaceState(null, '', `#/list${v === 'none' ? '' : `?group=${v}`}`); board(true); });
+  $$('[data-board-mine]', app).forEach((b) => b.addEventListener('click', () => { boardMine = !!b.dataset.boardMine; board(asList, app); }));
+  $('[data-list-group]', app)?.addEventListener('change', (e) => { const v = e.target.value; history.replaceState(null, '', `#/list${v === 'none' ? '' : `?group=${v}`}`); board(true, app); });
   // CSV of what the list shows now (search, mine and order kept); amounts in £ as plain numbers.
   // Excel audit 28.11.2026: without grouping the list is a spreadsheet (grid.js): edit in the cell, filter, sort, sum.
   const gh = $('[data-grid-host="projects"]', app);
@@ -262,9 +275,9 @@ async function board(asList) {
     const blob = new Blob(['﻿' + [head, ...lines].map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `projects-${new Date().toISOString().slice(0, 10)}.csv`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  $$('[data-sort]', app).forEach((b) => b.addEventListener('click', () => { const k = b.dataset.sort; listSort = { by: k, dir: listSort.by === k ? -listSort.dir : 1 }; board(true); }));
+  $$('[data-sort]', app).forEach((b) => b.addEventListener('click', () => { const k = b.dataset.sort; listSort = { by: k, dir: listSort.by === k ? -listSort.dir : 1 }; board(true, app); }));
   const qi = $('#crm-q', app);
-  qi.addEventListener('input', () => { queries.board = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => board(asList).then(() => { const n = $('#crm-q', app); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 200); });
+  qi.addEventListener('input', () => { queries.board = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => board(asList, app).then(() => { const n = $('#crm-q', app); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 200); });
 }
 
 // "Today" (CRM audit K1, 24.11.2026): what needs doing now, built only from data the CRM already has (no new tables).
@@ -274,7 +287,7 @@ const WAIT_DAYS = 7; // a project waiting on the client this long needs a nudge
 const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / DAY) : 0);
 let todayMine = false;
 
-async function today() {
+async function today(app = page) {
   document.title = `${tr('Today')} | CRM`;
   const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), tomorrow = iso(new Date(Date.now() + DAY));
   let mailFailed = false;
@@ -357,8 +370,8 @@ async function today() {
       </div>
     </div>`;
   $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => document.getElementById(`t-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
-  $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; today(); });
-  $$('[data-mine]', app).forEach((b) => b.addEventListener('click', () => { todayMine = !!b.dataset.mine; today(); }));
+  $('[data-mail-retry]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; today(app); });
+  $$('[data-mine]', app).forEach((b) => b.addEventListener('click', () => { todayMine = !!b.dataset.mine; today(app); }));
   $('[data-today-task]', app)?.addEventListener('click', () => newDialog(user, 'task'));
 }
 
@@ -388,11 +401,12 @@ async function sideNav(r) {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet() && side.classList.contains('is-more')) { more(false); $('[data-more]', side)?.focus(); } });
     document.addEventListener('click', (e) => { if (sheet() && side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
   }
-  const on = NAV_OF[r.name] ?? r.name;
   // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.
   const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
   waitingNow().then(({ threads, portal }) => { navWaits = { n: threads.length + portal.length, late: threads.some((t) => t.late) || portal.some(portalLate) }; badge(); }).catch(() => {});
   const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
+  r = route(); // where they are now, not where they were when this began
+  const on = NAV_OF[r.name] ?? r.name;
   const lang = document.querySelector('.site-header .lang-switch')?.outerHTML || '';
   const brand = document.querySelector('.site-header .brand-mark')?.outerHTML || '';
   side.innerHTML = `<a class="side-brand" href="#/mail">${brand}<span>${tr('Brick & Pane CRM')}</span></a>
@@ -403,7 +417,7 @@ async function sideNav(r) {
 }
 
 // One search for the whole CRM in the app bar (audit, phase 1): projects, enquiries and quotes at once.
-async function searchView(raw) {
+async function searchView(raw, app = page) {
   const q = raw.trim().toLowerCase();
   document.title = `${tr('Search')} | CRM`;
   const [all, reqs, qs, cos, ppl, deep] = await Promise.all([store.listProjects(), listRequests(), findQuotes(q).catch(() => []), store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listPeople ? store.listPeople().catch(() => []) : [], q && store.search ? store.search(raw.trim()).catch(() => []) : []]);
@@ -475,7 +489,7 @@ function bindSearch(typed) {
   f.addEventListener('submit', close);
 }
 
-async function enquiries() {
+async function enquiries(app = page) {
   document.title = `${tr('Enquiries')} | CRM`;
   const [projectsAll, peopleAll, companiesAll] = await Promise.all([store.listProjects().catch(() => []), store.listPeople ? store.listPeople().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : []]);
   const [all, tasks, staff] = await Promise.all([listRequests(), loadTasks({}), store.listStaff().catch(() => [])]);
@@ -532,7 +546,6 @@ async function enquiries() {
           ${row('Units', esc(r.units || ''))}
           ${row('Start on site', esc(tr(r.start || '')))}
           ${row('Language', r.lang === 'pl' ? 'Polski' : 'English')}
-          ${row('HubSpot', r.hubspot_error ? esc(tr('Error: {msg}', { msg: r.hubspot_error })) : r.hubspot_synced_at ? esc(tr('Synced')) : '')}
         </tbody></table>
         ${r.openings?.length ? `<div class="table-scroll"><table class="spec spec-compact"><caption>${tr('Openings')} (${r.openings.reduce((n, o) => n + (o.qty || 1), 0)})</caption><thead><tr><th scope="col">${tr('Ref')}</th><th scope="col">${tr('Product')}</th><th scope="col">${tr('Material')}</th><th scope="col">${tr('Size')}</th><th scope="col">${tr('Qty')}</th><th scope="col">${tr('Note')}</th></tr></thead><tbody>
           ${r.openings.map((o) => `<tr><th scope="row">${esc(o.ref || '')}</th><td>${esc(tr(SYSTEMS[o.system] || o.system || ''))}</td><td>${esc(tr(REQ_MATERIALS[o.material] || 'Not sure'))}</td><td>${o.width_mm || '?'} × ${o.height_mm || '?'} mm</td><td>${o.qty || 1}</td><td>${esc(o.note || '')}</td></tr>`).join('')}
@@ -582,15 +595,15 @@ async function enquiries() {
     const next = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); }
   }));
   const sel = $('#rq-filter', app); sel.value = reqFilter;
-  sel.addEventListener('change', () => { reqFilter = sel.value; enquiries(); });
+  sel.addEventListener('change', () => { reqFilter = sel.value; enquiries(app); });
   const qi = $('#crm-q', app);
-  qi.addEventListener('input', () => { queries.enquiries = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => enquiries().then(() => { const n = $('#crm-q', app); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 200); });
+  qi.addEventListener('input', () => { queries.enquiries = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => enquiries(app).then(() => { const n = $('#crm-q', app); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 200); });
   bindTasks(app, user);
-  bindEnquiryReply(app, user, (rid) => all.find((x) => x.id === rid), () => enquiries());
+  bindEnquiryReply(app, user, (rid) => all.find((x) => x.id === rid), () => enquiries(app));
   if (focus && enqFocused !== focus) { enqFocused = focus; document.querySelector(`details.enq[data-req="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' }); }
   $$('[data-req-form]', app).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await store.updateRequest(f.closest('[data-req]').dataset.req, { status: f.status.value, staff_note: f.staff_note.value.trim() }); toast(tr('Saved.')); await enquiries(); } catch (err) { toast(tr(err.message)); }
+    try { await store.updateRequest(f.closest('[data-req]').dataset.req, { status: f.status.value, staff_note: f.staff_note.value.trim() }); toast(tr('Saved.')); await enquiries(app); } catch (err) { toast(tr(err.message)); }
   }));
   bindLinkers(app);
   const attach = async (box, pid) => {
@@ -635,23 +648,27 @@ async function enquiries() {
 // Files sent with an enquiry: opened through a short-lived signed link.
 function bindReqFiles() {
   // File viewer (agent C): the file opens in place, with the enquiry's other files to switch to.
-  $$('[data-req-file]', app).forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-req-file]', page).forEach((b) => b.addEventListener('click', async () => {
     if (store.mode === 'demo') { toast(tr('Files are not stored in demo mode.')); return; }
     try {
       const { openViewer, blobFromUrl } = await import('./viewer.js');
-      const group = $$('[data-req-file]', b.closest('.enq-files') || app);
+      const group = $$('[data-req-file]', b.closest('.enq-files') || page);
       openViewer(group.map((x) => ({ name: x.dataset.reqFile.split('/').pop(), load: blobFromUrl(() => store.requestFileUrl(x.dataset.reqFile)) })), Math.max(0, group.indexOf(b)));
     } catch (err) { toast(tr(err.message)); }
   }));
 }
 
-['input', 'change'].forEach((type) => app.addEventListener(type, (ev) => { if (ev.target.matches?.('input, select, textarea')) ev.target.dataset.dirty = '1'; }));
-// A form emptied after saving stays empty through the live redraw (BP-K-18: the task and the supplier quote came back,
-// one click from a duplicate): reset() forgets what was typed.
-app.addEventListener('reset', (ev) => { [...(ev.target.elements || [])].forEach((el) => { delete el.dataset.dirty; }); }, true);
-// A form being saved is not carried into the redraw its own save causes (the redraw came before the form was emptied).
-// A failed save causes no redraw, so what was typed stays; the mark goes after a few seconds either way.
-app.addEventListener('submit', (ev) => { const f = ev.target; if (!(f instanceof HTMLFormElement) || f.matches('[data-gsearch]')) return; f.dataset.saving = '1'; setTimeout(() => { delete f.dataset.saving; }, 4000); }, true);
+// On every screen, a new one included (newScreen).
+function bindScreen(app) {
+  ['input', 'change'].forEach((type) => app.addEventListener(type, (ev) => { if (ev.target.matches?.('input, select, textarea')) ev.target.dataset.dirty = '1'; }));
+  // A form emptied after saving stays empty through the live redraw (BP-K-18: the task and the supplier quote came back,
+  // one click from a duplicate): reset() forgets what was typed.
+  app.addEventListener('reset', (ev) => { [...(ev.target.elements || [])].forEach((el) => { delete el.dataset.dirty; }); }, true);
+  // A form being saved is not carried into the redraw its own save causes (the redraw came before the form was emptied).
+  // A failed save causes no redraw, so what was typed stays; the mark goes after a few seconds either way.
+  app.addEventListener('submit', (ev) => { const f = ev.target; if (!(f instanceof HTMLFormElement) || f.matches('[data-gsearch]')) return; f.dataset.saving = '1'; setTimeout(() => { delete f.dataset.saving; }, 4000); }, true);
+}
+bindScreen(page);
 let t = null;
 // A change from someone else while you are typing on the same page (BP-K-69): your typing is kept, and you are told.
 let toldAt = 0;
@@ -661,8 +678,8 @@ document.addEventListener('close', () => { if (heldRedraw && !document.querySele
 store.onChange(() => {
   if (document.querySelector('dialog[open]')) { heldRedraw = true; return; }
   clearTimeout(t); t = setTimeout(() => render(true), 120);
-  const typing = [...app.querySelectorAll('textarea[data-dirty], input[data-dirty]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=date])')].some((el) => el.value.trim() && !el.closest('form[data-saving]') && (el === document.activeElement || !!el.closest('[data-stage], [data-message], [data-quick-note], .task-form, [data-cost-add]')));
-  if (typing && !app.querySelector('form[data-saving]') && Date.now() - toldAt > 30000) { toldAt = Date.now(); toast(tr('Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.')); }
+  const typing = [...page.querySelectorAll('textarea[data-dirty], input[data-dirty]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=date])')].some((el) => el.value.trim() && !el.closest('form[data-saving]') && (el === document.activeElement || !!el.closest('[data-stage], [data-message], [data-quick-note], .task-form, [data-cost-add]')));
+  if (typing && !page.querySelector('form[data-saving]') && Date.now() - toldAt > 30000) { toldAt = Date.now(); toast(tr('Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.')); }
 });
 addEventListener('hashchange', () => render());
 // Keyboard: Ctrl+K or / finds anything, N a new project, T a task, G then a letter goes to a place, ? lists them.

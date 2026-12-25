@@ -12,6 +12,7 @@ import { loadCosts, costsPanel, bindCosts } from './costs.js';
 import { loadMail, mailPanel, bindMail, waitingThreads, waitingNow, portalHref, portalLate, portalKind } from './mail.js';
 import { loadTasks, tasksBox, bindTasks, taskLate, taskTitle } from './tasks.js';
 import { SOURCES } from './dashboard.js';
+import { answerBox, agreedLine, decisionTitle } from './decide.js';
 import { loadProjectCompanies, projectCompaniesBox, bindProjectCompanies, ROLES as CO_ROLES, PERSON_ROLES } from './companies.js';
 import { linker, bindLinkers, picked, names } from './linker.js';
 import { ICON } from './icons.js';
@@ -172,6 +173,7 @@ function feed(d, ctx) {
   d.messages.forEach((m) => push(m.created_at, m.internal ? 'note' : 'message', m.internal ? '✎' : '💬', esc(tr(m.internal ? 'Internal note' : m.author?.role === 'staff' ? 'Message to the client' : 'Message from the client')), esc(m.body).replace(/\n/g, '<br>'), m.author?.full_name || '', m.internal));
   d.documents.forEach((x) => push(x.created_at, 'file', '📄', `${esc(tr(DOC_KINDS[x.kind] || 'Document'))}: ${esc(docTitle(x.title))}${x.version ? ` · ${esc(x.version)}` : ''}${x.visible_to_client ? '' : ` <span class="tag">${tr('internal')}</span>`}`, '', x.uploader?.full_name || '', !x.visible_to_client));
   (d.approvals || []).forEach((a) => { const doc = d.documents.find((x) => x.id === a.document_id); push(a.created_at, 'file', a.decision === 'approved' ? '✓' : '↺', `${esc(tr(a.decision === 'approved' ? 'Approved' : 'Changes requested'))}: ${esc(doc?.title || '')}`, a.comment ? esc(a.comment) : '', a.actor?.full_name || '', false); });
+  (d.decisions || []).forEach((x) => push(x.created_at, 'file', x.decision === 'approved' ? '✓' : '↺', `${esc(decisionTitle(x))}: ${esc(agreedLine(x))}`, x.note ? esc(x.note) : '', x.recorder?.full_name || '', true));
   (d.changes || []).forEach((c) => { push(c.created_at, 'change', '⇄', `${esc(tr('Change raised'))}: ${esc(c.title)}`, c.impact ? esc(c.impact) : '', c.raiser?.full_name || '', false); if (c.decided_at) push(c.decided_at, 'change', '⇄', `${esc(tr('Change {status}', { status: tr(c.status) }))}: ${esc(c.title)}`, c.comment ? esc(c.comment) : '', c.decider?.full_name || '', false); });
   (d.payments || []).forEach((x) => { if (x.paid_at) push(x.paid_at, 'money', '£', `${esc(tr('Payment received'))}: ${esc(tr(x.label))} · ${esc(fmtMoney(x.amount))}`, '', '', false); });
   (tasks || []).forEach((t) => {
@@ -368,7 +370,7 @@ export async function projectView(app, id, ctx) {
       <div class="crm-grid">
         <div class="crm-main">
           ${phone ? tasksFold : ''}
-          ${waitStrip}${untoldHtml(untold)}${nowCard(p, 'staff')}
+          ${waitStrip}${untoldHtml(untold)}${nowCard(p, 'staff', 'staff', null, answerBox(d))}
           <details class="ctl fold ph-stages" data-fold="stages" ${openFolds.has('stages') ? 'open' : ''}><summary class="panel-h">${tr('Project pipeline')}</summary>${pipeline(p, d.events, 'staff')}</details>
           <div class="tabs" role="tablist">${TABS.map(([tid, label]) => `<button type="button" role="tab" id="tab-${tid}" aria-selected="${tid === activeTab}" aria-controls="panel-${tid}" data-tab="${tid}">${tabLabel(tid, label)}${tid === 'changes' && c.pendingChanges ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>
           <div class="tabpanel" role="tabpanel" id="panel-${activeTab}" aria-labelledby="tab-${activeTab}">${panel}</div>
@@ -475,6 +477,7 @@ export async function projectView(app, id, ctx) {
   // The tab bar scrolls sideways on a phone: keep the open tab in view (sideways only, the page stays put).
   const tabBar = $('.tabs', app), onTab = $('[role="tab"][aria-selected="true"]', app);
   if (tabBar && onTab && tabBar.scrollWidth > tabBar.clientWidth) { const a = tabBar.getBoundingClientRect(), b = onTab.getBoundingClientRect(); tabBar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
+  d.contactNames = [crmClient(pco)?.name, ...(pco?.people || []).map((x) => x.person?.full_name)].filter(Boolean); // who may have answered, when nobody has an account
   bindDetail(app, d, (tab) => { activeTab = tab; redraw(); });
   if (activeTab === 'money') bindCosts(app, id);
   if (activeTab === 'openings') bindOpenings(app, id, d.openings || [], d.project);

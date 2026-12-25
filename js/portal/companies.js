@@ -1,4 +1,4 @@
-// Companies and people (migration 0044, CRM audit phase 5: our own CRM instead of HubSpot). STAFF ONLY.
+// Companies and people (migration 0044, CRM audit phase 5). STAFF ONLY.
 // A practice, a contractor, a developer or a supplier is a company with its people; a project lists the companies
 // it works with, each in a role. Imported by admin.js alone.
 import { store } from './store.js';

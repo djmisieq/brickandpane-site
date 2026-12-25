@@ -1,5 +1,6 @@
 // The owner's decisions about the portal (24.12.2026, migration 0092), in demo mode: the client approves nothing and sees
 // no dates, no email goes by itself, Email comes first in the menu, and Zimbra's Junk folder shows under Spam.
+import { readdirSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.js';
 
 const KEY = 'bp-portal-demo-v5';
@@ -101,5 +102,100 @@ test('the sign-in screen promises only what the portal does: nothing approved on
     const tabs = page.locator('.auth-card .tabs');
     expect(await tabs.evaluate((el) => getComputedStyle(el).overflowY)).toBe('hidden'); // was auto: 1px of overflow drew a scrollbar
     expect(await tabs.evaluate((el) => el.offsetWidth - el.clientWidth)).toBe(0);
+  }
+});
+
+// ---------- the review of the live CRM (25.12.2026) ----------
+// A project with nothing in Documents, at the stage where the client's answer is awaited, as in the live CRM.
+const awaiting = async (page, name, stage) => {
+  const id = await idOf(page, name);
+  await page.evaluate(([k, pid, to]) => {
+    const s = JSON.parse(localStorage.getItem(k)), x = s.projects.find((y) => y.id === pid);
+    s.documents = s.documents.filter((d) => d.project_id !== pid); s.approvals = []; x.stage = to; x.stage_changed_at = new Date(Date.now() - 6e4).toISOString();
+    localStorage.setItem(k, JSON.stringify(s));
+  }, [KEY, id, stage]);
+  await page.goto('about:blank'); await page.goto(`/admin.html#/p/${id}`); await expect(page.locator('.now-card')).toBeVisible();
+  return id;
+};
+const stageOf = (page, id) => page.evaluate(([k, pid]) => JSON.parse(localStorage.getItem(k)).projects.find((x) => x.id === pid).stage, [KEY, id]);
+const answer = async (page, { decision = 'approved', how = 'phone', note = '' } = {}) => {
+  await page.locator('.now-card [data-record]').click(); const f = page.locator('[data-record-form]'); await expect(f).toBeVisible();
+  await expect(f).toContainText('Only the team sees this note.');
+  await f.locator('[name="who"]').fill('Jo Smith'); await f.locator('[name="how"]').selectOption(how); await f.locator('[name="decision"]').selectOption(decision); await f.locator('[name="note"]').fill(note);
+  await f.locator('[type="submit"]').click(); await expect(f).toHaveCount(0);
+};
+
+test('decision without a document: the answer to an emailed quotation is recorded on the project, for the team only', async ({ page }) => {
+  await staffIn(page); const id = await awaiting(page, 'Garden room', 'quote_issued');
+  await expect(page.locator('.now-card')).toContainText('record it here');
+  if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/answer-${page.viewportSize().width}.png` });
+  await answer(page, { how: 'email', note: 'Agreed to the price without the canopy' });
+  await expect.poll(() => stageOf(page, id)).toBe('accepted');
+  await expect(page.locator('.now-card [data-record]')).toHaveCount(0);
+  await expect(page.locator('#app')).toContainText('Confirm the order with the client');
+  await page.locator('[data-tab="activity"]').click();
+  await expect(page.locator('#app')).toContainText('The client accepted the quotation: Jo Smith · By email');
+  // The client's view: that it is accepted, never who said so or the team's note.
+  await page.goto(`/portal.html#/p/${id}`); await expect(page.locator('.now-card')).toBeVisible();
+  for (const tab of ['overview', 'timeline', 'messages']) { await page.locator(`[data-tab="${tab}"]`).click(); await expect(page.locator('#app')).not.toContainText(/Jo Smith|canopy/); }
+});
+
+test('decision without a document: a refusal goes back to us, drawings stay at their stage, and a document in Documents comes first', async ({ page }) => {
+  await staffIn(page); const id = await awaiting(page, 'Garden room', 'quote_issued');
+  await answer(page, { decision: 'refused', note: 'Wants a slimmer frame' });
+  await expect.poll(() => stageOf(page, id)).toBe('in_review');
+  await awaiting(page, 'Garden room', 'drawings');
+  await answer(page, { decision: 'refused', note: 'Wider cill' });
+  await expect(page.locator('[data-answer]')).toContainText('The client asked for changes to the shop drawings: Jo Smith · By phone');
+  await answer(page); // the corrected drawings are approved: nothing more to record
+  await expect(page.locator('[data-answer]')).toContainText('The client approved the shop drawings: Jo Smith');
+  await expect(page.locator('.now-card [data-record]')).toHaveCount(0); expect(await stageOf(page, id)).toBe('drawings');
+  // With a quotation waiting in Documents, the card sends the team there.
+  const h = await idOf(page, 'Hartley'); await page.goto(`/admin.html#/p/${h}`);
+  await expect(page.locator('[data-answer-in-docs]')).toBeVisible(); await expect(page.locator('.now-card [data-record]')).toHaveCount(0);
+});
+
+// The store answers late for one screen, as a slow network does; another screen is opened meanwhile.
+const slowOnce = (page, name, ms) => page.evaluate(async ([fn, wait]) => {
+  const { store } = await import('/js/portal/store.js'); const was = store[fn];
+  store[fn] = async function (...a) { store[fn] = was; const v = await was.apply(this, a); await new Promise((r) => { setTimeout(r, wait); }); window.lateDone = true; return v; };
+}, [name, ms]);
+
+test('a slow screen never covers the one opened after it, in the CRM', async ({ page }) => {
+  await staffIn(page); const id = await idOf(page, 'Hartley');
+  await slowOnce(page, 'getProject', 1200);
+  await page.evaluate((pid) => { location.hash = `#/p/${pid}`; }, id); await page.waitForTimeout(150);
+  await page.evaluate(() => { location.hash = '#/companies'; });
+  await expect(page.locator('h1')).toHaveText('Companies');
+  await page.waitForFunction(() => window.lateDone); await page.waitForTimeout(400);
+  await expect(page.locator('h1')).toHaveCount(1); await expect(page.locator('h1')).toHaveText('Companies');
+  await expect(page.locator('#app')).toHaveCount(1); await expect(page.locator('.now-card')).toHaveCount(0);
+});
+
+test('a slow screen never covers the one opened after it, in the portal', async ({ page }) => {
+  await page.goto('/portal.html'); await page.locator('[data-demo-login="client"]').click(); await expect(page.locator('.pcard').first()).toBeVisible();
+  const id = await idOf(page, 'Hartley');
+  await slowOnce(page, 'getProject', 1200);
+  await page.evaluate((pid) => { location.hash = `#/p/${pid}`; }, id); await page.waitForTimeout(150);
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await expect(page.locator('#s-name')).toBeVisible();
+  await page.waitForFunction(() => window.lateDone); await page.waitForTimeout(400);
+  await expect(page.locator('#s-name')).toBeVisible(); await expect(page.locator('.now-card')).toHaveCount(0); await expect(page.locator('#app')).toHaveCount(1);
+});
+
+test('the client view opened by the team shows what the client sees: no dates', async ({ page }) => {
+  await staffIn(page); const id = await idOf(page, 'Hartley');
+  await page.goto(`/portal.html#/p/${id}`);
+  for (const part of ['.now-card', '.pipeline']) { await expect(page.locator(part)).toBeVisible(); expect(await page.locator(part).innerText()).not.toMatch(DATE); }
+});
+
+test('HubSpot is gone: no code of the CRM uses it, and an imported project shows no brief about it', async ({ page }) => {
+  for (const f of readdirSync('js/portal')) if (f !== 'ui.js') expect(readFileSync(`js/portal/${f}`, 'utf8'), f).not.toMatch(/hubspot/i);
+  expect(readdirSync('supabase/functions').join()).not.toMatch(/hubspot/i);
+  await staffIn(page); const id = await idOf(page, 'Garden room');
+  await page.evaluate(([k, pid]) => { const s = JSON.parse(localStorage.getItem(k)); s.projects.find((x) => x.id === pid).brief = 'From HubSpot deal 123456 (import 25.11.2026).'; localStorage.setItem(k, JSON.stringify(s)); }, [KEY, id]);
+  for (const path of ['/portal.html', '/admin.html']) {
+    await page.goto('about:blank'); await page.goto(`${path}#/p/${id}?tab=overview`); await expect(page.locator('.now-card')).toBeVisible();
+    await expect(page.locator('#app')).not.toContainText('HubSpot');
   }
 });

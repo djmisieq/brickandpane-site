@@ -1,12 +1,13 @@
 // Client project portal: dashboard, project detail, new project, settings.
 import { store } from './store.js';
-import { SYSTEMS, MATERIALS, stage, esc, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, estimatePanel, $, $$, toast } from './core.js';
+import { SYSTEMS, MATERIALS, stage, esc, stageBadge, stageText, clientNext, courtLabel, progressBar, tracker, audienceOf, newScreen, estimatePanel, $, $$, toast } from './core.js';
 import { route, renderAppBar, pipeline, nowCard, tabs, overviewPanel, documentsPanel, changesPanel, messagesPanel, timelinePanel, bindDetail, counts, quoteByEmail, QUOTE_BY_EMAIL } from './ui.js';
 import { tr, LANG } from './i18n.js';
 import { readList, clearList } from '../openings-list.js';
 import { layoutName } from '../layouts.js';
 
-const app = $('#app');
+let page = $('#app'); // the screen on the page now; every view draws into the one it was given (newScreen)
+let place = null;
 const bar = $('#appbar');
 let user = null;
 let activeTab = 'overview';
@@ -21,12 +22,18 @@ const STARTS = ['Within 3 months', '3–6 months', '6–12 months', 'Over 12 mon
 
 const keepDrafts = () => {
   const keep = {};
-  $$('textarea[id]', app).forEach((t) => { if (t.value) keep[t.id] = t.value; });
+  $$('textarea[id]', page).forEach((t) => { if (t.value) keep[t.id] = t.value; });
   const focused = document.activeElement?.id;
   return () => { Object.entries(keep).forEach(([id, v]) => { const t = document.getElementById(id); if (t) t.value = v; }); if (focused) document.getElementById(focused)?.focus(); };
 };
 
 async function render(fromStore = false) {
+  if (!fromStore) {
+    const now = route(), at = `${now.name}/${now.id}`;
+    if (place !== null && place !== at) page = newScreen(page);
+    place = at;
+  }
+  const app = page;
   user = await store.getUser();
   if (!user) { location.href = `login.html?next=${encodeURIComponent('portal.html' + (/^#\/[\w/-]*$/.test(location.hash) ? location.hash : ''))}`; return; }
   // Once per visit, before the new-project form reads the list.
@@ -36,18 +43,18 @@ async function render(fromStore = false) {
   const restore = fromStore ? keepDrafts() : () => {};
   await renderAppBar(bar, user, 'portal');
   try {
-    if (r.name === 'p' && r.id) await detail(r.id);
-    else if (r.name === 'new') await newProject(r.id);
-    else if (r.name === 'settings') settings();
-    else await dashboard();
+    if (r.name === 'p' && r.id) await detail(r.id, app);
+    else if (r.name === 'new') await newProject(r.id, app);
+    else if (r.name === 'settings') settings(app);
+    else await dashboard(app);
   } catch (e) {
     app.innerHTML = `<div class="container section-tight"><p class="callout">${esc(tr(e.message))}</p><p style="margin-top:1rem"><a class="link-arrow" href="#/">${tr('Back to projects')}</a></p></div>`;
   }
-  restore();
+  if (app === page) restore();
 }
 
-async function dashboard() {
-  const aud = audienceOf(user);
+async function dashboard(app = page) {
+  const aud = clientAudience();
   const home = aud === 'home';
   document.title = `${tr(home ? 'Your orders' : 'Your projects')} | Brick & Pane`;
   const [projects, enquiries, quoted] = await Promise.all([store.listProjects(), store.myEnquiries ? store.myEnquiries() : [], store.quotedProjects ? store.quotedProjects().catch(() => null) : null]);
@@ -94,7 +101,11 @@ function enquiryList(list) {
   return `<h2 class="list-h">${tr('Your enquiries')}</h2><div class="pgrid">${list.map(row).join('')}</div>`;
 }
 
-async function detail(id) {
+// The team looks with the client's eyes: stage names as for a client and no dates, never the staff version.
+const clientAudience = (d = null) => (user.role !== 'staff' ? audienceOf(user)
+  : audienceOf((d?.members || []).map((m) => m.user).find((u) => u && u.role !== 'staff') || { role: 'client' }));
+
+async function detail(id, app = page) {
   if (id !== lastProjectId) { activeTab = 'overview'; lastProjectId = id; }
   // A link to a tab, from the bell (BP-R4-47): #/p/<id>?tab=messages.
   const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1];
@@ -108,13 +119,13 @@ async function detail(id) {
   }
   document.title = `${d.project.name} | Brick & Pane`;
   const c = counts(d, 'client', user);
-  const aud = audienceOf(user);
+  const aud = clientAudience(d);
   app.innerHTML = `
     <div class="container section-tight">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/">${tr(aud === 'home' ? 'Orders' : 'Projects')}</a></li><li aria-current="page">${esc(d.project.ref)}</li></ol></nav>
       ${looking ? `<p class="callout" style="margin-bottom:1.5rem" data-client-view>${tr('This is what the client sees. Nothing can be changed here.')} <a href="admin.html#/p/${esc(id)}">${tr('Back to the CRM')}</a></p>` : ''}
       <div class="detail-head">
-        <div><h1 class="app-h1">${esc(d.project.name)}</h1><p class="note">${esc(d.project.ref)} · ${esc(d.project.location)}</p></div>
+        <div><h1 class="app-h1">${esc(d.project.name)}</h1><p class="note">${esc([d.project.ref, d.project.location].filter(Boolean).join(' · '))}</p></div>
       </div>
       <div class="detail-grid">
         <div>${nowCard(d.project, 'client', aud, d.documents)}</div>
@@ -126,7 +137,7 @@ async function detail(id) {
       </div>
     </div>`;
   if (looking) $$('.tabpanel form', app).forEach((f) => f.remove());
-  bindDetail(app, d, (t) => { activeTab = t; detail(id); });
+  bindDetail(app, d, (t) => { activeTab = t; detail(id, app); });
 }
 
 const LAYOUTS = {
@@ -158,7 +169,7 @@ function openingRow(i) {
 
 // The openings go to a project the client already has (BP-R3-03: every form made a new project, unassigned), or to a
 // new one when they say so. From a project's page that project is picked; elsewhere a new project is.
-async function newProject(intoId = '') {
+async function newProject(intoId = '', app = page) {
   const aud = audienceOf(user);
   const home = aud === 'home';
   const open = (await store.listProjects().catch(() => [])).filter((p) => !['closed', 'completed'].includes(p.stage));
@@ -319,7 +330,7 @@ async function newProject(intoId = '') {
   });
 }
 
-function settings() {
+function settings(app = page) {
   document.title = `${tr('Settings')} | Brick & Pane`;
   app.innerHTML = `
     <div class="container section-tight">

@@ -415,74 +415,28 @@ test('a project linked to a HubSpot deal is moved by staff in the CRM again', as
   assert.equal((await db.query('select stage from public.projects where id = $1', [P])).rows[0].stage, 'quote_issued');
 });
 
-test('portal events for HubSpot are queued once, for the service role only', async () => {
+// 0095: HubSpot is cut out. The triggers of 0015-0029 still fire, but nothing is called or queued; what is there stays.
+test('nothing is queued for HubSpot any more, and what was queued stays', async () => {
   const { db, as, fails } = await setup();
   await as(A);
   const P = (await db.query(`insert into public.projects (name, owner_id) values ('Hartley', $1) returning id`, [A])).rows[0].id;
+  await db.exec('reset role');
+  await db.query(`insert into public.hubspot_events (kind, project_id, source_id) values ('message', $1, gen_random_uuid())`, [P]);
+  await as(A);
   await db.query(`insert into public.messages (project_id, author_id, body) values ($1, $2, 'Hello')`, [P, A]);
   await db.query(`insert into public.documents (project_id, kind, title, uploaded_by) values ($1, 'client_upload', 'Photos', $2)`, [P, A]);
   await fails('select * from public.hubspot_events');
   await fails(`select public.hubspot_queue('message', $1, $1)`, [P]);
   await as(S);
-  await db.query(`insert into public.messages (project_id, author_id, body) values ($1, $2, 'From staff')`, [P, S]);
-  await db.query(`insert into public.messages (project_id, author_id, body, internal) values ($1, $2, 'Internal', true)`, [P, S]);
-  const Q = (await db.query(`insert into public.documents (project_id, kind, title, approval, uploaded_by, amount) values ($1, 'quote', 'Q1', 'pending', $2, 23900) returning id`, [P, S])).rows[0].id;
-  await db.exec('reset role'); // decision rights are tested above; here only the queue matters
-  await db.query(`insert into public.approvals (document_id, project_id, decision, actor_id) values ($1, $2, 'approved', $3)`, [Q, P, A]);
-  await db.exec('reset role');
-  const kinds = (await db.query('select kind from public.hubspot_events where project_id = $1 order by created_at, kind', [P])).rows.map((x) => x.kind).sort();
-  assert.deepEqual(kinds, ['client_upload', 'document', 'message', 'quote_accepted']);
-});
-
-// Migration 0029: the rest of the CRM reaches the deal the same way messages do. The openings event is the odd
-// one out — one per project, reopened on every edit, so the note can be rewritten instead of repeated.
-test('payments, changes, openings and team queue HubSpot events', async () => {
-  const { db, as } = await setup();
-  await as(A);
-  const P = (await db.query(`insert into public.projects (name, owner_id) values ('Hartley', $1) returning id`, [A])).rows[0].id;
-  await as(S);
   const pay = (await db.query(`insert into public.payments (project_id, label, amount) values ($1, 'Deposit', 5400.60) returning id`, [P])).rows[0].id;
+  await db.query("select public.mark_paid($1, current_date, '')", [pay]);
   const chg = (await db.query(`insert into public.changes (project_id, title, raised_by) values ($1, 'Wider opening', $2) returning id`, [P, S])).rows[0].id;
-  await db.query(`insert into public.openings (project_id, ref, system, qty) values ($1, 'W1', 'lift-slide', 2), ($1, 'W2', 'casement', 3)`, [P]);
-  // Invites have no INSERT policy: they are written by a security-definer function, so the test writes as it does.
+  await db.query(REC('change'), [chg]);
+  await db.query(`insert into public.openings (project_id, ref, system, qty) values ($1, 'W1', 'lift-slide', 2)`, [P]);
   await db.exec('reset role');
   await db.query(`insert into public.project_invites (project_id, email, role) values ($1, 'eng@x.com', 'engineer')`, [P]);
-  await as(S);
-  // The queue is service-role only (0021), so every read of it steps out of the staff session and back in.
-  const kinds = async () => {
-    await db.exec('reset role');
-    const r = (await db.query('select kind from public.hubspot_events where project_id = $1', [P])).rows.map((x) => x.kind).sort();
-    await as(S);
-    return r;
-  };
-  assert.deepEqual(await kinds(), ['change_raised', 'openings', 'payment_due', 'team_invite']);
-  // Two openings rows, one event: the note is rewritten, not repeated.
-  await db.exec('reset role');
-  assert.equal((await db.query(`select count(*)::int n from public.hubspot_events where project_id = $1 and kind = 'openings'`, [P])).rows[0].n, 1);
-  await as(S);
-  // Paying and deciding are separate events from recording and raising.
-  await db.query("select public.mark_paid($1, current_date, '')", [pay]); // 0055: paid with a date, through mark_paid
-  await db.query(REC('change'), [chg]); // the client's decision on a change the team raised, recorded by the team (0092)
-  assert.deepEqual(await kinds(), ['change_decided', 'change_raised', 'openings', 'payment_due', 'payment_paid', 'team_invite']);
-  // An edit after the note was written reopens that one event rather than adding another.
-  await db.exec('reset role');
-  await db.query(`update public.hubspot_events set sent_at = now(), note_id = '42' where kind = 'openings'`);
-  await as(S);
-  await db.query(`update public.openings set qty = 4 where project_id = $1 and ref = 'W1'`, [P]);
-  await db.exec('reset role');
-  const op = (await db.query(`select sent_at, note_id from public.hubspot_events where kind = 'openings'`)).rows;
-  assert.equal(op.length, 1);
-  assert.equal(op[0].sent_at, null, 'the openings event is reopened');
-  assert.equal(op[0].note_id, '42', 'and keeps the note it already wrote');
-  // A converted enquiry's reservation for the client (make_owner) is no invitation until its email goes out.
-  const inv = (await db.query(`insert into public.project_invites (project_id, email, role, make_owner) values ($1, 'client@x.com', 'client', true) returning id`, [P])).rows[0].id;
-  const invites = async () => (await db.query(`select count(*)::int n from public.hubspot_events where kind = 'team_invite' and source_id = $1`, [inv])).rows[0].n;
-  assert.equal(await invites(), 0, 'no note for an invitation nobody sent');
-  await db.query('update public.project_invites set emailed_at = now() where id = $1', [inv]);
-  assert.equal(await invites(), 1, 'announced once the invitation email is sent');
-  await db.query('update public.project_invites set emailed_at = null where id = $1', [inv]); // invite-email gives the claim back on failure
-  await db.query('update public.project_invites set emailed_at = now() where id = $1', [inv]);
-  assert.equal(await invites(), 1, 'a retried email does not announce it twice');
+  assert.deepEqual((await db.query('select kind from public.hubspot_events')).rows, [{ kind: 'message' }]);
+  assert.doesNotMatch((await db.query(`select string_agg(prosrc, ' ') t from pg_proc where proname like 'hubspot%'`)).rows[0].t, /http_post|insert into/);
 });
 
 test('quotes and the firm details on them are for staff only', async () => {
@@ -2826,4 +2780,47 @@ test('mail Junk: an email the CRM already had and that is moved to Junk later go
   const p = await mail({ at, from: 'client@home.test', subject: 'Drawings' }); await db.exec('reset role');
   const P = (await db.query("insert into public.projects (name, owner_id) values ('(TEST) Junk', $1) returning id", [S])).rows[0].id; await db.query('update public.mail_messages set project_id = $2 where id = $1', [p.id, P]);
   await seen(p.id, 'Junk'); assert.equal((await one(p.id)).dismissed, false);
+});
+
+// ---------- an answer to what went by email, with no document (0094); HubSpot cut out (0095) ----------
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0094_decision_without_document.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0095_no_hubspot.sql', import.meta.url), 'utf8'));
+
+test('portal decisions: an answer to an emailed quotation or drawings is kept on the project, for the team only', async () => {
+  const { db, as, fails, p, doc, stage } = await portalProject();
+  const rec = (what, decision = 'approved', note = 'Said so', item = p) => db.query("select public.record_client_decision($1, $2, $3, 'Jo Client', 'email', '2026-06-01', $4)", [what, item, decision, note]);
+  const at = async (to) => { await db.exec('reset role'); await db.query('update public.projects set stage = $2 where id = $1', [p, to]); await as(S); };
+  const kept = async () => (await db.query('select about, decision, agreed_by, agreed_how, agreed_on::text d, note, recorded_by from public.project_decisions where project_id = $1 order by created_at', [p])).rows;
+  await at('in_review'); await assert.rejects(rec('quote'), /not waiting for this answer/); await assert.rejects(rec('drawings'), /not waiting for this answer/);
+  await at('quote_issued'); await assert.rejects(rec('drawings'), /not waiting for this answer/); await assert.rejects(rec('quote', 'approved', 'x', A), /not waiting for this answer/);
+  await as(C); await assert.rejects(rec('quote'), /staff only/);
+  await fails("insert into public.project_decisions (project_id, about, decision, agreed_by, agreed_how, agreed_on) values ($1, 'quote', 'approved', 'Me', 'phone', current_date)", [p]);
+  // The project has no quotation in Documents: the answer moves the stage as an answer on a document does.
+  await as(S); await rec('quote', 'refused', 'Too dear'); assert.equal(await stage(p), 'in_review');
+  await at('quote_issued'); await rec('quote'); assert.equal(await stage(p), 'accepted');
+  await as(S);
+  assert.deepEqual(await kept(), [
+    { about: 'quote', decision: 'refused', agreed_by: 'Jo Client', agreed_how: 'email', d: '2026-06-01', note: 'Too dear', recorded_by: S },
+    { about: 'quote', decision: 'approved', agreed_by: 'Jo Client', agreed_how: 'email', d: '2026-06-01', note: 'Said so', recorded_by: S }]);
+  assert.equal((await db.query("select count(*)::int n from public.tasks where project_id = $1 and title = 'Confirm the order with the client'", [p])).rows[0].n, 1);
+  // Drawings: the stage stays; once approved there is nothing more to record until they are issued again.
+  await at('drawings'); await rec('drawings', 'refused', 'Wider cill'); await rec('drawings'); assert.equal(await stage(p), 'drawings');
+  await as(S); await assert.rejects(rec('drawings'), /recorded already/);
+  // What the client sees of it: nothing from this table, and no note in the timeline.
+  await as(C); assert.equal((await kept()).length, 0);
+  assert.ok(!JSON.stringify((await db.query('select * from public.stage_events where project_id = $1', [p])).rows).includes('Too dear'));
+  await as(S); await fails('delete from public.project_decisions'); await fails("update public.project_decisions set note = 'x'");
+  await db.exec('reset role'); await db.exec('set role anon'); await fails('select * from public.project_decisions');
+  // A quotation waiting in Documents: its answer belongs there.
+  await db.exec('reset role'); const d = await doc(p); await db.exec('reset role'); await db.query("update public.documents set approval = 'pending' where id = $1", [d]);
+  await at('quote_issued'); await assert.rejects(rec('quote'), /on the document, in Documents/);
+});
+
+test('portal decisions: merged projects keep their answers', async () => {
+  const { db, as, p } = await portalProject();
+  await as(S); const q = (await db.query("insert into public.projects (name, owner_id) values ('Double', $1) returning id", [S])).rows[0].id;
+  await db.exec('reset role'); await db.query("update public.projects set stage = 'quote_issued' where id = $1", [q]);
+  await as(S); await db.query("select public.record_client_decision('quote', $1, 'approved', 'Jo Client', 'phone', '2026-06-01', '')", [q]);
+  await db.query('select public.merge_projects($1, $2)', [q, p]);
+  assert.equal((await db.query('select count(*)::int n from public.project_decisions where project_id = $1', [p])).rows[0].n, 1);
 });

@@ -87,7 +87,7 @@ test('architect submits a new project with an openings schedule', async ({ page 
   await expect(page.locator('.spec-compact')).toContainText('Roof lantern / rooflight');
 });
 
-test('the CRM has no prospects tab: companies to win are kept in HubSpot', async ({ page }) => {
+test('the CRM has no prospects tab', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/prospects');
   await expect(page.locator('.side-nav .side-list a')).toHaveText([/Email/, /Today/, /Projects/, /Calendar/, /My work/, /Enquiries/, /On site/, /Companies/, /Quotes/, /Purchases/, /Dashboard/, /Automations/]);
@@ -155,49 +155,36 @@ test('staff build a quote in five steps and get a printable estimate', async ({ 
   await expect(page.locator('.q-item')).toHaveCount(1);
 });
 
-test('a quote goes to its HubSpot deal: new, then a revision; a copy stays on the same deal', async ({ page }) => {
+test('a quote is sent on its project: new, then a revision; a copy stays on the same project', async ({ page }) => {
   const ref = `BP-${new Date().getFullYear()}-001`;
   const pdf = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%demo\n') });
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/quotes');
   await page.locator('[data-act="new"]').click();
   await expect(page).toHaveURL(/#\/quotes\/[\w-]+$/);
-  // 01 client: pick the deal; its contact fills the empty fields.
-  const deal = page.locator('#q-deal');
-  await expect(deal).toContainText('HubSpot deal');
-  await expect(deal.locator('.q-st')).toHaveText('Draft');
-  // An empty search lists the open deals with where each came from; the source filter narrows them.
-  await deal.locator('[data-act="deal-search"]').click();
-  await expect(deal.locator('.q-deals li')).toHaveCount(3);
-  await expect(deal.locator('.q-deals li').first()).toContainText('Website');
-  await expect(deal.locator('.q-deals li').first()).toContainText('Portal BP-2026-0001');
-  await deal.locator('[data-act="deal-src"][data-v="cold"]').click();
-  await expect(deal.locator('.q-deals li')).toHaveCount(1);
-  await expect(deal.locator('.q-deals li')).toContainText('Example Homes');
-  await page.locator('#q-deal-q').fill('bennett');
-  await page.locator('#q-deal-q').press('Enter');
-  await expect(deal.locator('.q-deals li')).toHaveCount(1);
-  await deal.locator('[data-act="deal-pick"]').click();
-  await expect(page.locator('.toast').last()).toContainText('Filled from HubSpot: 5 empty field(s).');
-  await expect(page.locator('[data-b="q:customerName"]')).toHaveValue('Jo Bennett');
-  await expect(page.locator('[data-b="q:email"]')).toHaveValue('jo@example.com');
-  await expect(deal).toContainText('BP-261018-3F2A · Jo Bennett');
-  await deal.locator('[data-act="deal-files"]').click();
-  await expect(deal.locator('.q-files')).toContainText('Bennett-estimate-Grok.pdf');
+  // 01 client: nothing can be sent before the project is chosen.
+  await page.locator('[data-b="q:customerName"]').fill('Jo Bennett');
+  await page.locator('[data-act="step"][data-v="offer"]').click();
+  await expect(page.locator('#q-send [data-act="send-open"]')).toBeDisabled();
+  await expect(page.locator('#q-send')).toContainText('Choose the project first');
+  await page.locator('[data-act="step"][data-v="client"]').click();
+  const pid = await page.locator('[data-b="q:projectId"] option', { hasText: 'Garden room, Dulwich' }).getAttribute('value');
+  await page.locator('[data-b="q:projectId"]').selectOption(pid);
   // 05: send the first time.
   await page.locator('[data-act="step"][data-v="offer"]').click();
   const send = page.locator('#q-send');
   await send.locator('[data-act="send-open"]').click();
   await expect(send).toContainText('New quote');
   await expect(send).toContainText(`Brick-and-Pane-${ref}-rev00.pdf`);
+  await page.locator('#q-send-share').uncheck();
   await send.locator('[data-act="send-go"]').click();
   await expect(send).toContainText('Choose the PDF you sent to the client.');
   await page.locator('#q-send-file').setInputFiles(pdf(`Brick-and-Pane-${ref}-rev00.pdf`));
   await send.locator('[data-act="send-go"]').click();
-  await expect(page.locator('.toast').last()).toContainText('The note with the PDF is on the HubSpot deal.');
+  await expect(page.locator('.toast').last()).toHaveText(/^Saved\./);
   await expect(send.locator('.q-sends li')).toHaveCount(1);
   await expect(send.locator('.q-sends li')).toContainText('rev 00');
-  await expect(send.locator('.q-sends li')).toContainText('deal moved to Quote sent');
+  await expect(send.locator('.q-sends li')).toContainText('Saved in the CRM');
   await expect(send.locator('.q-st')).toHaveText('Sent · rev 00');
   // Change the quote: it is flagged, and the next send is revision 01.
   await page.locator('[data-act="step"][data-v="client"]').click();
@@ -207,6 +194,7 @@ test('a quote goes to its HubSpot deal: new, then a revision; a copy stays on th
   await send.locator('[data-act="send-open"]').click();
   await expect(page.locator('.toast').last()).toContainText('it is now revision 01');
   await expect(send).toContainText('Revision 01, replacing revision 00');
+  await page.locator('#q-send-share').uncheck();
   await page.locator('#q-send-file').setInputFiles(pdf('estimate.pdf'));
   await send.locator('[data-act="send-go"]').click();
   await expect(send).toContainText(`Tick that this is the PDF of ${ref}.`);
@@ -223,21 +211,19 @@ test('a quote goes to its HubSpot deal: new, then a revision; a copy stays on th
   // Staff can set the status themselves.
   await send.locator('[data-act="st-accepted"]').click();
   await expect(send.locator('.q-st')).toHaveText('Accepted · rev 01');
-  // The list: status and deal; a sent quote cannot be deleted; a copy is a second quote on the same deal.
+  // The list: its status; a sent quote cannot be deleted; a copy is a second quote on the same project.
   await page.waitForTimeout(800);
   await page.goto('/admin.html#/quotes');
   const item = page.locator('.q-item', { hasText: 'Jo Bennett' });
   await expect(item).toContainText('Accepted · rev 01');
-  await expect(item).toContainText('BP-261018-3F2A · Jo Bennett');
   await expect(item.locator('[data-act="del-ask"]')).toHaveCount(0);
   await item.locator('[data-act="dup"]').click();
-  await expect(page.locator('.toast').last()).toContainText('on the same HubSpot deal');
+  await expect(page.locator('.toast').last()).toContainText('Copied as');
   const copy = page.locator('.q-item', { hasText: `BP-${new Date().getFullYear()}-002` });
   await expect(copy).toContainText('Draft');
   await copy.locator('.q-item-open').click();
   await page.locator('[data-act="step"][data-v="client"]').click();
-  await expect(page.locator('#q-deal')).toContainText('Other quotes on this deal');
-  await expect(page.locator('#q-deal')).toContainText(ref);
+  await expect(page.locator('[data-b="q:projectId"]')).toHaveValue(pid);
   await expect(page.locator('[data-b="q:revision"]')).toHaveValue('00');
 });
 
@@ -856,7 +842,7 @@ test('Today lists what needs doing now: new enquiries, overdue projects; Mine fi
   await expect(page.locator('#t-fresh')).toContainText('Jo Bennett'); // enquiries have no owner yet: always shown
 });
 
-test('a quote started on a project goes out without a HubSpot deal: PDF in Documents, value, payments, stage', async ({ page, context }) => {
+test('a quote started on a project goes out from it: PDF in Documents, value, payments, stage', async ({ page, context }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/board');
   await page.locator('.kcard', { hasText: 'Garden room, Dulwich' }).click();
@@ -882,7 +868,7 @@ test('a quote started on a project goes out without a HubSpot deal: PDF in Docum
   await expect(send.locator('#q-send-share')).toBeChecked(); // a redraw keeps the choice
   await send.locator('[data-act="send-go"]').click();
   await expect(page.locator('.toast').last()).toContainText('the client sees it in Documents. Now email it');
-  await expect(send.locator('.q-sends li')).toContainText('No HubSpot deal');
+  await expect(send.locator('.q-sends li')).toContainText('Saved in the CRM');
   // Saving sends nothing, so the stage waits; the email with the PDF moves it (the price rule, 0083).
   const stageNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).projects.find((x) => x.name === 'Garden room, Dulwich').stage);
   expect(await stageNow()).toBe('submitted');

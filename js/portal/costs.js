@@ -15,7 +15,6 @@ import { invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 // words off client-facing text; quotes.js does the same).
 const t = (en, pl, vars) => (LANG === 'pl' ? pl : en).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? '');
 
-const HUBSPOT_DEAL = 'https://app-eu1.hubspot.com/contacts/149668825/record/0-3/';
 const CATEGORIES = { production: 'Production', transport: 'Transport', installation: 'Installation', other: 'Other' };
 const STATUS = { requested: 'Requested', received: 'Received', accepted: 'Accepted', rejected: 'Rejected', superseded: 'Superseded' };
 const DAY = 86400000;
@@ -88,7 +87,7 @@ async function tieOrder(c) {
 }
 
 function saleLine(m) {
-  if (m?.sale_gbp == null) return `<p class="hint">${tr('No sale yet: send a quote on the deal, or enter the value in Commercial.')}</p>`;
+  if (m?.sale_gbp == null) return `<p class="hint">${tr('No sale yet: send a quote on the project, or enter the value in Commercial.')}</p>`;
   const src = m.sale_source === 'accepted' ? tr('accepted quote {refs}', { refs: m.sale_refs || '' })
     : m.sale_source === 'sent' ? tr('latest quote sent {refs}', { refs: m.sale_refs || '' }) : tr('Commercial value');
   return `<dl class="cost-sum">
@@ -145,8 +144,7 @@ function row(c, best) {
         ${best?.id === c.id ? `<span class="tag tone-ok">↓ ${tr('Lowest')}</span>` : ''}
         ${vs != null ? `<span class="note">+${esc(money(vs, 'GBP'))} (+${esc(String(Math.round((vs / best.net) * 1000) / 10))}%) ${esc(tr('vs lowest'))}</span>` : ''}
         <span class="note">${facts.filter(Boolean).join(' · ')}${c.pdf_name ? ` · ${c.pdf_path ? `<button type="button" class="q-link" data-cost-pdf="${esc(c.pdf_path)}">${esc(c.pdf_name)}</button>` : esc(c.pdf_name)}` : ''}</span>
-        ${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}
-        ${c.hubspot_deal_id ? `<a class="note" href="${HUBSPOT_DEAL}${encodeURIComponent(c.hubspot_deal_id)}" target="_blank" rel="noopener">${tr('Purchase deal in HubSpot')}</a>` : c.hubspot_error ? `<span class="note q-warn">${tr('Not in HubSpot yet')}: ${esc(c.hubspot_error)}</span>` : ''}</div>
+        ${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}</div>
       ${order}<div class="cost-acts">${acts}${move}</div>
     </li>`;
 }
