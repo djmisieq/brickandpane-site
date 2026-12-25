@@ -188,15 +188,18 @@ body.crm .crm-k{place-items:center;min-height:28px}
 @media (pointer:coarse),(max-width:767px){body.crm .crm-k{display:none}}
 body.crm .crm-k kbd{border-color:var(--card-line);background:var(--card);border-radius:6px}
 
-/* Phone: "+ New" is a floating button above the bottom menu, where the thumb is; a toast lifts it out of the way. */
+/* Keep New beside search, clear of task rows and project actions. */
 @media (max-width:767px){
-  body.crm .btn.crm-new{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:45;width:56px;height:56px;min-height:56px;border-radius:18px;box-shadow:0 6px 18px rgba(139,58,38,.35),0 2px 4px rgba(0,0,0,.14);transition:transform .2s var(--ease),opacity .2s var(--ease)}
-  body.crm .btn.crm-new .ico{width:24px;height:24px}
-  body.crm:has(.toast.is-on) .btn.crm-new{transform:translateY(-60px)}
-  body.crm:has(.side-nav.is-more) .btn.crm-new{opacity:0;pointer-events:none}
-  body.crm main{padding-bottom:calc(144px + env(safe-area-inset-bottom))}
-  body.crm .appbar-actions{gap:4px}
+  body.crm .btn.crm-new{width:44px;height:44px;min-height:44px;flex:none}
+  body.crm .btn.crm-new .ico{width:22px;height:22px}
+  body.crm .crm-gsearch,body.crm .crm-gsearch input#crm-gq{min-width:0}
+  body.crm main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  body.crm .appbar-actions{gap:4px;flex-wrap:nowrap}
   body.crm .um-av{width:36px;height:36px}
+}
+@media (max-width:359px){
+  body.crm .appbar-inner{gap:6px;padding-inline:8px}
+  body.crm .crm-gsearch input#crm-gq{padding-inline:32px 6px;background-position:9px 50%}
 }
 
 /* ---------- Bell and user menu: one panel style; on a phone both rise from the bottom like a sheet ---------- */
@@ -1621,7 +1624,7 @@ body.crm .mx-msg:last-child .mx-msg-acts{display:none}
   body.crm .mx-msg-b{padding:0 14px 16px}
   body.crm .mx-pin{padding:12px 14px}
   /* The main actions on the bottom edge, over the menu bar, within reach of a thumb. */
-  body.crm .mx-acts{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:5;order:9;padding:10px 12px;border:0;border-top:1px solid var(--card-line);background:var(--card);box-shadow:0 -6px 16px rgba(28,27,26,.08);flex-wrap:nowrap}
+  body.crm .mx-acts{position:sticky;bottom:calc(73px + env(safe-area-inset-bottom));z-index:5;order:9;padding:10px 12px;border:0;border-top:1px solid var(--card-line);background:var(--card);box-shadow:0 -6px 16px rgba(28,27,26,.08);flex-wrap:nowrap}
   body.crm .mx-thread{display:flex;flex-direction:column;overflow:visible}
   body.crm .mx-acts .btn{flex:none}
   body.crm .mx-pin{order:8}
@@ -1754,7 +1757,7 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
 @media (prefers-reduced-motion:reduce){body.crm .mx-compose,.mx-cbg{animation:none}}
 
 /* ===== Mail feedback 29.11.2026 (BP-MAIL-07/09) ===== */
-/* Phone: switches and chips are 44 px targets; mailbox names stay whole (the row scrolls sideways); the floating "+"
+/* Phone: switches and chips are 44 px targets; mailbox names stay whole (the row scrolls sideways); the New button
    gives way in Email, which has its own "New email". */
 @media (max-width:767px){
   body.crm .mx-toggle{min-height:44px;padding:0 14px}
@@ -1884,9 +1887,6 @@ body.crm input[type=checkbox],body.crm input[type=radio]{min-height:0}
   body.crm :is(.g-chip,.mx-rchip,.linkish,.link-arrow)::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
   body.crm .project-card .tabs [role=tab]{min-height:44px}
 }
-/* BP-R4-49/63: on a phone the floating "+" steps aside while scrolling down. */
-@media (max-width:767px){body.crm .btn.crm-new{transition:transform .2s var(--ease),opacity .2s}body.crm .btn.crm-new.is-away{transform:translateY(160%);opacity:0;pointer-events:none}}
-@media (prefers-reduced-motion:reduce){body.crm .btn.crm-new{transition:none}}
 /* BP-R4-49: at 320px the stage pill wraps instead of being cut, the due date takes the full width. */
 @media (max-width:380px){
   body.crm .key-numbers .badge{white-space:normal;text-align:left}

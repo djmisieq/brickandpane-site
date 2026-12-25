@@ -108,7 +108,12 @@ async function draw(fromStore) {
 }
 async function drawInto(app, fromStore) {
   user = await store.getUser();
-  if (!user) { location.href = `login.html?next=${encodeURIComponent('admin.html' + (/^#\/[\w/-]*$/.test(location.hash) ? location.hash : ''))}`; return; }
+  if (!user) {
+    // Preserve CRM actions, filters and project tabs when a session expires.
+    const dest = /^#\/[\w/-]*(?:\?[\w-]+=[\w.-]*(?:&[\w-]+=[\w.-]*)*)?$/.test(location.hash) ? location.hash : '';
+    location.href = `login.html?next=${encodeURIComponent('admin.html' + dest)}`;
+    return;
+  }
   if (user.role !== 'staff') { app.innerHTML = `<div class="container section-tight"><p class="callout">${esc(tr('This area is for Brick & Pane staff.'))} <a href="portal.html">${tr('Go to your projects')}</a>.</p></div>`; await renderAppBar(bar, user, 'portal'); return; }
   // A live update redraws the page: fields the user has changed keep their values (lists too), others refill empty ones.
   const keep = {}, dirty = new Set(), ticks = {}; if (fromStore) $$('textarea[id], input[id], select[id]', app).forEach((el) => { if (el.closest('form[data-saving]')) return; if (el.type !== 'file' && el.type !== 'checkbox' && el.value) keep[el.id] = el.value; if (el.dataset.dirty) dirty.add(el.id); if (el.type === 'checkbox' && el.dataset.dirty) ticks[el.id] = el.checked; });
@@ -707,8 +712,6 @@ addEventListener('hashchange', () => render());
 // Keyboard: Ctrl+K or / finds anything, N a new project, T a task, G then a letter goes to a place, ? lists them.
 bindKeys(() => user);
 watchOnline();
-// On a phone the floating "+" steps aside while scrolling down, so it never sits on what is being read (BP-R4-49/63).
-{ let lastY = scrollY; addEventListener('scroll', () => { const b = document.querySelector('.btn.crm-new'); if (b) b.classList.toggle('is-away', scrollY > lastY + 4 && scrollY > 120); if (Math.abs(scrollY - lastY) > 4) lastY = scrollY; }, { passive: true }); }
 // The CRM opens without a connection on the live site (sw-crm.js: network first, the kept copy only offline).
 if ('serviceWorker' in navigator && location.hostname === 'brickandpane.co.uk') navigator.serviceWorker.register('/sw-crm.js', { scope: '/' }).catch(() => {});
 render();

@@ -356,7 +356,7 @@ function row(t, sel, projects) {
   const tags = draftMark(t) + dueTag(t);
   return `<li><a class="mx-row${t.waiting ? ' is-waiting' : ''}${t.unread ? ' is-unread' : ''}${sel ? ' is-sel' : ''}" href="#/mail/${esc(t.id)}" data-thread="${esc(t.id)}" ${sel ? 'aria-current="true"' : ''}>
     ${avatar(t.party, 'mail-av mx-av')}
-    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
+    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" aria-hidden="true" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
     <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
     <span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span>
@@ -606,8 +606,9 @@ export async function mailView(app, switcher) {
         ${!vs.q && vs.queue === 'us' ? `${seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose'))}${nLate ? `<span class="mx-late-n">${esc(tr('{n} overdue', { n: nLate }))}</span>` : ''}` : ''}
         ${!vs.q && vs.queue === 'spam' ? `<p class="hint mx-spam-hint">${tr('Senders marked as spam and the Junk folder of contact@. Shown here for 30 days. Nothing is deleted, here or in Zimbra.')}</p>` : ''}
         ${vs.queue !== 'all' && !vs.q ? '' : `${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
-        ${seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
-        <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${toggle('archive', tr('Archive'), 0)}</div>`}
+        ${vs.q ? `<span class="hint">${tr('Received')} · ${tr('Sent')}</span>` : seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
+        <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${toggle('archive', tr('Archive'), 0)}
+          ${vs.unread || vs.mine || vs.archive || (vs.account && accounts.length > 1) ? `<button type="button" class="linkish" data-mx-reset>${tr('Clear all filters')}</button>` : ''}</div>`}
       </div>
       <div class="mx-body">
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
@@ -648,11 +649,16 @@ export async function mailView(app, switcher) {
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   // On a phone the queues are one row that scrolls sideways: keep the open one in sight.
   const openQ = $('[data-mx-queue].is-on', app); if (openQ) openQ.parentElement.scrollLeft = openQ.offsetLeft - openQ.parentElement.firstElementChild.offsetLeft;
-  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { vs.queue = b.dataset.mxQueue; vs.q = ''; settingsOpen = false; await again(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
+  const q = $('#mx-q', app);
+  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; settingsOpen = false; await again(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
   $$('[data-mx-who]', app).forEach((b) => b.addEventListener('click', () => { vs.who = b.dataset.mxWho; again(); }));
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
-  const q = $('#mx-q', app);
+  $('[data-mx-reset]', app)?.addEventListener('click', async () => {
+    Object.assign(vs, { unread: false, mine: false, archive: false, account: '' });
+    await again();
+    $('#mx-q', app)?.focus({ preventScroll: true });
+  });
   q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ again(); }, 200); });
   if (typing) { q.value = typing.v; q.focus({ preventScroll: true }); q.setSelectionRange(...typing.at); if (typing.v.trim() !== vs.q) q.dispatchEvent(new Event('input')); }
   q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const first = $('.mx-row', app); if (first) { e.preventDefault(); first.focus(); } } });

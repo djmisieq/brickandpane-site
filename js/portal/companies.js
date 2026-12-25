@@ -54,8 +54,12 @@ export async function companiesView(app, nav) {
     // The same company twice (BP-K-57): a name already there asks once more, and offers the one that exists.
     const key = (x) => String(x || '').toLowerCase().replace(/\b(ltd|limited|llp|plc|sp.? z o.?o.?)\b|[^a-z0-9]+/g, '');
     const twin = list.find((c) => key(c.name) === key(name));
-    if (twin && f.dataset.sure !== key(name)) { f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}${next}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
-    try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}${next}`; } catch (err) { toast(friendly(err)); }
+    if (twin && f.dataset.sure !== key(name)) { delete f.dataset.saving; f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}${next}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
+    const button = $('button[type="submit"]', f);
+    if (button.disabled) return;
+    button.disabled = true;
+    try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}${next}`; }
+    catch (err) { button.disabled = false; delete f.dataset.saving; toast(friendly(err), { tone: 'error' }); }
   });
 }
 
@@ -156,8 +160,16 @@ export async function companyView(app, id) {
     try { await store.deleteCompany(id); toast(tr('Company deleted.')); location.hash = '#/companies'; } catch (err) { toast(tr(err.message)); }
   });
   $('[data-person-add]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget, full_name = f.pname.value.trim(); if (!full_name) { f.pname.focus(); toast(tr('Enter the name.')); return; }
-    try { await store.savePerson({ company_id: id, full_name, job_title: f.ptitle.value.trim(), email: f.pemail.value.trim(), phone: f.pphone.value.trim() }); toast(tr('Person added.')); } catch (err) { toast(tr(err.message)); }
+    e.preventDefault(); const f = e.currentTarget, full_name = f.pname.value.trim(); if (!full_name) { delete f.dataset.saving; f.pname.focus(); toast(tr('Enter the name.')); return; }
+    if (!f.pemail.validity.valid) { delete f.dataset.saving; f.pemail.focus(); toast(tr('Enter a valid email.'), { tone: 'error' }); return; }
+    const button = $('button[type="submit"]', f);
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await store.savePerson({ company_id: id, full_name, job_title: f.ptitle.value.trim(), email: f.pemail.value.trim(), phone: f.pphone.value.trim() });
+      f.reset(); toast(tr('Person added.'), { tone: 'ok' });
+    } catch (err) { delete f.dataset.saving; toast(tr(err.message), { tone: 'error' }); }
+    finally { button.disabled = false; }
   });
   bindLinkers(app);
   $('[data-co-merge]', app).addEventListener('submit', async (e) => {
