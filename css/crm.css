@@ -808,7 +808,7 @@ body.crm .cal-e.is-clash{outline:0;box-shadow:inset 3px 0 0 var(--c-danger-line)
 @media (max-width:767px){
   /* A phone reads the week as an agenda: the date in a column on the left, the day's work on the right. */
   body.crm .cal-tools{flex-wrap:wrap}
-  body.crm .cal-tools select{flex:1 1 0;min-width:0;min-height:44px}
+  body.crm .cal-tools select{flex:1 1 9rem;min-width:0;min-height:44px}
   body.crm .cal-tools .g-tool{flex:none}
   body.crm .cal{border:1px solid var(--card-line)}
   body.crm .cal-d{display:grid;grid-template-columns:52px 1fr;align-items:start;gap:10px;padding:12px;border-right:0}
@@ -1598,6 +1598,8 @@ body.crm .mx-msg-when{grid-area:when;font-size:.75rem;color:var(--muted);white-s
 body.crm .mx-msg-to,body.crm .mx-msg-snip{grid-area:to;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--muted)}
 body.crm .mx-msg:not([open]) .mx-msg-to{display:none}
 body.crm .mx-msg[open] .mx-msg-snip{display:none}
+/* Keep previews short, but let staff verify the full addresses before replying. */
+body.crm .mx-msg[open] :is(.mx-msg-from,.mx-msg-to),body.crm .mx-msg-meta{white-space:normal;overflow-wrap:anywhere}
 body.crm .mx-msg[open]>.mx-msg-h:hover{background:transparent}
 body.crm .mx-msg-b{padding:0 20px 18px 68px;display:grid;gap:12px}
 body.crm .mx-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-width:72ch;color:var(--ink)}
@@ -1613,6 +1615,9 @@ body.crm .mx-msg:last-child .mx-msg-acts{display:none}
   body.crm .mx-th-h{padding:12px 14px 8px}
   body.crm .mx-acts{padding:0 14px 12px}
   body.crm .mx-msg-h{padding:12px 14px}
+  body.crm .mx-msg[open] .mx-addr{display:block}
+  body.crm .mx-acts{--ctl-h-sm:44px}
+  body.crm .mx-more-m{max-height:calc(100dvh - 200px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
   body.crm .mx-msg-b{padding:0 14px 16px}
   body.crm .mx-pin{padding:12px 14px}
   /* The main actions on the bottom edge, over the menu bar, within reach of a thumb. */
@@ -1625,10 +1630,15 @@ body.crm .mx-msg:last-child .mx-msg-acts{display:none}
   body.crm .mx-more-m{top:auto;bottom:calc(100% + 6px)}
 }
 /* With the Spam button the bar holds six actions: on a narrow phone they are all icons. */
-@media (max-width:400px){
-  body.crm .mx-acts:has([data-mx-spam]){gap:4px;padding-inline:8px}
+@media (max-width:430px){
+  body.crm .mx-acts:has([data-mx-spam]){gap:4px;padding-inline:8px;--ctl-h-sm:min(44px,calc((100vw - 76px)/6))}
   body.crm .mx-acts:has([data-mx-spam]) [data-mx-act=reply]{width:var(--ctl-h-sm,40px);padding:0;justify-content:center}
   body.crm .mx-acts:has([data-mx-spam]) [data-mx-act=reply] span{display:none}
+}
+
+@media (max-width:374px){
+  body.crm .mx-acts [data-mx-act=reply]{width:var(--ctl-h-sm);padding:0;justify-content:center}
+  body.crm .mx-acts [data-mx-act=reply] span{display:none}
 }
 
 /* Attachment chips: the kind of file in colour, the name, the size. */
@@ -1754,7 +1764,7 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
   body.crm .mx-seg button{flex:none;white-space:nowrap}
   body.crm .mx-head-acts .mx-set-btn{width:44px;min-height:44px}
   body.crm:has([data-mx]) .btn.crm-new{display:none}
-  body.crm .mx-list{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  body.crm .mx-list{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 }
 /* "You have an email not sent yet": a small card in the middle of the screen. */
 body.crm dialog.mx-ask{margin:auto;width:min(440px,calc(100vw - 32px));max-width:min(440px,calc(100vw - 32px));padding:20px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--card);color:var(--ink);box-shadow:var(--shadow-2)}

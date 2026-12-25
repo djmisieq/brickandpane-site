@@ -356,7 +356,7 @@ function row(t, sel, projects) {
   const tags = draftMark(t) + dueTag(t);
   return `<li><a class="mx-row${t.waiting ? ' is-waiting' : ''}${t.unread ? ' is-unread' : ''}${sel ? ' is-sel' : ''}" href="#/mail/${esc(t.id)}" data-thread="${esc(t.id)}" ${sel ? 'aria-current="true"' : ''}>
     ${avatar(t.party, 'mail-av mx-av')}
-    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" title="${esc(tr('Unread'))}"></span><span class="visually-hidden">${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
+    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
     <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
     <span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span>
@@ -666,8 +666,14 @@ export async function mailView(app, switcher) {
       $$('.mx-row', app).forEach((r) => { r.classList.toggle('is-sel', r === a); if (r === a) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
       $('[data-mx-read]', app).innerHTML = pane(t, projects);
       $('[data-mx]', app).classList.add('is-reading');
+      drawnFor = t.id;
       bindPane(t);
       if (matchMedia('(max-width:1099px)').matches) { scrollTo(0, 0); $('#mx-subj', app)?.focus({ preventScroll: true }); }
+      else {
+        const top = $('[data-mx-read]', app).getBoundingClientRect().top;
+        const inset = (document.querySelector('.appbar')?.getBoundingClientRect().bottom || 0) + 12;
+        if (top < inset) scrollBy(0, top - inset);
+      }
     });
     a.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -701,12 +707,15 @@ export async function mailView(app, switcher) {
       store.markMailRead(fresh.map((m) => m.id), true, { quiet: true }).then(() => {
         fresh.forEach((m) => { m.unread = false; m.readers = [...new Set([...(m.readers || []), me?.id].filter(Boolean))]; });
         t.unread = false;
+        if (!read.isConnected) return;
         const r = $(`.mx-row[data-thread="${CSS.escape(t.id)}"]`, app); r?.classList.remove('is-unread'); r?.querySelector('.mx-dot')?.remove();
-        const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = Math.max(0, (+n.textContent || 0) - 1); if (v) n.textContent = v; else n.remove(); }
+        r?.querySelector('[data-mx-unread-label]')?.remove();
+        const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = count('unread', (x) => x.unread); if (v) n.textContent = v; else n.remove(); }
       }).catch((err) => console.warn('mark read', err?.message || err)); // said, not swallowed (BP-K-06)
     }
     // The supplier's order this conversation is about (0091), and the way to it: a person confirms it there.
-    if (store.ordersOfMail) store.ordersOfMail(t.ms.map((m) => m.id)).then((list) => { const el = $('[data-mx-order]', read); if (!el || !list.length) return; el.innerHTML = list.map((o) => `<a href="#/p/${esc(o.project_id)}?tab=money">${esc(tr('Order {po}', { po: o.po_number }))}</a> ${orderBadge(o)}`).join(' '); el.hidden = false; }).catch(() => {});
+    const orderLine = $('[data-mx-order]', read);
+    if (store.ordersOfMail) store.ordersOfMail(t.ms.map((m) => m.id)).then((list) => { const el = orderLine; if (!el?.isConnected || !list.length) return; el.innerHTML = list.map((o) => `<a href="#/p/${esc(o.project_id)}?tab=money">${esc(tr('Order {po}', { po: o.po_number }))}</a> ${orderBadge(o)}`).join(' '); el.hidden = false; }).catch(() => {});
     // Put off until a day, bring back, "that was the full answer", the history (0078).
     const act = async (go, said) => { try { await go(); if (said) toast(said, { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } };
     const later = (d) => { d.setHours(8, 0, 0, 0); return act(() => store.snoozeMail(t.tid, d.toISOString()), tr('Put off until {date}', { date: fmtDay(d) })); };

@@ -3,6 +3,7 @@
 // it works with, each in a role. Imported by admin.js alone.
 import { store } from './store.js';
 import { noImport, keepImport, esc, stageBadge, $, $$, toast, softDelete } from './core.js';
+import { route } from './ui.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 
@@ -18,6 +19,8 @@ let kindFilter = 'all', textFilter = '', showCold = false; // the ~1000 companie
 export async function companiesView(app, nav) {
   document.title = `${tr('Companies')} | CRM`;
   const [list, people] = await Promise.all([store.listCompanies(), store.listPeople().catch(() => [])]);
+  const addingPerson = route().q.new === 'person';
+  const next = addingPerson ? '?new=person' : '';
   const q = textFilter.toLowerCase();
   const count = (id) => people.filter((p) => p.company_id === id).length;
   const cold = list.filter((c) => c.source === 'cold').length;
@@ -25,6 +28,7 @@ export async function companiesView(app, nav) {
   const shown = list.filter((c) => (showCold || c.source !== 'cold' || q) && (kindFilter === 'all' || c.kind === kindFilter) && (!q || [c.name, c.email, c.phone, c.website, c.address, ...people.filter((p) => p.company_id === c.id).map((p) => `${p.full_name} ${p.email}`)].join(' ').toLowerCase().includes(q)));
   app.innerHTML = `<div class="container-wide section-tight" id="companies">
     <div class="dash-head"><div><h1 class="app-h1">${tr('Companies')}</h1><p class="note"><a class="linkish" href="#/people">${tr('All people ({n})', { n: people.length })}</a></p></div><div class="board-tools">${nav}</div></div>
+    ${addingPerson ? `<p class="callout"><strong>${tr('Add person')}</strong> · ${tr('Choose a company from the list, or create it.')} <a href="#/companies">${tr('Cancel')}</a></p>` : ''}
     <div class="board-tools">
       <div class="seg" role="group" aria-label="${tr('Kind')}">${[['all', 'All'], ...Object.entries(KINDS)].map(([k, v]) => `<button type="button" data-kind="${k}" aria-pressed="${kindFilter === k}" class="${kindFilter === k ? 'is-on' : ''}">${esc(tr(v))}</button>`).join('')}</div>
       ${cold ? `<button type="button" class="btn btn-sm btn-ghost" data-co-cold aria-pressed="${showCold}">${esc(showCold ? tr('Hide the companies from the email campaign') : tr('Show the companies from the email campaign ({n})', { n: cold }))}</button>` : ''}
@@ -32,13 +36,13 @@ export async function companiesView(app, nav) {
     </div>
     ${dupes.length ? `<details class="ctl fold co-dupes" data-dupes><summary class="panel-h">${tr('Possible duplicates')} <span class="tag">${dupes.length}</span></summary><div class="fold-body">
       <p class="hint">${tr('Same name, website or email domain. Open the one to keep and merge the other into it.')}</p>
-      <ul class="today-list">${dupes.slice(0, 30).map((g) => `<li class="dupe">${g.map((c) => `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.source === 'cold' ? ` · ${tr('cold')}` : ''}</span>`).join(' ↔ ')}</li>`).join('')}</ul></div></details>` : ''}
+      <ul class="today-list">${dupes.slice(0, 30).map((g) => `<li class="dupe">${g.map((c) => `<a href="#/company/${esc(c.id)}${next}">${esc(c.name)}</a> <span class="note">${esc(tr(KINDS[c.kind] || c.kind))}${c.source === 'cold' ? ` · ${tr('cold')}` : ''}</span>`).join(' ↔ ')}</li>`).join('')}</ul></div></details>` : ''}
     <form class="ctl co-new" data-co-new novalidate><h2 class="panel-h">${tr('Not on the list yet?')}</h2>
       <div class="co-new-row"><div class="field"><label for="co-name">${tr('Name')}</label><input id="co-name" name="name" maxlength="200" required></div>
       <div class="field"><label for="co-kind">${tr('Kind')}</label><select id="co-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${kindFilter === k ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
       <button class="btn btn-sm" type="submit">${tr('Add company')}</button></div></form>
     ${shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Company')}</th><th scope="col">${tr('Kind')}</th><th scope="col"><a href="#/people">${tr('People')}</a></th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>
-      ${shown.map((c) => `<tr><th scope="row"><a class="co-name" href="#/company/${esc(c.id)}">${av(c.name)}<span>${esc(c.name)}</span></a></th><td class="co-kind-c"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}</td><td class="co-n" data-label="${esc(tr('People'))}">${count(c.id)}</td><td class="co-contact">${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
+      ${shown.map((c) => `<tr><th scope="row"><a class="co-name" href="#/company/${esc(c.id)}${next}">${av(c.name)}<span>${esc(c.name)}</span></a></th><td class="co-kind-c"><span class="tag co-kind">${esc(tr(KINDS[c.kind] || c.kind))}</span>${c.source === 'cold' ? ` <span class="tag">${tr('cold')}</span>` : ''}${c.do_not_contact ? ` <span class="tag tag-late">${tr('do not contact')}</span>` : ''}</td><td class="co-n" data-label="${esc(tr('People'))}">${count(c.id)}</td><td class="co-contact">${esc(c.email || c.phone || '')}</td></tr>`).join('')}</tbody></table>`
       : `<p class="callout co-empty">${tr(list.length ? 'No company matches.' : 'No companies yet. Add the practices, contractors and suppliers you work with.')}</p>`}
   </div>`;
   $$('[data-kind]', app).forEach((b) => b.addEventListener('click', () => { kindFilter = b.dataset.kind; companiesView(app, nav); }));
@@ -50,8 +54,8 @@ export async function companiesView(app, nav) {
     // The same company twice (BP-K-57): a name already there asks once more, and offers the one that exists.
     const key = (x) => String(x || '').toLowerCase().replace(/\b(ltd|limited|llp|plc|sp.? z o.?o.?)\b|[^a-z0-9]+/g, '');
     const twin = list.find((c) => key(c.name) === key(name));
-    if (twin && f.dataset.sure !== key(name)) { f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
-    try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}`; } catch (err) { toast(friendly(err)); }
+    if (twin && f.dataset.sure !== key(name)) { f.dataset.sure = key(name); toast(tr('{name} is already in the CRM. Press Add again to make another one, or open the one there.', { name: twin.name }), { tone: 'error' }); const b = f.querySelector('button[type="submit"]'); b?.insertAdjacentHTML('afterend', ` <a class="note" href="#/company/${esc(twin.id)}${next}">${esc(tr('Open {name}', { name: twin.name }))}</a>`); return; }
+    try { const row = await store.saveCompany({ name, kind: f.kind.value }); location.hash = `#/company/${row.id}${next}`; } catch (err) { toast(friendly(err)); }
   });
 }
 

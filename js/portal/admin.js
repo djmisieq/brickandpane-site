@@ -87,9 +87,16 @@ async function render(fromStore = false) {
   if (app !== page) return; // somebody went on to another screen meanwhile
   // From "New" (BP-K-51): ?new=company|person opens the form to add one, ?new=1 on Quotes starts a quote.
   const nw = r.q?.new;
-  if (fresh && nw) {
+  if (nw && route().q.new === nw) {
     if (r.name === 'quotes') $('[data-act="new"]', app)?.click();
-    else if (r.name === 'companies') { const el = nw === 'person' ? $('[data-person-add] input, #co-name', app) : $('#co-name', app); el?.scrollIntoView({ block: 'center' }); el?.focus(); }
+    else {
+      const field = r.name === 'company' ? '[data-person-add] input' : r.name === 'companies' ? (nw === 'person' && $('.co-table', app) ? '#co-q' : '#co-name') : '';
+      const el = field && $(field, app);
+      if (el) {
+        if (r.name === 'company' || nw === 'company') history.replaceState(history.state, '', location.hash.split('?')[0]);
+        el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+      }
+    }
   }
 }
 async function draw(fromStore) {

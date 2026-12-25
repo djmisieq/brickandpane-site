@@ -63,7 +63,7 @@ export async function myWorkView(app, nav, user) {
       <a class="btn btn-sm btn-text" href="#/playbook">${ICON.book}<span>${tr('Stage playbook')}</span></a></div>
     <div class="work-grid">
       <div data-tasks data-project="" data-request="">
-        <form class="quick-task" data-quick-task novalidate><span class="qt-ic" aria-hidden="true">${ICON.plus}</span><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('Add a task for today, press Enter'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"></form>
+        <form class="quick-task" data-quick-task novalidate><label class="visually-hidden" for="qt-mw">${tr('New task')}</label><input id="qt-mw" name="title" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('New task'))}"><label class="visually-hidden" for="qt-mw-due">${tr('Due')}</label><input id="qt-mw-due" name="due" type="date" value="${t0}"><button type="submit" class="icon-btn" aria-label="${tr('Add task')}" title="${tr('Add task')}">${ICON.plus}</button></form>
         ${incomplete ? `<p class="callout tone-danger" role="alert">${esc(tr('The waiting list may be incomplete.'))}</p>` : ''}
         ${waits.length ? `<section class="today-sec" id="mw-mail"><h2 class="panel-h">${tr('Waiting for our answer')} <span class="today-n">${waits.length}</span></h2><ul class="today-list">${waits.map((x) => `<li><a class="today-row${x.late ? ' is-late' : ''}" href="${esc(x.href)}"><span class="today-t">${esc(x.title)}</span><span class="today-s">${esc(x.sub)}</span><span class="today-age">${esc(fmtDay(x.at))}</span></a></li>`).join('')}</ul></section>` : ''}
         ${buckets.map(([id, name, arr]) => `<section class="today-sec${arr.length ? '' : ' is-empty'}" id="mw-${id}"><h2 class="panel-h">${tr(name)} <span class="today-n">${arr.length}</span></h2>${list(arr, id === 'late' ? 'Nothing late.' : 'Nothing here.')}</section>`).join('')}
@@ -88,7 +88,11 @@ export async function myWorkView(app, nav, user) {
   $('[data-quick-task]', app)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, title = f.title.value.trim();
     if (!title) { f.title.focus(); return; }
-    try { await store.addTask({ title, due_on: f.due.value || null, assignee_id: whose }); f.title.value = ''; delete f.title.dataset.dirty; toast(tr('Task added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    const save = f.querySelector('button[type=submit]');
+    if (save.disabled) return;
+    save.disabled = true;
+    try { await store.addTask({ title, due_on: f.due.value || null, assignee_id: whose }); if (f.title.value.trim() === title) { f.title.value = ''; delete f.title.dataset.dirty; } toast(tr('Task added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { save.disabled = false; }
   });
   $('[data-mw-who]', app).addEventListener('change', (e) => { whose = e.target.value; myWorkView(app, nav, user); });
   $$('[data-note]', app).forEach((a) => a.addEventListener('click', () => store.markRead([a.dataset.note])));
