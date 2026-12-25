@@ -674,7 +674,7 @@ export const store = {
       const u = s.users.find((x) => x.id === n.user_id), p = s.projects.find((x) => x.id === n.project_id);
       if (!u || u.role === 'staff' || !p || p.archived_at || !s.members.some((m) => m.project_id === p.id && m.user_id === u.id)) return;
       if (n.created_at <= (s.internal[p.id]?.client_told_at || '')) return;
-      if ((s.mail || []).some((m) => m.direction === 'out' && Date.parse(m.sent_at) > Date.parse(n.created_at) - 15 * 6e4 && [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => a.toLowerCase() === u.email.toLowerCase()))) return;
+      if ((s.mail || []).some((m) => m.direction === 'out' && m.project_id === p.id && Date.parse(m.sent_at) > Date.parse(n.created_at) - 15 * 6e4 && [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => a.toLowerCase() === u.email.toLowerCase()))) return;
       const same = out.find((x) => x.project_id === p.id && x.kind === n.type && x.title === n.title && x.body === (n.body || ''));
       if (same) { if (!same.to_addrs.includes(u.email)) same.to_addrs.push(u.email); if (n.created_at > same.at) same.at = n.created_at; } else out.push({ project_id: p.id, kind: n.type, title: n.title, body: n.body || '', at: n.created_at, to_addrs: [u.email], who: u.full_name, lang: u.lang || 'en' });
     });
