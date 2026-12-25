@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noImport, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
   stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
@@ -203,9 +203,6 @@ const money = (n, audience, rate = null) => {
   return audience === 'home' ? `${fmtGBP(gross)} ${tr('inc. VAT')}` : `${fmtGBP(n)} ${tr('net')} · ${fmtGBP(gross)} ${tr('inc. VAT')}`;
 };
 
-// Projects brought over from the old CRM say only where they came from: not a brief, for nobody.
-const briefOf = (p) => String(p.brief || '').replace(/^From HubSpot deal \d+ \(import [\d.]+\)\.?\s*/, '');
-
 export function overviewPanel(d, viewer = 'client', audience = 'trade', user = null) {
   const p = d.project;
   const members = d.members || [];
@@ -222,7 +219,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
         ${d.openings.length ? `<table class="spec spec-compact"><thead><tr><th scope="col">${tr('Ref')}</th><th scope="col">${tr('System')}</th><th scope="col">${tr('W × H (mm)')}</th><th scope="col">${tr('Layout')}</th><th scope="col">${tr('Qty')}</th><th scope="col">${tr('Panel weight')}</th></tr></thead><tbody>
           ${d.openings.map((o) => { const e = estimatePanel(o); return `<tr><th scope="row">${esc(o.ref)}</th><td>${esc(tr(SYSTEMS[o.system] || o.system))}${o.material && MATERIALS[o.material] ? ` · ${esc(tr(MATERIALS[o.material]))}` : ''}</td><td>${esc(o.width_mm)} × ${esc(o.height_mm)}</td><td>${esc(layoutName(o.system, o.config, LANG === 'pl') || o.config || '—')}</td><td>${esc(o.qty)}</td><td>${e ? `${e.kg} kg${e.over ? ` <span class="tag tag-accent">${tr('check')}</span>` : ''}` : '—'}</td></tr>${o.notes ? `<tr class="sub"><td colspan="6">${esc(o.notes)}</td></tr>` : ''}`; }).join('')}
         </tbody></table>` : `<p class="note">${tr('No openings listed yet.')}</p>`}
-        ${briefOf(p) ? `<h3 class="panel-h">${tr('Brief')}</h3><p class="measure">${esc(briefOf(p))}</p>` : ''}
+        ${noImport(p.brief) ? `<h3 class="panel-h">${tr('Brief')}</h3><p class="measure">${esc(noImport(p.brief))}</p>` : ''}
         ${payments.length ? `
           <h3 class="panel-h">${tr('Payments')}</h3>
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
@@ -375,7 +372,7 @@ export function timelinePanel(d, viewer, audience = viewer === 'staff' ? 'staff'
   return `<ol class="timeline">${[...d.events].reverse().map((e) => `
     <li>${viewer === 'staff' ? `<span class="tl-date">${fmtDate(e.created_at, true)}</span>` : ''}
       <span class="tl-body">${stageBadge(e.to_stage, audience)}${viewer === 'staff' && !e.visible_to_client ? ` <span class="tag">${tr('hidden from client')}</span>` : ''}
-      ${e.note ? `<span class="tl-note">${esc(tr(e.note))}</span>` : ''}<span class="tl-actor">${esc(e.actor?.full_name || '')}</span></span></li>`).join('')}
+      ${noImport(e.note) ? `<span class="tl-note">${esc(tr(noImport(e.note)))}</span>` : ''}<span class="tl-actor">${esc(e.actor?.full_name || '')}</span></span></li>`).join('')}
   </ol>`;
 }
 

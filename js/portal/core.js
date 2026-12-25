@@ -192,3 +192,8 @@ export const DECISION_LABELS = {
 };
 export const decisionLabels = (kind) => DECISION_LABELS[kind] || DECISION_LABELS.default;
 export const CHANGE_STATUS = { proposed: 'Awaiting decision', approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn' };
+
+// What the import of 25.11.2026 wrote says only which old CRM a row came from: shown to nobody, and kept in the row.
+const IMPORTED = /^(?:From HubSpot (?:deal|company) \d+ \(import [\d.]+\)\.?|Quote sent \(from HubSpot\)\.)\s*/;
+export const noImport = (text) => String(text || '').replace(IMPORTED, '');
+export const keepImport = (was, text) => { const mark = String(was || '').match(IMPORTED)?.[0].trim(); return mark ? [mark, text].filter(Boolean).join('\n') : text; };
