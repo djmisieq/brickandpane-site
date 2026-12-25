@@ -131,3 +131,36 @@ test('Search keeps project hits if one source fails and explains a missing messa
   await page.evaluate(() => location.hash = '#/mail/no-such-message');
   await expect(page.getByText('This email could not be found in the loaded messages.',{exact:false}).first()).toBeVisible();
 });
+
+test('Project upload distinguishes internal approval drafts from files visible to clients', async ({page}) => {
+  await page.goto('/admin.html#/board');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', {hasText:'Hartley Road'}).click();
+  await page.locator('[data-quick="doc"]').click();
+  const form = page.locator('[data-doc]');
+  await form.locator('#ctl-file').setInputFiles({name:'internal.pdf',mimeType:'application/pdf',buffer:Buffer.from('internal')});
+  await form.locator('[name=approval]').check();
+  await expect(form.locator('[data-approval-hint]')).toBeVisible();
+  await expect(form.locator('[name=visible]')).not.toBeChecked();
+  await form.locator('button[type=submit]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).documents.at(-1)?.title)).toBe('internal.pdf');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).documents.at(-1).visible_to_client)).toBeFalsy();
+});
+
+test('Client and internal drafts stay separate when switching audiences', async ({page}) => {
+  await page.goto('/admin.html#/board');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', {hasText:'Hartley Road'}).click();
+  await page.locator('[data-tab="messages"]').click();
+  const body = page.locator('#msg-body');
+  const mode = value => page.locator('.composer-mode input[value="' + value + '"]').check();
+  await mode('internal');
+  await body.fill('Team only');
+  await mode('client');
+  await expect(body).toHaveValue('');
+  await body.fill('Survey booked');
+  await mode('internal');
+  await expect(body).toHaveValue('Team only');
+  await mode('client');
+  await expect(body).toHaveValue('Survey booked');
+});

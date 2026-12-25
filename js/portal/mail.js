@@ -464,7 +464,7 @@ function pane(t, projects) {
       ${(lastIn && (t.closed || t.ball === 'us')) || oursLast(t) || (t.closed && t.tid) ? `<button type="button" class="btn btn-sm btn-ghost mx-th-done" data-mx-handled="${t.closed ? '' : '1'}" aria-label="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}" title="${esc(tr(t.closed ? 'Mark as waiting for us' : 'No reply needed'))}">${t.closed ? MI.undo : MI.done}<span aria-hidden="true">${tr(t.closed ? 'Mark as waiting for us' : 'No reply needed')}</span></button>` : ''}
     </header>
     ${stateHtml(t)}
-    ${made && t.projects.includes(made.id) ? `<form class="mx-made" data-mx-made><label for="mx-made-name">${esc(tr('Project {ref} started. Its name:', { ref: made.ref }))}</label><input id="mx-made-name" name="name" maxlength="200" required value="${esc(made.name)}"><button class="btn btn-sm" type="submit">${tr('Save')}</button></form>` : ''}
+    ${made && t.projects.includes(made.id) ? `<form class="mx-made" data-mx-made><label for="mx-made-name">${esc(tr('Project {ref} started. Its name:', { ref: made.ref }))}</label><input id="mx-made-name" name="name" maxlength="200" required value="${esc(made.editName ?? made.name)}" ${made.saving ? 'readonly' : ''}><button class="btn btn-sm" type="submit" ${made.saving ? 'disabled' : ''}>${tr('Save')}</button></form>` : ''}
     <div class="mx-acts" role="toolbar" aria-label="${esc(tr('Actions'))}">
       ${[['reply', 'Reply', MI.reply, 'btn btn-sm'], ['replyAll', 'Reply all', MI.replyAll], ['forward', 'Forward', MI.forward]].map(([k, l, ic, cls = 'btn btn-sm btn-ghost']) => `<button type="button" class="${cls}" data-mx-act="${k}" aria-label="${esc(tr(l))}" title="${esc(tr(l))}">${ic}<span aria-hidden="true">${tr(l)}</span></button>`).join('')}
       ${canSpam(t) ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-spam aria-label="${esc(tr('Spam'))}" title="${esc(tr('Spam: this email and every other one from {who}', { who: t.sender.from_addr }))}">${MI.spam}<span aria-hidden="true">${tr('Spam')}</span></button>` : ''}
@@ -587,6 +587,8 @@ export async function mailView(app, switcher) {
   const MENUS = ['.mx-later', '.mx-more', '[data-mx-log]'], same = !!sel && drawnFor === sel.id, wasOpen = same ? MENUS.filter((m) => $(m, app)?.open) : [];
   drawnFor = sel ? sel.id : null;
   // The search box keeps what is being typed when the list redraws under it (a new email in the middle of a word).
+  const oldName = $('#mx-made-name', app);
+  const renameSelection = oldName && document.activeElement === oldName ? [oldName.selectionStart, oldName.selectionEnd] : null;
   const oldQ = $('#mx-q', app), typing = oldQ && document.activeElement === oldQ ? { v: oldQ.value, at: [oldQ.selectionStart, oldQ.selectionEnd] } : null;
   if (typing) clearTimeout(oldQ._t);
   app.innerHTML = `
@@ -634,6 +636,11 @@ export async function mailView(app, switcher) {
       row.focus({ preventScroll: true });
       scrollBy(0, row.getBoundingClientRect().top - mxReturn.top);
     }
+  }
+  if (same && renameSelection) {
+    const field = $('#mx-made-name', app);
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(...renameSelection);
   }
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
   if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
@@ -787,9 +794,25 @@ export async function mailView(app, switcher) {
     };
     $('[data-mx-project]', read)?.addEventListener('click', (e) => startProject(e.currentTarget, t.sender.id, t.ms, false));
     $$('[data-mx-one]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) startProject(b, m.id, [m], true); }));
-    $('[data-mx-made]', read)?.addEventListener('submit', async (e) => {
-      e.preventDefault(); const name = e.currentTarget.name.value.trim(); if (!name) return;
-      try { if (name !== made.name) await store.updateProject(made.id, { name }); made = null; toast(tr('Project name saved.'), { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    // Saving attachments triggers live refreshes while the project name is being edited.
+    const rename = $('[data-mx-made]', read), created = made;
+    rename?.addEventListener('input', () => { created.editName = rename.elements.namedItem('name').value; });
+    rename?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = rename.elements.namedItem('name').value.trim();
+      if (!name || created.saving) return;
+      created.saving = true; rename.elements.namedItem('name').readOnly = true; $('button', rename).disabled = true;
+      try {
+        if (name !== created.name) await store.updateProject(created.id, { name });
+        if (made === created) made = null;
+        toast(tr('Project name saved.'), { tone: 'ok' });
+        await again();
+      } catch (err) {
+        created.saving = false;
+        const form = made === created && $('[data-mx-made]', app);
+        if (form) { form.elements.namedItem('name').readOnly = false; $('button', form).disabled = false; }
+        toast(tr(err.message), { tone: 'error' });
+      }
     });
     // The quotation in force, attached to our answer (0083).
     // The yes came in this email (0086): a person says which quotation, the server keeps the email's date and address.
@@ -797,6 +820,7 @@ export async function mailView(app, switcher) {
       const b = e.currentTarget; b.disabled = true;
       try {
         const offers = (await Promise.all(t.projects.map(async (pid) => ({ pid, d: await currentOffer(pid) })))).filter((x) => x.d?.approval === 'pending');
+        if ($('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
         b.closest('details')?.removeAttribute('open');
         if (!offers.length) { toast(tr('No quotation on this project is waiting for the client’s answer.'), { tone: 'error' }); return; }
         const pick = await askText(tr('Record that the client accepts the quotation?'), [], { text: false, note: tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.'), choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
@@ -819,6 +843,7 @@ export async function mailView(app, switcher) {
       const b = e.currentTarget; b.disabled = true;
       try {
         const offers = (await Promise.all(t.projects.map(async (pid) => ({ pid, d: await currentOffer(pid) })))).filter((x) => x.d);
+        if ($('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
         const go = async ({ pid, d }) => { claim('reply'); await compose({ mode: 'reply', m: target, pid, thread: t.id, threadIds: ids, lead: offerText(d), attach: [d.id] }); };
         if (offers.length === 1) { await go(offers[0]); return; }
         if (offers.length) {
@@ -880,8 +905,11 @@ export async function mailView(app, switcher) {
     });
     // Who answers: the newest email carries it; the new person hears about it (0061).
     $('[data-mx-owner]', read)?.addEventListener('change', async (e) => {
-      const to = e.currentTarget.value || null;
-      try { await store.setMailAssignee(t.ms.map((m) => m.id), to); toast(to ? tr(to === me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: nameOf(to) }) : tr('Nobody answers this email yet.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message)); }
+      const owner = e.currentTarget, to = owner.value || null;
+      owner.disabled = true;
+      try { await store.setMailAssignee(t.ms.map((m) => m.id), to); toast(to ? tr(to === me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: nameOf(to) }) : tr('Nobody answers this email yet.'), { tone: 'ok' }); t.assignee = to; }
+      catch (err) { owner.value = t.assignee || ''; toast(tr(err.message), { tone: 'error' }); }
+      finally { owner.disabled = false; }
     });
     // Someone else is writing a reply here (0061); a failed look is said, not taken for "nobody" (0084).
     const showReplying = async (rows) => {

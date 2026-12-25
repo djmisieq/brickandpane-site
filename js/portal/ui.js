@@ -8,7 +8,7 @@ import {
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
 import { ICON } from './icons.js';
-import { invalid, clearForm } from './flows.js';
+import { invalid, clearForm, clearInvalid } from './flows.js';
 import { askDecision, recordButton, agreedLine } from './decide.js';
 
 const ADMIN = 'admin.html';
@@ -474,7 +474,9 @@ export function bindDetail(root, d, refresh) {
   // Live updates re-render the whole panel. Keep the chosen mode and the draft, or an internal note
   // the staff member is writing would silently flip modes. Staff start on an internal note (audit K6, 24.11.2026):
   // a call note typed on the phone must never reach the client by default; writing to the client is one deliberate tap.
-  const draft = composerDrafts.get(d.project.id) || { mode: composer && $('input[name="mode"]', composer) ? 'internal' : 'client', body: '' };
+  // A reply from the inbox changes the audience. Never carry staff-only text into a client reply.
+  const staffComposer = !!(composer && $('input[name="mode"]', composer));
+  const draft = composerDrafts.get(d.project.id) || { mode: staffComposer ? 'internal' : 'client', internal: '', client: '' };
   const setMode = (internal) => {
     composer.dataset.mode = internal ? 'internal' : 'client';
     const radio = $(`input[name="mode"][value="${internal ? 'internal' : 'client'}"]`, composer);
@@ -486,16 +488,21 @@ export function bindDetail(root, d, refresh) {
     composer.body.placeholder = tr(internal ? 'Internal note — staff only…' : (radio ? 'Write to the client…' : 'Write a message…'));
   };
   if (composer) {
-    composer.body.value = draft.body;
+    composer.body.value = draft[staffComposer ? draft.mode : 'client'];
     if ($('input[name="mode"]', composer)) setMode(draft.mode === 'internal');
   }
   composer?.addEventListener('change', (e) => {
     if (e.target.name !== 'mode') return;
-    draft.mode = e.target.value === 'internal' ? 'internal' : 'client';
+    const mode = e.target.value === 'internal' ? 'internal' : 'client';
+    if (mode === draft.mode) return;
+    draft[draft.mode] = composer.body.value;
+    draft.mode = mode;
+    clearInvalid(composer.body);
+    composer.body.value = draft[mode];
     composerDrafts.set(d.project.id, draft);
     setMode(draft.mode === 'internal');
   });
-  composer?.addEventListener('input', (e) => { if (e.target.name === 'body') { draft.body = e.target.value; composerDrafts.set(d.project.id, draft); } });
+  composer?.addEventListener('input', (e) => { if (e.target.name === 'body') { draft[staffComposer ? draft.mode : 'client'] = e.target.value; composerDrafts.set(d.project.id, draft); } });
   composer?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; const body = f.body.value.trim();
     const internal = f.dataset.mode === 'internal';
@@ -503,12 +510,17 @@ export function bindDetail(root, d, refresh) {
     // One click, one message: the button stays off until the first send finishes.
     const btn = $('button[type=submit]', f); if (btn?.disabled) return; const label = btn?.textContent; if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = tr('Sending…'); }
     try {
-      await store.addMessage(d.project.id, body, internal); f.body.value = ''; draft.body = ''; composerDrafts.set(d.project.id, draft);
+      const sentMode = internal ? 'internal' : 'client';
+      await store.addMessage(d.project.id, body, internal);
+      // A new draft may already be underway while the save completes.
+      if (draft[sentMode].trim() === body) draft[sentMode] = '';
+      if (f.dataset.mode === sentMode && f.body.value.trim() === body) f.body.value = '';
+      composerDrafts.set(d.project.id, draft);
       const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => m.user.full_name || m.user.email).filter(Boolean);
       const staffSide = !!$('input[name="mode"]', f) || d.viewer === 'staff';
       toast(internal ? tr('Internal note saved. Only the team sees it.') : staffSide ? (clients.length ? tr('Sent to: {who}.', { who: clients.join(', ') }) : tr('Saved: the client sees it once they have an account.')) : tr('Sent to: {who}.', { who: d.project.assignee?.full_name || 'Brick & Pane' }), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
-    finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (label) btn.textContent = label; } }
+    finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (label && (f.dataset.mode === 'internal') === internal) btn.textContent = label; } }
   });
   $('[data-client-upload]', root)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const form = e.currentTarget, files = [...form.files.files]; if (!files.length) return;

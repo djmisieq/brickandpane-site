@@ -299,7 +299,12 @@ export async function projectView(app, id, ctx) {
   const again = closeSheet({ keep: true }); // a live redraw: the sheet that was open opens again on the new page
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
   const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1]; // a link to a tab, e.g. a document found by the search
-  if (wantTab && wantTab !== activeTab) { activeTab = wantTab; history.replaceState(history.state, '', location.hash.replace(/[?&]tab=\w+/, '')); }
+  if (wantTab && TABS.some(([tab]) => tab === wantTab)) {
+    activeTab = wantTab;
+    const [path, query] = location.hash.split('?'), params = new URLSearchParams(query);
+    params.delete('tab');
+    history.replaceState(history.state, '', path + (params.size ? `?${params}` : ''));
+  }
   const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
     loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
   const nameOf = await names();
