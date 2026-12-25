@@ -148,12 +148,14 @@ export function newDialog(user, kind = 'project') {
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try {
       const id = await store.createProject({ name: f.name.value.trim(), location: f.location.value.trim(), brief: f.brief.value.trim(), systems: [] }, [], []);
-      await store.updateProject(id, { assignee_id: f.am?.value || user.id }).catch(() => {});
+      const errors = [];
+      const failed = (label) => (err) => { errors.push(`${tr(label)} · ${tr(err.message) || tr('Something went wrong. Please try again.')}`); };
+      await store.updateProject(id, { assignee_id: f.am?.value || user.id }).catch(failed('Account manager'));
       if (f.who.value.trim() && store.savePerson) {
-        const pe = await store.savePerson({ full_name: f.who.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() }).catch(() => null);
-        if (pe && store.linkPerson) await store.linkPerson(id, pe.id, 'decision', true).catch(() => {});
+        const pe = await store.savePerson({ full_name: f.who.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() }).catch(failed('Contact'));
+        if (pe && store.linkPerson) await store.linkPerson(id, pe.id, 'decision', true).catch(failed('Contact'));
       }
-      d.close(); toast(tr('Project created.'), { tone: 'ok' }); location.hash = `#/p/${id}`;
+      d.close(); toast([tr('Project created.'), ...errors].join(' '), { tone: errors.length ? 'error' : 'ok' }); location.hash = `#/p/${id}`;
     } catch (err) { btn.disabled = false; invalid(f, tr(err.message)); }
   });
   $('[data-new="enquiry"]', d).addEventListener('submit', async (e) => {
@@ -163,8 +165,9 @@ export function newDialog(user, kind = 'project') {
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try { const id = await store.addRequest({ name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), company: f.company.value.trim(), location: f.location.value.trim(), message: f.message.value.trim() });
       // Somebody owns it from the start (BP-R3-17): a task to answer it, for the person chosen.
-      if (store.addTask) await store.addTask({ title: tr('Answer the enquiry from {name}', { name: f.name.value.trim() }), kind: 'call', request_id: id, due_on: new Date().toISOString().slice(0, 10), assignee_id: f.am.value || user.id }).catch(() => {});
-      d.close(); toast(tr('Enquiry added.'), { tone: 'ok' }); location.hash = `#/enquiries/${id}`; }
+      let taskError = '';
+      if (store.addTask) await store.addTask({ title: tr('Answer the enquiry from {name}', { name: f.name.value.trim() }), kind: 'call', request_id: id, due_on: isoDay(), assignee_id: f.am.value || user.id }).catch((err) => { taskError = ` ${tr('Task')} · ${tr(err.message) || tr('Something went wrong. Please try again.')}`; });
+      d.close(); toast(tr('Enquiry added.') + taskError, { tone: taskError ? 'error' : 'ok' }); location.hash = `#/enquiries/${id}`; }
     catch (err) { btn.disabled = false; invalid(f, tr(err.message)); }
   });
   const task = $('[data-new="task"]', d);

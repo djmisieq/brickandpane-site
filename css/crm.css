@@ -1604,7 +1604,7 @@ body.crm .mx-more-m .ico{width:18px;height:18px;flex:none}
 body.crm .mx-pin{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding:12px 20px;background:var(--crm-bg);border-bottom:1px solid var(--card-line)}
 body.crm .mx-pin[hidden]{display:none}
 body.crm .mx-pin .linker{flex:1 1 240px;margin:0}
-body.crm .mx-msgs{display:grid}
+body.crm .mx-msgs{display:grid;grid-template-columns:minmax(0,1fr)}
 body.crm .mx-msg+.mx-msg{border-top:1px solid var(--card-line)}
 body.crm .mx-msg-h{display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"av from when" "av to to";column-gap:12px;row-gap:2px;padding:14px 20px;cursor:pointer;list-style:none}
 body.crm .mx-msg-h::-webkit-details-marker{display:none}
@@ -1619,7 +1619,7 @@ body.crm .mx-msg[open] .mx-msg-snip{display:none}
 /* Keep previews short, but let staff verify the full addresses before replying. */
 body.crm .mx-msg[open] :is(.mx-msg-from,.mx-msg-to),body.crm .mx-msg-meta{white-space:normal;overflow-wrap:anywhere}
 body.crm .mx-msg[open]>.mx-msg-h:hover{background:transparent}
-body.crm .mx-msg-b{padding:0 20px 18px 68px;display:grid;gap:12px}
+body.crm .mx-msg-b{padding:0 20px 18px 68px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 body.crm .mx-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9375rem;line-height:1.6;max-width:72ch;color:var(--ink)}
 body.crm .mx-text a,body.crm .mx-quote-b a{color:var(--accent)}
 body.crm .mx-quote>summary{display:inline-grid;place-items:center;width:34px;height:20px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.6875rem;letter-spacing:.1em;cursor:pointer;list-style:none}
@@ -1663,7 +1663,7 @@ body.crm .mx-msg:last-child .mx-msg-acts{display:none}
 body.crm .mx-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 body.crm .mx-chip{display:inline-flex;align-items:center;gap:10px;max-width:min(100%,320px);min-height:44px;padding:6px 12px 6px 6px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;font-size:.8125rem;cursor:pointer;text-align:left;transition:border-color .15s,background-color .15s,box-shadow .15s}
 body.crm .mx-chip:hover{border-color:var(--ctrl-line);background:var(--ctrl-hover);box-shadow:var(--shadow-1)}
-body.crm .mx-chip-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+body.crm .mx-chip-n{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.35;font-weight:600}
 body.crm .mx-chip-s{flex:none;color:var(--muted);font-size:.75rem}
 body.crm .mx-fb{flex:none;display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 4px;border-radius:6px;font-size:.625rem;font-weight:800;letter-spacing:.03em;color:#fff;background:#4e4a44}
 body.crm .mx-fb-pdf{background:#b5402f}
@@ -1721,16 +1721,21 @@ body.crm .mx-c-text textarea:focus{outline:2px solid var(--accent);outline-offse
 body.crm .mx-c-project{margin:8px 0 0;padding-top:12px;border-top:1px solid var(--card-line)}
 body.crm .mx-c-project .linker{margin:0}
 body.crm .mx-atts{margin:14px 0 0;padding:12px 14px;border:1px solid var(--card-line);border-radius:var(--r-m);background:var(--crm-bg);min-width:0}
-body.crm .mx-atts legend{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:.875rem;font-weight:700}
+body.crm .mx-atts legend{display:flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:8px;padding:0 6px;font-size:.875rem;font-weight:700}
 body.crm .mx-atts legend .ico{width:16px;height:16px}
 body.crm .mx-att-g{margin:8px 0 4px;font-size:.75rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-body.crm .mx-att-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+body.crm .mx-att-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 body.crm .mx-att-opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 10px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card);cursor:pointer}
 body.crm .mx-att-opt:has(input:checked){border-color:var(--accent);background:var(--tint-accent)}
 body.crm .mx-att-opt input{flex:none;width:18px;height:18px;accent-color:var(--accent)}
 body.crm .mx-att-opt .mx-fb{min-width:28px;height:28px}
-body.crm .mx-att-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;font-weight:600}
-body.crm .mx-att-s{flex:none;font-size:.75rem;color:var(--muted)}
+body.crm .mx-att-n{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35;font-size:.875rem;font-weight:600}
+body.crm .mx-att-s{max-width:40%;overflow-wrap:anywhere;font-size:.75rem;color:var(--muted)}
+@media (max-width:480px){
+  body.crm .mx-att-opt{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:2px 8px;padding-block:8px}
+  body.crm .mx-att-opt :is(input,.mx-fb){grid-row:span 2}
+  body.crm .mx-att-s{grid-column:3;max-width:none}
+}
 body.crm .mx-att-hint{margin:10px 0 0}
 body.crm .mx-warn{margin:10px 0 0;padding:10px 12px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.8125rem;font-weight:600;list-style:none}
 body.crm ul.mx-warn{display:grid;gap:4px}
@@ -1854,14 +1859,18 @@ body.crm .pay-warn{margin:0 16px 10px;padding:10px 12px;border-radius:var(--r-s)
 body.crm .pay-mini input[type=date]{min-height:32px;padding:0 6px;font-size:.8125rem}
 
 /* Record lifecycle (0068): document actions, the danger item, the short question. */
-body.crm .doc-vis{display:inline-flex;align-items:center;gap:4px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .doc-vis{display:inline-flex;align-items:center;gap:8px;min-height:var(--ctl-h-sm);padding:4px 10px;border-radius:var(--r-s);font-size:.8125rem;color:var(--ink-2);background:var(--track);cursor:pointer}
+body.crm .doc-vis:has(input:checked){background:var(--c-info-bg);color:var(--c-info-fg);font-weight:600}
+body.crm .doc-vis input{width:18px;height:18px;accent-color:var(--accent)}
+body.crm .doc-main,body.crm .doc-open{min-width:0;max-width:100%;overflow-wrap:anywhere}
+body.crm .doc-open{min-height:var(--ctl-h-sm)}
 body.crm .ph-menu .ph-sep{border:0;border-top:1px solid var(--card-line);margin:6px 0}
 body.crm .ph-menu .is-danger{color:var(--c-danger-fg,#a1261b)}
 body.crm dialog.ask-text input{width:100%;margin:0 0 14px}
 
 /* Mail tools (0069): save a file to the project, upload from the computer, templates, printing a conversation. */
-body.crm .mx-chips li{display:inline-flex;align-items:center;gap:2px}
-body.crm .mx-chip-save{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink-2);cursor:pointer}
+body.crm .mx-chips li{display:inline-flex;max-width:100%;min-width:0;align-items:center;gap:6px}
+body.crm .mx-chip-save{flex:none;display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--card-line);border-radius:999px;background:var(--card);color:var(--ink-2);cursor:pointer}
 body.crm .mx-chip-save:hover{color:var(--accent);border-color:var(--accent)}
 body.crm .mx-att-up{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}

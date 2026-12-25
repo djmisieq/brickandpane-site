@@ -179,6 +179,7 @@ export function draftList() {
 const fullText = () => tr('You have 30 drafts, the most we keep. The newest one stays in this browser only: send or discard another to make room.');
 const said = (out) => { if (out === 'failed') toast(tr('The draft could not be discarded: the connection failed. Try again.'), { tone: 'error' }); else if (out === 'newer') toast(tr('This draft was changed in another window meanwhile. That version stays in Drafts.'), { tone: 'error' }); else toast(tr('Draft discarded.')); };
 
+const uploading = new WeakSet();
 const docsOf = new Map(); // project id → its documents (those with a file)
 async function loadDocs(pid) {
   if (!pid) return [];
@@ -450,6 +451,16 @@ function draw() {
 }
 function bindAtts(panel) {
   const mine = st;
+  const showUpload = () => {
+    const busy = uploading.has(mine);
+    const review = $('[data-mx-review]', panel);
+    const input = $('[data-mx-upload]', panel);
+    if (!review || !input) return;
+    review.disabled = input.disabled = busy;
+    review.setAttribute('aria-busy', String(busy));
+    review.textContent = tr(busy ? 'Uploading attachments…' : 'Review and send');
+  };
+  showUpload();
   // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
   // Said before the file window opens, not after a file has been picked.
   $('[data-mx-upload]', panel)?.addEventListener('click', (e) => {
@@ -463,15 +474,28 @@ function bindAtts(panel) {
     if (!files.length) return;
     if (!st.project_id) { toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' }); return; }
     const big = files.find((f) => f.size > 50e6); if (big) { toast(tr('{name} is over 50 MB.', { name: big.name }), { tone: 'error' }); return; }
+    const pid = st.project_id;
+    uploading.add(st); showUpload();
     try {
-      const ext = (n) => (/\.(pdf)$/i.test(n) ? 'other' : 'other');
-      await store.uploadFiles(st.project_id, files, { kind: ext(files[0].name), visible: false });
-      docsOf.delete(st.project_id);
-      const docs = await loadDocs(st.project_id);
-      files.forEach((f) => { const d = docs.find((x) => x.title === f.name); if (d) st.picks[`doc:${d.id}`] = true; });
-      changed(st); if (st === now()) redrawAtts(panel);
+      const ids = await store.uploadFiles(pid, files, { kind: 'other', visible: false });
+      docsOf.delete(pid);
+      const docs = await loadDocs(pid);
+      // Different revisions often have identical filenames. Only attach the new records.
+      if (st !== now() || st.dead || st.project_id !== pid || st.step !== 'edit' ||
+          ids?.length !== files.length || !ids.every((id) => docs.some((doc) => doc.id === id))) {
+        toast(tr('Files saved in Documents, but not attached.'), { tone: 'error' });
+        return;
+      }
+      ids.forEach((id) => { st.picks[`doc:${id}`] = true; });
+      changed(st);
       toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
-    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    } catch (err) {
+      docsOf.delete(pid);
+      toast(tr(err.message), { tone: 'error' });
+    } finally {
+      uploading.delete(st);
+      if (st === now() && st.step === 'edit' && panel.isConnected) { showUpload(); redrawAtts(panel); }
+    }
   });
   $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; const slot = $('[data-mx-atts-slot]', panel); slot.innerHTML = attsHtml(docsNow); bindAtts(panel); });
   $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; changed(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
@@ -601,6 +625,7 @@ async function portalAudience(pid) {
 }
 async function toReview() {
   const f = $('[data-mx-form]', wrap), d = st; if (!f) return;
+  if (uploading.has(d)) { toast(tr('Uploading attachments…')); return; }
   clearForm(f);
   if (!commitTyped(f)) return;
   if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
@@ -610,13 +635,13 @@ async function toReview() {
   if (st.askProject && st.askedProject == null && !st.project_id) { const box = $('[data-mx-askp]', wrap); box?.classList.add('is-invalid'); box?.scrollIntoView({ block: 'center' }); $('input', box)?.focus({ preventScroll: true }); toast(tr('Choose the project this email is about, or “None of them”.'), { tone: 'error' }); return; }
   const pid = st.project_id, revision = st.send_id;
   const [docs, projSet] = await Promise.all([loadDocs(pid), projectAddrs(pid)]);
-  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || !f.isConnected) return;
+  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || uploading.has(d) || !f.isConnected) return;
   docsNow = docs;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   // The email recipients establish eligibility, but the whole project can read the copy.
   const readers = pid && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(pid, [...st.to, ...st.cc]).catch(() => null) : [];
   const audience = readers?.length ? await portalAudience(pid) : null;
-  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || !f.isConnected) return;
+  if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || uploading.has(d) || !f.isConnected) return;
   st.toPortal = false;
   st.portalOwner = audience?.owner;
   st.portalKey = audience?.key;

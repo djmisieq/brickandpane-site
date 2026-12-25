@@ -4,6 +4,10 @@ export const LANG = document.documentElement.lang === 'pl' ? 'pl' : 'en';
 export const locale = LANG === 'pl' ? 'pl-PL' : 'en-GB';
 
 const PL = {
+  'Uploading attachments…': 'Przesyłanie załączników…',
+  'Files saved in Documents, but not attached.': 'Pliki zapisano w dokumentach, ale nie załączono ich do wiadomości.',
+  'The client can approve this file once it is visible to them.': 'Klient będzie mógł zatwierdzić plik, gdy go udostępnisz.',
+  'Uploading…': 'Przesyłanie…',
   // ---------- dashboard ----------
   'Back to projects': 'Wróć do projektów',
   'Your orders': 'Twoje zamówienia',

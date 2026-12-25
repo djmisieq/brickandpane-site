@@ -354,6 +354,8 @@ export async function projectView(app, id, ctx) {
   // CRM UI 3 — E: on a phone the tasks (the day's work) come first, before the status and the feed.
   const phone = isPhone();
   const tasksFold = fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks);
+  // Keep the actual file input through tab changes and live redraws, only on the same project.
+  const previousUpload = $('[data-doc]', app);
   app.innerHTML = `
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Projects')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
@@ -451,7 +453,7 @@ export async function projectView(app, id, ctx) {
             <button class="btn btn-sm btn-ghost" type="submit">${tr('Save')}</button>
           </form>`)}
 
-          ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc novalidate>
+          ${fold('doc', tr('Share a document'), `<form class="fold-body" data-doc data-upload-project="${esc(id)}" novalidate>
             <div class="field"><label for="ctl-file">${tr('File')}</label><input id="ctl-file" name="file" type="file" required aria-describedby="ctl-file-h"><span class="hint" id="ctl-file-h">${tr('Up to 50 MB a file. For email, 10 MB in all is the safe size.')}</span></div>
             <div class="field-row">
               <div class="field"><label for="ctl-kind">${tr('Type')}</label><select id="ctl-kind" name="kind">${Object.entries(DOC_KINDS).filter(([k]) => k !== 'client_upload').map(([k, v]) => `<option value="${k}" ${k === 'other' ? 'selected' : ''}>${esc(tr(v))}</option>`).join('')}</select></div>
@@ -461,6 +463,7 @@ export async function projectView(app, id, ctx) {
             <div class="field"><label for="ctl-amt">${tr('Quotation amount (£, ex VAT)')}</label><input id="ctl-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" placeholder="${tr('For quotations')}"></div>
             <label class="consent"><input type="checkbox" name="approval"> <span>${tr('Needs the client’s approval')}</span></label>
             <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client')}</span></label>
+            <p class="hint" data-approval-hint hidden role="status">${tr('The client can approve this file once it is visible to them.')}</p>
             <button class="btn btn-sm" type="submit">${tr('Upload')}</button>
           </form>`)}
 
@@ -482,6 +485,7 @@ export async function projectView(app, id, ctx) {
       </div>
     </div>`;
 
+  if (previousUpload?.dataset.uploadProject === id) $('[data-doc]', app).replaceWith(previousUpload);
   // Project tabs redraw the side controls too. Keep unsaved tasks and calls on this card only.
   const redraw = async () => {
     const drafts = $$('[data-task-add], [data-task-log]', app).map((form) => ({
@@ -621,7 +625,14 @@ export async function projectView(app, id, ctx) {
     try { await store.updateProject(p.id, { name }); toast(tr('Renamed.'), { tone: 'ok', undo: () => store.updateProject(p.id, { name: p.name }) }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   // Documents (BP-K-16/55/45): who sees it, delete with a way back, withdraw a quotation with a reason.
-  $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => { try { await store.updateDocument(c.dataset.docVis, { visible_to_client: c.checked }); toast(tr(c.checked ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' }); } catch (err) { c.checked = !c.checked; toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => {
+    const visible = c.checked; c.disabled = true;
+    try {
+      await store.updateDocument(c.dataset.docVis, { visible_to_client: visible });
+      toast(tr(visible ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' });
+    } catch (err) { c.checked = !visible; toast(tr(err.message), { tone: 'error' }); }
+    finally { c.disabled = false; }
+  }));
   $$('[data-restore-doc]', app).forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try {
@@ -759,11 +770,29 @@ export async function projectView(app, id, ctx) {
       closeSheet(); toast(tr(on ? 'Saved: waiting on {who}.' : 'Saved: our move.', { who: tr(WAITING[on] || '') }), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
-  $('[data-doc]', app).addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget; const file = f.file.files[0]; if (!file) return invalid(f.file, tr('Choose the file first.')); if (file.size > 50e6) return invalid(f.file, tr('{name} is over 50 MB.', { name: file.name }));
-    const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible: f.visible.checked }); closeSheet(); toast(tr(f.visible.checked ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal; no email has gone.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
-  });
+  const uploadForm = $('[data-doc]', app);
+  uploadForm.onchange = () => {
+    $('[data-approval-hint]', uploadForm).hidden = !uploadForm.approval.checked || uploadForm.visible.checked;
+  };
+  uploadForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, file = f.file.files[0], btn = $('button[type="submit"]', f);
+    if (btn.disabled) return;
+    if (!file) return invalid(f.file, tr('Choose the file first.'));
+    if (file.size > 50e6) return invalid(f.file, tr('{name} is over 50 MB.', { name: file.name }));
+    if (f.amount.validity.badInput || f.amount.validity.rangeUnderflow) return invalid(f.amount, tr('Enter the amount.'));
+    const visible = f.visible.checked;
+    const fields = $$('input, select, button[type="submit"]', f);
+    fields.forEach((field) => { field.disabled = true; });
+    btn.textContent = tr('Uploading…');
+    try {
+      await store.uploadFiles(id, [file], { kind: f.kind.value, version: f.version.value.trim(), title: f.title.value.trim(), amount: f.amount.value, approval: f.approval.checked, visible });
+      f.reset(); f.onchange();
+      if (f.classList.contains('e-sheet')) closeSheet();
+      toast(tr(visible ? ((d.members || []).some((m) => m.user && m.user.role !== 'staff') ? 'Shared: the client sees it in the portal; no email has gone.' : 'Shared: the client will see it once they have an account.') : 'Added to Documents (team only).'), { tone: 'ok' });
+    } catch (err) { delete f.dataset.saving; toast(tr(err.message), { tone: 'error' }); }
+    finally { fields.forEach((field) => { field.disabled = false; }); btn.textContent = tr('Upload'); }
+  };
   const iso = (v) => (v ? new Date(`${v}T09:00:00`).toISOString() : null);
   $('[data-dates]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;

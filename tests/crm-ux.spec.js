@@ -97,3 +97,22 @@ test('Editing the project in a reply cannot silently file it under the old proje
   await expect(project).toHaveAttribute('aria-invalid','true');
   await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
 });
+
+test('Uploading a revision selects its own document even with identical filenames', async ({page}) => {
+  await page.goto('/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('[data-mx-new]').click();
+  await page.locator('.mx-c-project [data-linker-input]').fill('Dulwich');
+  await page.locator('.mx-c-project [role=option]').first().click();
+  const upload = page.locator('[data-mx-upload]');
+  const picks = page.locator('[data-pick^="doc:"]:checked');
+  for (const revision of ['first', 'second']) {
+    await upload.setInputFiles({name:'revised.pdf',mimeType:'application/pdf',buffer:Buffer.from(revision)});
+    await expect(picks).toHaveCount(1);
+    const latest = await page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).documents.at(-1));
+    expect(latest.visible_to_client).toBeFalsy();
+    await expect(picks).toHaveAttribute('data-pick', 'doc:' + latest.id);
+    await picks.click();
+    await expect(picks).toHaveCount(0);
+  }
+});
