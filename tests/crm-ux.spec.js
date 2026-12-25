@@ -37,3 +37,14 @@ test('New person continues to the selected company and focuses the form', async 
   await expect(page.locator('[data-person-add] input').first()).toBeFocused();
   await expect(page).not.toHaveURL(/new=person/);
 });
+
+test('Mailbox controls have names and Escape restores focus', async ({page}) => {
+  await page.goto('/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  const settings = page.getByRole('button', {name:'Mailboxes and contacts',exact:true});
+  await settings.click();
+  await expect(page.locator('#mx-settings')).toBeVisible();
+  await page.locator('[data-mx-settings-close]').press('Escape');
+  await expect(settings).toBeFocused();
+  await expect(settings).toHaveAttribute('aria-expanded','false');
+});

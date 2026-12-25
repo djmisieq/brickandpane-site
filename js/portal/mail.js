@@ -568,6 +568,8 @@ export async function mailView(app, switcher) {
   const previousList = $('.mx-list', app), filterKey = JSON.stringify(vs);
   const scroll = previousList?.dataset.filters === filterKey ? previousList.scrollTop : 0;
   const onRow = document.activeElement?.closest?.('.mx-list .mx-row')?.dataset.thread; // the keyboard stays on its row when the list redraws
+  const filter = document.activeElement?.closest?.('.mx-tools button, .mx-queues button');
+  const filterAttr = filter?.getAttributeNames().find((name) => name.startsWith('data-mx-'));
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
   const boxesSeg = [['', tr('All')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
   const count = (skip, f) => all.filter((t) => matches(t, { skip }) && f(t)).length;
@@ -592,10 +594,10 @@ export async function mailView(app, switcher) {
       <div class="dash-head mx-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div>
         <div class="mx-head-acts"><span class="mx-sync note" title="${esc(tr('Read from Zimbra every 5 minutes'))}">${lastRun ? esc(tr('Checked {ago}', { ago: ago(lastRun) })) : ''}</span>
           <button type="button" class="btn btn-sm btn-ghost" data-mx-sync aria-label="${esc(tr('Check the mailboxes now'))}" title="${esc(tr('Check the mailboxes now'))}">${MI.undo}<span>${tr('Refresh')}</span></button>${resumeBtn()}
-          <button type="button" class="btn btn-sm btn-ghost mx-set-btn" data-mx-settings aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}<span>${tr('Mailboxes and contacts')}</span></button>
+          <button type="button" class="btn btn-sm btn-ghost mx-set-btn" data-mx-settings aria-label="${esc(tr('Mailboxes and contacts'))}" title="${esc(tr('Mailboxes and contacts'))}" aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}<span>${tr('Mailboxes and contacts')}</span></button>
           <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
       ${switcher}
-      <section class="mx-settings" id="mx-settings" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
+      <section class="mx-settings" id="mx-settings" aria-label="${esc(tr('Mailboxes and contacts'))}" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
       ${failed ? mailFailedHtml() : ''}
       ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
       <div data-pending-copies></div>
@@ -624,6 +626,7 @@ export async function mailView(app, switcher) {
   listEl.dataset.filters = filterKey;
   listEl.scrollTop = scroll;
   if (onRow) $(`.mx-list .mx-row[data-thread="${CSS.escape(onRow)}"]`, app)?.focus({ preventScroll: true });
+  if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);
   const again = () => mailView(app, switcher);
@@ -645,7 +648,7 @@ export async function mailView(app, switcher) {
   $('[data-mx-older]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; mailLim = Math.min(mailLim + 500, 3000); again(); });
   $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; settingsOpen = false; again(); }));
   $$('[data-mx-held]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.mailUnfetchedChecked(b.dataset.mxHeld); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
-  $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const on = e.currentTarget.checked; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { e.currentTarget.checked = !on; toast(tr(err.message), { tone: 'error' }); } });
+  $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const box = e.currentTarget, on = box.checked; box.disabled = true; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { box.checked = !on; toast(tr(err.message), { tone: 'error' }); } finally { box.disabled = false; } });
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   // On a phone the queues are one row that scrolls sideways: keep the open one in sight.
   const openQ = $('[data-mx-queue].is-on', app); if (openQ) openQ.parentElement.scrollLeft = openQ.offsetLeft - openQ.parentElement.firstElementChild.offsetLeft;
@@ -701,7 +704,14 @@ export async function mailView(app, switcher) {
     finally { b.disabled = false; b.removeAttribute('aria-busy'); }
   });
   $('[data-mx-resume]', app)?.addEventListener('click', () => draftList());
-  $('[data-mx-settings]', app).addEventListener('click', (e) => { settingsOpen = !settingsOpen; e.currentTarget.setAttribute('aria-expanded', String(settingsOpen)); $('#mx-settings', app).hidden = !settingsOpen; if (settingsOpen) $('#mc-match', app)?.focus(); });
+  $('[data-mx-settings]', app).addEventListener('click', (e) => { settingsOpen = !settingsOpen; e.currentTarget.setAttribute('aria-expanded', String(settingsOpen)); $('#mx-settings', app).hidden = !settingsOpen; if (settingsOpen) $('[data-mx-settings-close]', app)?.focus(); });
+
+  $('#mx-settings', app).addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.target.tagName !== 'SELECT') {
+      e.preventDefault();
+      $('[data-mx-settings-close]', app).click();
+    }
+  });
 
   function bindPane(t) {
     const read = $('[data-mx-read]', app);

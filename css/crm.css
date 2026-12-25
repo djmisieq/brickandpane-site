@@ -366,7 +366,7 @@ body.crm #my-work .stat dt{font-size:.75rem;white-space:nowrap;overflow:hidden;t
 body.crm #my-work .stat dd{font-size:1.375rem}
 @media (min-width:768px){body.crm #my-work .stats{min-width:440px}}
 @media (max-width:767px){
-  body.crm #my-work .stat dt{white-space:normal;line-height:1.2;min-height:2.4em}
+  body.crm #my-work .stat dt{white-space:normal;line-height:1.25;overflow-wrap:anywhere}
   body.crm .quick-task input#qt-mw-due{max-width:8.25rem;font-size:.875rem}
 }
 body.crm .mw-tools{display:flex;align-items:center;gap:8px;margin-bottom:16px}
@@ -685,11 +685,20 @@ body.crm .kpeek{top:6px;right:6px;width:30px;height:30px;color:var(--ink-2);box-
   body.crm .board .col{width:calc(100vw - 64px);max-width:340px;max-height:none;scroll-snap-align:start}
   body.crm .kcard{padding:12px 14px 12px 16px}
   body.crm .kcard-name{font-size:.9375rem}
-  /* The board's figures as one sideways strip of small tiles, so the lanes start on the first screen. */
-  body.crm .dash-head>.stats{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-inline:-16px;padding:2px 16px 4px;scrollbar-width:none;width:calc(100% + 32px);max-width:none}
-  body.crm .dash-head>.stats::-webkit-scrollbar{display:none}
-  body.crm .dash-head>.stats .stat{flex:none;min-width:128px;padding:10px 14px}
-  body.crm .dash-head>.stats dd{font-size:1.25rem}
+  /* Keep the counts and monetary totals visible above the project controls. */
+  body.crm .dash-head:has(>dl.stats){row-gap:12px;margin-bottom:16px}
+  body.crm .dash-head>dl.stats{width:100%;margin:0;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.crm .dash-head>dl.stats .stat{padding:8px 10px;overflow-wrap:anywhere}
+  body.crm .dash-head>dl.stats dt{font-size:.75rem;line-height:1.25}
+  body.crm .dash-head>dl.stats dd{font-size:1.25rem;font-variant-numeric:tabular-nums}
+  body.crm .dash-head>dl.stats:has(>.stat:nth-child(5):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+  body.crm .dash-head>dl.stats:has(>.stat:nth-child(5):last-child)>.stat{grid-column:span 2}
+  body.crm .dash-head>dl.stats:has(>.stat:nth-child(5):last-child)>.stat:nth-last-child(-n+2){grid-column:span 3}
+}
+@media (max-width:479px){
+  body.crm #my-work .dash-head>dl.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.crm #my-work .dash-head>dl.stats .stat{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  body.crm #my-work .dash-head>dl.stats dd{margin:0}
 }
 
 /* --- Sheet: tools as pills with icons; a quiet header; rows 40 px with a hover; the chosen cell in blue. --- */
@@ -1518,6 +1527,8 @@ body.crm .mx-toggle.is-on .mx-tn{background:var(--accent);color:#fff}
 
 /* The list and the reading pane. */
 body.crm .mx-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--mx-gap);align-items:start}
+body.crm [data-sync-details]>summary{min-height:32px;padding-block:6px;cursor:pointer;width:fit-content;max-width:100%}
+@media (pointer:coarse){body.crm [data-sync-details]>summary{min-height:44px;padding-block:12px}}
 body.crm .mx-list,body.crm .mx-thread,body.crm .mx-empty-pane{background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
 body.crm .mx-list{overflow:hidden}
 body.crm .mx-rows{list-style:none;margin:0;padding:0}
@@ -1835,7 +1846,7 @@ body.crm .pay-mini{list-style:none;margin:0 16px 8px;padding:0;display:grid;gap:
 body.crm .pay-mini li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 12px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card)}
 body.crm .pay-mini .note{grid-column:1/-1;font-size:.8125rem}
 body.crm .fold>.hint{margin:0 16px 8px}
-body.crm .stat-note{display:block;margin-top:2px;font-size:.75rem;color:var(--ink-2)}
+body.crm .stat-note{display:block;margin-top:2px;font-size:.75rem;line-height:1.35;font-weight:400;color:var(--ink-2)}
 body.crm .pay-warn{margin:0 16px 10px;padding:10px 12px;border-radius:var(--r-s);background:var(--c-danger-bg,#fde8e4);color:var(--c-danger-fg,#8a1f14);border:1px solid var(--c-danger-line,#e5a59a);font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 body.crm .pay-mini input[type=date]{min-height:32px;padding:0 6px;font-size:.8125rem}
 

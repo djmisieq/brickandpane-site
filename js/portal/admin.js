@@ -185,7 +185,8 @@ async function board(asList, app = page) {
   // Archived projects are off the board and the list (0068), behind ?archive=1; the search still finds them.
   const showArchive = route().q.archive === '1', archived = every.filter((p) => p.archived_at);
   const all = every.filter((p) => (showArchive ? p.archived_at : !p.archived_at));
-  const q = queries.board.toLowerCase();
+  const archiveQuery = showArchive ? '?archive=1' : '';
+  const q = queries.board.trim().toLowerCase();
   // Projects audit 26.11.2026: mine or everyone's, and the list sorts by any column.
   const projects = (q ? all.filter((p) => [p.ref, p.name, p.location, clientOf(p)?.full_name, clientOf(p)?.company, p.assignee?.full_name, ...(p.owners || []).map((o) => o.full_name)].join(' ').toLowerCase().includes(q)) : all)
     .filter((p) => !boardMine || looksAfter(p, user.id));
@@ -221,19 +222,20 @@ async function board(asList, app = page) {
           <div class="stat ${open.filter(isOverdue).length ? 'tone-danger' : 'is-zero'}"><dt>${tr('Overdue (with us)')}</dt><dd>${open.filter(isOverdue).length}</dd></div>
           <div class="stat"><dt>${tr('With us')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'us').length}</dd></div>
           <div class="stat"><dt>${tr('Waiting on client')}</dt><dd>${open.filter((p) => stage(p.stage).court === 'you').length}</dd></div>
-          <div class="stat"><dt>${tr('Quotes in play')}</dt><dd>${fmtMoney(sum(quoting))}</dd>${noValue ? `<span class="stat-note" title="${esc(tr('Enter the value in Commercial on the project card.'))}">${esc(tr('{n} without a value', { n: noValue }))}</span>` : ''}</div>
+          <div class="stat"><dt>${tr('Quotes in play')}</dt><dd>${fmtMoney(sum(quoting))}${noValue ? `<span class="stat-note" title="${esc(tr('Enter the value in Commercial on the project card.'))}">${esc(tr('{n} without a value', { n: noValue }))}</span>` : ''}</dd></div>
           <div class="stat"><dt>${tr('Weighted')}</dt><dd>${fmtMoney(sum(quoting, true))}</dd></div>
         </dl>
       </div>
       <div class="board-tools">
         ${viewSwitch(asList ? 'list' : 'board', requests)}
-        <div class="seg" role="group" aria-label="${tr('Show as')}"><a href="#/board" class="${asList ? '' : 'is-on'}" data-as="board">${tr('Board')}</a><a href="#/list" class="${asList ? 'is-on' : ''}" data-as="list">${tr('List')}</a></div>
+        <div class="seg" role="group" aria-label="${tr('Show as')}"><a href="#/board${archiveQuery}" aria-current="${!asList}" class="${asList ? '' : 'is-on'}" data-as="board">${tr('Board')}</a><a href="#/list${archiveQuery}" aria-current="${asList}" class="${asList ? 'is-on' : ''}" data-as="list">${tr('List')}</a></div>
         <div class="seg" role="group" aria-label="${tr('Projects of')}"><button type="button" class="${boardMine ? 'is-on' : ''}" aria-pressed="${boardMine}" data-board-mine="1">${tr('Mine')}</button><button type="button" class="${boardMine ? '' : 'is-on'}" aria-pressed="${!boardMine}" data-board-mine="">${tr('Everyone')}</button></div>
         <label class="visually-hidden" for="crm-q">${tr('Search projects')}</label>
         <input id="crm-q" type="search" placeholder="${tr('Search ref, name, client, location')}" value="${esc(queries.board)}">
         ${asList ? `<label class="visually-hidden" for="list-group">${tr('Group by')}</label><select id="list-group" data-list-group>${Object.entries(GROUPS).map(([k, [l]]) => `<option value="${k}" ${k === group ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select>
           <button type="button" class="btn btn-sm btn-ghost" data-list-csv>${tr('Export CSV')}</button>` : ''}
       </div>
+      ${q || boardMine ? `<p class="note" role="status">${projects.length ? tr('{n} of {all}', { n: projects.length, all: all.length }) : tr('Nothing found.')} <button type="button" class="linkish" data-all-projects>${tr('Show all')}</button></p>` : ''}
       ${asList && group === 'none' ? '<div data-grid-host="projects"></div>' : asList ? `
         <div style="overflow-x:auto"><table class="spec spec-compact crm-table"><thead><tr>${th('ref', 'Ref')}${th('name', 'Project')}${th('client', 'Client')}${th('stage', 'Stage')}${th('am', 'Account manager')}${th('waiting', 'Waiting on')}${th('due', 'Due')}${th('value', 'Value')}${th('updated', 'Updated')}</tr></thead>${grouped.map(([gl, rows]) => `<tbody>${gl == null ? '' : `<tr class="grp-h"><th colspan="9" scope="rowgroup"><span>${esc(gl)}</span> <span class="grp-n">${rows.length}</span><span class="grp-sum">${fmtMoney(sum(rows))}</span></th></tr>`}
           ${rows.map((p) => `<tr class="${isOverdue(p) ? 'is-overdue' : ''}" data-row="${esc(p.id)}"><th scope="row"><a href="#/p/${esc(p.id)}">${esc(p.ref)}</a> <button type="button" class="kpeek kpeek-row" data-peek="${esc(p.id)}" aria-label="${esc(tr('Preview {ref}', { ref: p.ref }))}">${ICON.eye}</button></th><td><a class="row-link" href="#/p/${esc(p.id)}">${esc(p.name)}</a></td><td>${esc(clientName(p))}</td>
@@ -251,6 +253,13 @@ async function board(asList, app = page) {
           return `<section class="col st-${stageTone(s.id)} ${s.court === 'you' ? 'col-you' : ''} ${items.length ? '' : 'col-empty'}" data-stage="${esc(s.id)}" aria-label="${esc(name)}"${items.length ? '' : ` title="${esc(tr('{stage}: no projects', { stage: name }))}"`}><h2 class="col-h"><span class="col-dot" aria-hidden="true"></span><span class="col-t">${esc(name)}</span>${s.court === 'you' ? ` <span class="col-wait" title="${esc(tr('Waiting on client'))}">⏳</span>` : ''} <span class="col-n">${items.length}</span>${val || late ? `<span class="col-sum">${val ? `<span class="col-val">${esc(fmtMoney(val))}</span>` : ''}${late ? `<span class="col-late">${esc(tr('{n} overdue', { n: late }))}</span>` : ''}</span>` : ''}</h2>${items.map(card).join('')}</section>`;
         }).join('')}</div>`}
     </div>`;
+  // A match can sit several screens to the right of the first pipeline stage.
+  const lanes = $('.board', app), hit = $('.col:not(.col-empty)', app);
+  if ((q || boardMine) && lanes && hit) lanes.scrollLeft = hit.offsetLeft - lanes.firstElementChild.offsetLeft;
+  $('[data-all-projects]', app)?.addEventListener('click', async () => {
+    queries.board = ''; boardMine = false;
+    await board(asList, app); $('#crm-q', app)?.focus({ preventScroll: true });
+  });
   // The stage knows only whose move the stage is; an email or a portal message we owe an answer to is said on the card.
   waitingNow().then(({ threads, portal }) => {
     const since = new Map(); [...threads.flatMap((t) => t.projects.map((id) => [id, t.since, t.late])), ...portal.map((x) => [x.project_id, x.at, portalLate(x)])].forEach(([id, at, late]) => { const o = since.get(id); since.set(id, { at: !o || at < o.at ? at : o.at, late: late || !!o?.late }); });
@@ -273,7 +282,10 @@ async function board(asList, app = page) {
   $$('[data-cell-due]', app).forEach((i) => i.addEventListener('change', async () => { try { await store.updateProject(i.dataset.cellDue, { due_at: i.value ? new Date(`${i.value}T17:00:00`).toISOString() : null }); toast(tr('Due date saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-peek]', app).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); peekProject(b.dataset.peek); }));
   $$('[data-board-mine]', app).forEach((b) => b.addEventListener('click', () => { boardMine = !!b.dataset.boardMine; board(asList, app); }));
-  $('[data-list-group]', app)?.addEventListener('change', (e) => { const v = e.target.value; history.replaceState(null, '', `#/list${v === 'none' ? '' : `?group=${v}`}`); board(true, app); });
+  $('[data-list-group]', app)?.addEventListener('change', (e) => { const params = new URLSearchParams(archiveQuery);
+    if (e.target.value !== 'none') params.set('group', e.target.value);
+    history.replaceState(history.state, '', `#/list${params.size ? '?' + params : ''}`);
+    board(true, app); });
   // CSV of what the list shows now (search, mine and order kept); amounts in £ as plain numbers.
   // Excel audit 28.11.2026: without grouping the list is a spreadsheet (grid.js): edit in the cell, filter, sort, sum.
   const gh = $('[data-grid-host="projects"]', app);
