@@ -702,14 +702,25 @@ export async function mailView(app, switcher) {
     // The quotation in force, attached to our answer (0083).
     // The yes came in this email (0086): a person says which quotation, the server keeps the email's date and address.
     $('[data-mx-accept]', read)?.addEventListener('click', async (e) => {
-      const b = e.currentTarget, from = [...t.ms].reverse().find((m) => m.direction === 'in'); b.disabled = true;
+      const b = e.currentTarget; b.disabled = true;
       try {
         const offers = (await Promise.all(t.projects.map(async (pid) => ({ pid, d: await currentOffer(pid) })))).filter((x) => x.d?.approval === 'pending');
         b.closest('details')?.removeAttribute('open');
         if (!offers.length) { toast(tr('No quotation on this project is waiting for the client’s answer.'), { tone: 'error' }); return; }
-        const pick = await askText(tr('Record that {who} accepts the quotation?', { who: from.from_name || from.from_addr }), [], { text: false, note: tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.'), choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
+        const pick = await askText(tr('Record that the client accepts the quotation?'), [], { text: false, note: tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.'), choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
         if (!pick) return;
-        await store.recordAcceptance(pick.doc, from.id); toast(tr('Acceptance recorded.'), { tone: 'ok' });
+        const pid = offers.find((x) => x.d.id === pick.doc).pid;
+        const messages = [...t.ms].reverse().filter((m) => m.direction === 'in' && (!m.project_id || m.project_id === pid));
+        if (!messages.length) throw new Error(tr('Choose the client’s email that accepts it.'));
+        const proof = await askText(tr('Choose the client’s email that accepts it.'), [], { text: false, choices: [{
+          name: 'mid', label: tr('Email'), value: '', options: [['', '—'], ...messages.map((m) => [m.id,
+            [new Date(m.sent_at).toLocaleString(), m.from_addr, m.subject, (m.body_text || '').slice(0, 120)].join(' · ')])],
+        }] });
+        if (!proof) return;
+        const selected = messages.find((m) => m.id === proof.mid);
+        if (!selected) throw new Error(tr('Choose the client’s email that accepts it.'));
+        if (!await askText(tr('Record that {who} accepts the quotation?', { who: selected.from_addr }), [], { text: false, note: [selected.subject, (selected.body_text || '').slice(0, 500)].join(' — ') })) return;
+        await store.recordAcceptance(pick.doc, selected.id); toast(tr('Acceptance recorded.'), { tone: 'ok' });
       } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
     });
     $('[data-mx-offer-reply]', read)?.addEventListener('click', async (e) => {

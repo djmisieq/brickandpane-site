@@ -707,8 +707,9 @@ export const store = {
   async recordAcceptance(docId, mailId) {
     const s = load(); const u = needStaff(s); const d = s.documents.find((x) => x.id === docId), m = (s.mail || []).find((x) => x.id === mailId);
     if (!d || d.kind !== 'quote' || d.superseded_at || d.approval !== 'pending') throw new Error('This quotation is not waiting for an answer.');
-    if (!m || m.direction !== 'in') throw new Error('Choose the client’s email that accepts it.');
-    d.approval = 'approved'; s.approvals.push({ id: uid(), document_id: docId, project_id: d.project_id, decision: 'approved', comment: `Accepted by email on ${m.sent_at.slice(0, 10)} (${m.from_addr})`, on_behalf: false, actor_id: u.id, created_at: now(), agreed_by: m.from_name || m.from_addr, agreed_how: 'email', agreed_on: m.sent_at.slice(0, 10) });
+    if (!m || m.direction !== 'in' || (m.project_id && m.project_id !== d.project_id) ||
+      !(demoClient(s, d.project_id, m.from_addr) || (s.mailContacts || []).some((c) => c.kind === 'client' && c.project_id === d.project_id && c.match.toLowerCase() === m.from_addr.toLowerCase()))) throw new Error('Choose the client’s email that accepts it.');
+    d.approval = 'approved'; s.approvals.push({ id: uid(), mail_id: mailId, document_id: docId, project_id: d.project_id, decision: 'approved', comment: `Accepted by email on ${m.sent_at.slice(0, 10)} (${m.from_addr})`, on_behalf: false, actor_id: u.id, created_at: now(), agreed_by: m.from_name || m.from_addr, agreed_how: 'email', agreed_on: m.sent_at.slice(0, 10) });
     const pr = s.projects.find((x) => x.id === d.project_id);
     if (['submitted', 'in_review', 'clarification', 'quote_issued'].includes(pr.stage)) { s.events.push({ id: uid(), project_id: pr.id, from_stage: pr.stage, to_stage: 'accepted', note: 'Quotation accepted.', visible_to_client: true, actor_id: null, created_at: now() }); pr.stage = 'accepted'; pr.stage_changed_at = now(); }
     s.tasks ||= []; s.tasks.push({ id: uid(), title: 'Confirm the order with the client', kind: 'call', due_on: null, assignee_id: pr.assignee_id || null, project_id: pr.id, created_at: now(), checklist: [] });

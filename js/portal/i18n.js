@@ -1961,6 +1961,7 @@ const PL_Q1 = {
   "Nobody is waiting for our answer.": "Nikt nie czeka na naszą odpowiedź.",
   "The client accepts the quotation": "Klient akceptuje ofertę",
   "No quotation on this project is waiting for the client’s answer.": "W tym projekcie żadna oferta nie czeka na odpowiedź klienta.",
+  "Record that the client accepts the quotation?": "Zapisać akceptację oferty przez klienta?",
   "Record that {who} accepts the quotation?": "Zapisać, że {who} akceptuje ofertę?",
   "The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.": "Projekt przejdzie na „Zaakceptowana”, a klient zobaczy to w portalu. Ten mail będzie wpisany jako potwierdzenie.",
   "Acceptance recorded.": "Akceptacja zapisana.",

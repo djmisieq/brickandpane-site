@@ -80,6 +80,10 @@ test('portal queue: an acceptance that came by email is recorded from that email
   await expect(dlg).toContainText('accepts the quotation?');
   await expect(dlg.locator('select')).toContainText('Quotation 7');
   await dlg.locator('button[type="submit"], button[value="ok"]').first().click();
+  await dlg.locator('[name=mid]').selectOption('q-0');
+  await dlg.locator('button[type=submit]').click();
+  await expect(dlg).toContainText('arch@studio.example');
+  await dlg.locator('button[type=submit]').click();
   await expect.poll(() => get(page, 's.projects[1].stage')).toBe('accepted');
   expect(await get(page, 's.approvals.find((a) => a.document_id === "dq1").comment')).toContain('arch@studio.example');
 });

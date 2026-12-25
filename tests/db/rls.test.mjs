@@ -2844,3 +2844,20 @@ test('project replies: email about B cannot settle A for the same client', async
   await db.query('update public.mail_messages set project_id=$1 where id=$2', [p, sent.id]);
   assert.equal((await waits()).length, 0);
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0097_quote_email_evidence.sql', import.meta.url), 'utf8'));
+
+test('quote evidence: unrelated sender rejected, selected message linked privately', async () => {
+  const { db, as, p, email, mail, doc, now } = await portalProject();
+  const d = await doc(p);
+  const wrong = await mail({ at: now, from: 'unrelated@example.test' });
+  const right = await mail({ at: now, from: email });
+  await as(S);
+  const record = (m) => db.query('select public.record_quote_acceptance($1,$2)', [d, m.id]);
+  await assert.rejects(record(wrong), /client’s email/);
+  await record(right);
+  await db.exec('reset role');
+  assert.equal((await db.query('select mail_id from crm_private.quote_email_evidence')).rows[0].mail_id, right.id);
+  await as(C);
+  await assert.rejects(db.query('select * from crm_private.quote_email_evidence'));
+});
