@@ -17,8 +17,8 @@ const FREE = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|
 // Words every other project has in its name: they name no site.
 const COMMON = new Set('house home flat floor road street lane avenue drive close court gardens garden room place square rear front side corner loft kitchen extension london project window windows door doors slider sliders sliding bifold bifolds glazing glass frame frames roof lantern rooflight rooflights steel office offices building school project test demo with from west east north south upper lower ground first second third three four five seven eight site job quote quotation enquiry replacement refurbishment conversion renovation'.split(' '));
 const own = (m) => m.manual_project || m.project_id || null;
-const theirs = (m) => (m.direction === 'out' ? [...(m.to_addrs || []), ...(m.cc_addrs || [])] : [m.from_addr]).map((a) => String(a || '').toLowerCase()).filter((a) => a && !OURS.test(a));
-const domain = (a) => { const d = a.split('@')[1] || ''; return FREE.test(d) ? '' : d; };
+export const theirs = (m) => (m.direction === 'out' ? [...(m.to_addrs || []), ...(m.cc_addrs || [])] : [m.from_addr]).map((a) => String(a || '').toLowerCase()).filter((a) => a && !OURS.test(a));
+export const domain = (a) => { const d = a.split('@')[1] || ''; return FREE.test(d) ? '' : d; };
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Who writes about which project, from the emails already on the screen: address, company domain and name → projects.
@@ -67,7 +67,7 @@ const face = (u) => `<span class="avatar mc-av av-${avatarTone(u.id)}" aria-hidd
 const first = (u) => String(u?.full_name || u?.email || '').split(/\s+/)[0];
 const chip = (key, icon, html, { cls = '', attrs = '', menu, label }) => `<details class="mc-c mc-${key}${cls}" data-mc="${key}" ${attrs}><summary class="mc-chip" ${label}>${icon}<span class="mc-v">${html}</span><span class="mc-down" aria-hidden="true"></span></summary><div class="mc-m" role="group">${menu}</div></details>`;
 const nextStage = (p) => { const i = STAGES.findIndex((s) => s.id === p.stage); return i >= 0 ? STAGES[i + 1] || null : null; };
-const ownersOf = (p, team) => [...new Set([p.assignee_id, ...(p.owners || []).map((o) => o.id)].filter(Boolean))].map((id) => team.find((u) => u.id === id)).filter(Boolean);
+export const ownersOf = (p, team) => [...new Set([p.assignee_id, ...(p.owners || []).map((o) => o.id)].filter(Boolean))].map((id) => team.find((u) => u.id === id)).filter(Boolean);
 const facts = (p, team) => {
   const today = new Date().toISOString().slice(0, 10), next = [['Survey', p.survey_at], ['Delivery', p.delivery_at], ['Fitting', p.install_at]].filter(([, d]) => d && String(d).slice(0, 10) >= today).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0], court = courtLabel(p.stage, 'staff'), who = ownersOf(p, team);
   return `<p class="mc-facts" data-mx-proj><strong>${esc(p.name)}</strong><span>${esc([court, next ? `${tr(next[0])}: ${fmtDay(next[1])}` : '', who.length ? tr('Looks after the project: {name}', { name: who.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet')].filter(Boolean).join(' · '))}</span>
@@ -157,6 +157,7 @@ export function bindStrip(root, t, o) {
   const was = t.ms.map((m) => ({ id: m.id, project_id: own(m), auto_off: !!m.auto_off }));
   const file = (to) => act('project', () => store.fileMail(t.ms.map((m) => ({ id: m.id, project_id: to?.id || null, auto_off: !to }))), to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), () => store.fileMail(was));
   $('[data-mc-file]', box)?.addEventListener('click', (e) => { const to = o.projects.find((x) => x.id === e.currentTarget.dataset.mcFile); if (to) file(to); });
+  o.file = file; // the panel beside the conversation files by the same rules (mail-side.js)
   // Who answers.
   const answers = (id) => {
     const before = new Map(); t.ms.forEach((m) => { const k = m.assignee_id || ''; before.set(k, [...(before.get(k) || []), m.id]); });

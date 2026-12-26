@@ -56,7 +56,7 @@ async function withMails(list) {
   list.forEach((c) => { c.mail = by.get(c.id) || null; });
 }
 // When it went and whether anybody answered in that conversation since. An answer is only said here: a person confirms.
-function sentLine(c) {
+export function sentLine(c) {
   const m = c.mail;
   if (!m) return esc(c.sent_on ? tr('sent {d}', { d: fmtDate(c.sent_on) }) : tr('not sent yet'));
   const day = tr('Sent by email on {date}', { date: fmtDate(m.sent_at) });

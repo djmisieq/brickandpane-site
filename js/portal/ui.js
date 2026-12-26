@@ -197,10 +197,16 @@ export function tabs(active, c) {
 
 // The amount of a document, said one way everywhere (BP-K-41/42): a quotation without VAT is the amount to pay; with
 // VAT the team sees net and gross, a homeowner the gross. Older documents without a rate keep the old reading (20%).
-const money = (n, audience, rate = null) => {
+export const money = (n, audience, rate = null) => {
   if (rate === 0 || rate === '0') return `${fmtGBP(n)} ${tr('(no VAT)')}`;
   const r = rate == null ? VAT : Number(rate) / 100, gross = Math.round(n * (1 + r));
   return audience === 'home' ? `${fmtGBP(gross)} ${tr('inc. VAT')}` : `${fmtGBP(n)} ${tr('net')} · ${fmtGBP(gross)} ${tr('inc. VAT')}`;
+};
+
+// "Paid £x of £y", with the word about VAT the quotation in force calls for: on Overview and beside an open email.
+export const paidLine = (payments, documents, audience) => {
+  const sum = (l) => l.reduce((t, x) => t + Number(x.amount), 0), q = (documents || []).filter((x) => x.kind === 'quote' && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  return `${tr('Paid {paid} of {total}', { paid: fmtGBP(sum(payments.filter((x) => x.paid_at))), total: fmtGBP(sum(payments)) })}${q && Number(q.vat_rate) === 0 && q.vat_rate != null ? ` ${tr('(no VAT)')}` : audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''}`;
 };
 
 export function overviewPanel(d, viewer = 'client', audience = 'trade', user = null) {
@@ -210,8 +216,6 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
   // Payments are the client's business (BP-R4-22): an architect, engineer or contractor on the project does not see them.
   const myRole = members.find((m) => m.user_id === user?.id)?.role;
   const payments = viewer === 'staff' || !myRole || ['owner', 'client'].includes(myRole) ? d.payments || [] : [];
-  const paid = payments.filter((x) => x.paid_at).reduce((t, x) => t + Number(x.amount), 0);
-  const total = payments.reduce((t, x) => t + Number(x.amount), 0);
   return `
     <div class="grid-12">
       <div class="span-8">
@@ -225,7 +229,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
             ${payments.map((x) => `<tr><th scope="row">${esc(tr(x.label))}</th><td>${fmtGBP(x.amount)}</td><td>${x.due_date ? fmtDay(x.due_date) : '—'}</td><td>${x.paid_at ? `<span class="badge badge-ok">${tr('Paid {date}', { date: fmtDate(x.paid_at) })}</span>` : x.due_date && x.due_date < new Date().toISOString().slice(0, 10) ? `<span class="badge tone-${viewer === 'staff' ? 'danger' : 'warn'}">${tr('Overdue')}</span>` : `<span class="badge">${tr('Not yet due')}</span>`}${viewer === 'staff' ? ` <button type="button" class="btn btn-sm btn-ghost pay-act" data-paid="${esc(x.id)}" aria-label="${esc(`${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}: ${tr(x.label)}`)}">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button>` : ''}</td></tr>`).join('')}
           </tbody></table>
-          <p class="note" style="margin-top:.6rem">${tr('Paid {paid} of {total}', { paid: fmtGBP(paid), total: fmtGBP(total) })}${(() => { const q = (d.documents || []).filter((x) => x.kind === 'quote' && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; return q && Number(q.vat_rate) === 0 && q.vat_rate != null ? ` ${tr('(no VAT)')}` : audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''; })()}.</p>` : ''}
+          <p class="note" style="margin-top:.6rem">${paidLine(payments, d.documents, audience)}.</p>` : ''}
       </div>
       <div class="start-9" style="grid-column:9 / span 4">
         <h3 class="panel-h">${tr('Project')}</h3>
@@ -377,7 +381,7 @@ export function timelinePanel(d, viewer, audience = viewer === 'staff' ? 'staff'
 }
 
 // The document's title, with the stored file's extension when the title has none (the viewer picks its renderer by it).
-const docFileName = (doc) => {
+export const docFileName = (doc) => {
   const ext = /\.([a-z0-9]{1,5})$/i.exec(doc.storage_path || '')?.[0] || '';
   return !ext || /\.[a-z0-9]{1,5}$/i.test(doc.title || '') ? doc.title : `${doc.title}${ext}`;
 };

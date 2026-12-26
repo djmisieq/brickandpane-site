@@ -23,7 +23,9 @@ const start = async (page, mails = [], { contacts = [], hash = '#/mail', path = 
   await page.goto(`${path}${hash}`);
   await expect(page.locator('[data-mx]')).toBeVisible();
 };
-test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
+// What is checked here is the finished conversation itself, so it stays open ("Stay on it from now on"); going on to the
+// next one, which is how it starts, has its own tests in mail-side.spec.js.
+test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('bp-mail-after', 'stay'); }); });
 
 test('mail queue: opens on who waits for us, the longest first, across mailboxes; the overdue ones are said', async ({ page }) => {
   await start(page, [

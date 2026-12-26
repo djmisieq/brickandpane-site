@@ -26,7 +26,7 @@ export const taskTitle = (t) => { if (t.template_id || (!t.created_by && DB_TITL
 const DAY = 86400000;
 export const isoDay = (offset = 0) => { const d = new Date(Date.now() + offset * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Next working day: the default due date (audit: a due date as its own field, with a default).
-const nextWorkday = () => { let n = 1; for (;;) { const d = new Date(Date.now() + n * DAY).getDay(); if (d !== 0 && d !== 6) return isoDay(n); n++; } };
+export const nextWorkday = () => { let n = 1; for (;;) { const d = new Date(Date.now() + n * DAY).getDay(); if (d !== 0 && d !== 6) return isoDay(n); n++; } };
 export const taskLate = (t) => !t.done_at && t.due_on && t.due_on < isoDay(0);
 export const taskDue = (t) => !t.done_at && t.due_on && t.due_on <= isoDay(0);
 

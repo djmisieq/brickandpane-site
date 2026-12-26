@@ -795,7 +795,7 @@ function drawReview(panel) {
       const st0 = d, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
       if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
-      remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
+      remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); document.dispatchEvent(new CustomEvent('mx:sent', { detail: { thread: d.thread } })); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (copy) publishCopy(copy);
