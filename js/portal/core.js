@@ -137,7 +137,7 @@ export const estimatePanel = ({ width_mm: W, height_mm: H, config, glazing }) =>
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 // UX audit 27.11.2026: tone 'error' stays until closed (role alert); undo adds "Undo" for a few seconds.
-export const toast = (msg, { tone = '', undo = null } = {}) => {
+export const toast = (msg, { tone = '', undo = null, undoText = '' } = {}) => {
   let t = $('.toast');
   if (!t) { t = document.createElement('div'); document.body.append(t); }
   t.className = `toast${tone ? ` tone-${tone}` : ''}`;
@@ -145,7 +145,7 @@ export const toast = (msg, { tone = '', undo = null } = {}) => {
   // An error without words still says something (BP-R4-32).
   const text = document.createElement('span'); text.textContent = msg || tr('Something went wrong. Please try again.'); t.replaceChildren(text);
   const hide = () => t.classList.remove('is-on');
-  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = tr('Undo'); b.addEventListener('click', () => { hide(); undo(); }); t.append(b); }
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = undoText || tr('Undo'); b.addEventListener('click', () => { hide(); undo(); }); t.append(b); }
   if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn toast-x'; x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
   requestAnimationFrame(() => t.classList.add('is-on'));
   t.classList.add('is-on');

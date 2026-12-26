@@ -779,7 +779,7 @@ export const store = {
     if (cur && cur.version !== base && !writers.includes(cur.writer)) return false;
     s.mailDraftItems = s.mailDraftItems.filter((d) => d !== cur); quiet(s); return true;
   },
-  async dismissMail(id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { m.dismissed = true; save(s); } },
+  async dismissMail(ids, on = true) { const s = load(); needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m) m.dismissed = !!on; }); save(s); },
   // Mirrors mail_new_project() (0082) and mail_new_project_one() (0089).
   async projectFromMail(id, name = '', { one = false } = {}) {
     const s = load(); const staff = needStaff(s); demoMail(s);
@@ -819,7 +819,8 @@ export const store = {
   },
   async listSpamSenders() { const s = load(); needStaff(s); demoMail(s); return Object.entries(s.mailSpam || {}).map(([a, v]) => ({ addr: a, ...v, n: s.mail.filter((m) => m.spam_at && m.from_addr.toLowerCase() === a).length })).sort((x, y) => y.since.localeCompare(x.since)); },
   async listMailContacts() { const s = load(); needStaff(s); demoMail(s); return [...s.mailContacts]; },
-  async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); s.mailContacts.push({ id: uid(), ...c, created_at: now() }); save(s); },
+  async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); const row = { id: uid(), ...c, created_at: now() }; s.mailContacts.push(row); save(s); return row.id; },
+  async updateMailContact(id, patch) { const s = load(); needStaff(s); const c = (s.mailContacts || []).find((x) => x.id === id); if (c) { Object.assign(c, patch); save(s); } },
   async deleteMailContact(id) { const s = load(); needStaff(s); s.mailContacts = (s.mailContacts || []).filter((x) => x.id !== id); save(s); },
   async listMailKeywords(pid) { const s = load(); needStaff(s); return (s.mailKeywords || []).filter((k) => k.project_id === pid); },
   async addMailKeyword(pid, keyword) { const s = load(); needStaff(s); s.mailKeywords ||= []; if (s.mailKeywords.some((k) => k.project_id === pid && k.keyword.toLowerCase() === keyword.toLowerCase())) throw new Error('That keyword is already there.'); s.mailKeywords.push({ id: uid(), project_id: pid, keyword }); save(s); },

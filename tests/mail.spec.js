@@ -148,7 +148,7 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   const c = page.locator('[data-mx-compose]');
   await expect(c.locator('#mx-c-subj')).toHaveValue('Re: Hartley Road: threshold detail');
   await expect(c.locator('[data-rcpt="to"] .mx-rchip')).toHaveText([/anna@example-studio\.co\.uk/]);
-  await expect(c.locator('#mx-c-text')).toHaveValue(/> Hi Kate,/);
+  await c.locator('[data-mw-quote]').click(); await expect(c.locator('#mx-c-text')).toHaveValue(/> Hi Kate,/); // the quoted email is folded until asked for
   // The reply comes from the mailbox the email came to and is filed on the project chosen.
   await expect(c.locator('#mx-c-from')).toHaveValue('contact@brickandpane.co.uk');
   // Anna has two projects: which one is chosen by the person (0085), not guessed.
@@ -159,6 +159,7 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   await c.locator('#mx-c-cc-list [role="option"]', { hasText: 'Priya Shah' }).click();
   await expect(c.locator('[data-rcpt="cc"] .mx-rchip')).toHaveText([/priya@example-eng\.co\.uk/]);
   // The original's file is offered, not ticked; the project's documents are listed.
+  await c.locator('[data-mw-files]').click();
   await expect(c.locator('[data-pick="mail:mail-1:0"]')).not.toBeChecked();
   const docs = c.locator('[data-pick^="doc:"]');
   await expect(docs).toHaveCount(3);

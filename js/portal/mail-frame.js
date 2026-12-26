@@ -12,14 +12,14 @@ const CHEV = svg('<path d="m7 10 5 5 5-5"/>');
 
 // ---------- what a person chose ----------
 let who = '';
-const NONE = { group: {}, folded: [], dense: false, width: 0 };
+const NONE = { group: {}, sort: {}, folded: [], dense: false, width: 0 };
 let prefs = { ...NONE };
 const key = () => `bp-mail-list-${who}`;
 export function framePrefs(id) {
   if ((id || '') === who) return;
   who = id || '';
   let kept = null; try { kept = JSON.parse(localStorage.getItem(key())); } catch { /* private mode, or not ours */ }
-  prefs = { group: { ...(kept?.group || {}) }, folded: Array.isArray(kept?.folded) ? kept.folded : [], dense: kept?.dense === true, width: +kept?.width || 0 };
+  prefs = { group: { ...(kept?.group || {}) }, sort: { ...(kept?.sort || {}) }, folded: Array.isArray(kept?.folded) ? kept.folded : [], dense: kept?.dense === true, width: +kept?.width || 0 };
 }
 const keep = () => { try { localStorage.setItem(key(), JSON.stringify(prefs)); } catch { /* private mode */ } };
 
@@ -44,8 +44,19 @@ export const waited = (iso) => {
 // ---------- groups ----------
 const HOWS = { who: 'Clients first', time: 'Time', project: 'Project', company: 'Company', person: 'Who answers', none: 'No groups' };
 const START = { us: 'who', loose: 'who', all: 'time' }; // the rest starts as one list
+// A saved view (mail-views.js) has its own groups and order; while it is on, what the queue itself keeps stays as it was.
+let look = null;
+export const lookAt = (x) => { look = x && { ...x }; };
+export const lookNow = (queue) => ({ group: groupBy(queue), sort: sortBy(queue) });
 const howsFor = (queue) => Object.keys(HOWS).filter((k) => k !== 'time' || queue !== 'later');
-export const groupBy = (queue) => (howsFor(queue).includes(prefs.group[queue]) ? prefs.group[queue] : START[queue] || 'none');
+export const groupBy = (queue) => { const g = look ? look.group : prefs.group[queue]; return queue === 'q' ? 'none' : howsFor(queue).includes(g) ? g : START[queue] || 'none'; };
+// The order inside the groups; the usual one is the queue's own (mail.js). queue 'q' is a search.
+const SORTS = { '': 'Usual order', new: 'Newest first', old: 'Oldest first', wait: 'Longest waiting first', sender: 'Sender', project: 'Project' };
+export const sortBy = (queue) => { const s = look ? look.sort : prefs.sort[queue]; return Object.hasOwn(SORTS, s) ? s : ''; };
+export function sorter(queue, projects) {
+  const by = (f, dir = 1) => (a, b) => dir * String(f(a)).localeCompare(String(f(b)), undefined, { numeric: true, sensitivity: 'base' }), ref = new Map(projects.map((p) => [p.id, p.ref]));
+  return { new: by((t) => t.last.sent_at || '', -1), old: by((t) => t.last.sent_at || ''), wait: by((t) => (t.ball === 'us' && !t.snoozed ? t.since : '9999')), sender: by((t) => t.party), project: by((t) => ref.get(t.projects[0]) || '\uffff') }[sortBy(queue)] || null;
+}
 const KIND = { client: 'Clients', new: 'New people', supplier: 'Suppliers', other: 'Newsletters and other' };
 const FREE = /^((google|g|hot|y)mail|outlook|live|msn|yahoo|icloud|me|mac|aol|btinternet|sky|talktalk|virginmedia|ntlworld|proton(mail)?|wp|o2|onet|op|interia|gazeta|tlen)\.[a-z.]{2,6}$/i;
 // A stranger's email with a way to unsubscribe is a newsletter; a private address never is.
@@ -56,6 +67,11 @@ function timeOf(t, queue) {
   if (['us', 'supplier'].includes(queue)) return t.stale ? [3, 'Backlog: over two weeks late'] : t.late ? [0, 'Overdue'] : !t.due ? [4, 'No answer date'] : day(t.due) === day(Date.now()) ? [1, 'Due today'] : [2, 'Due later'];
   const n = Math.round((day(Date.now()) - day(queue === 'client' ? t.since : t.last.sent_at)) / 864e5);
   return n <= 0 ? [0, 'Today'] : n === 1 ? [1, 'Yesterday'] : n < 7 ? [2, 'Last 7 days'] : n < 30 ? [3, 'Last 30 days'] : [4, 'Older'];
+}
+// Whom a conversation is with, as a company: everybody at one domain, or one person at a public address.
+export function companyOf(t, contacts) {
+  const addr = String(t.sender?.from_addr || (t.last.to_addrs || []).find((a) => !/@brickandpane\.co\.uk$/i.test(a)) || '').toLowerCase(), at = addr.split('@')[1] || '';
+  return !at ? { id: '', label: tr('Other') } : FREE.test(at) ? { id: addr, label: t.party, title: addr } : { id: at, label: contacts.find((x) => x.match === `@${at}`)?.label || at, title: `@${at}` };
 }
 // c: { projects, contacts, me, nameOf, ownersOf }. Each group: { id, label, title, items }, in the order to work through.
 export function grouped(list, queue, c) {
@@ -69,10 +85,7 @@ export function grouped(list, queue, c) {
       const p = c.projects.find((x) => x.id === t.projects[0]);
       return p ? { id: p.id, at: 0, label: `${p.ref} · ${p.name}`, title: `${p.ref} · ${p.name} · ${stageLabel(p.stage, 'staff')}` } : { id: '', at: 2, label: tr('Not on a project') };
     },
-    company: (t) => {
-      const addr = String(t.sender?.from_addr || (t.last.to_addrs || []).find((a) => !/@brickandpane\.co\.uk$/i.test(a)) || '').toLowerCase(), at = addr.split('@')[1] || '';
-      return !at ? { id: '', at: 2, label: tr('Other') } : FREE.test(at) ? { id: addr, at: 0, label: t.party } : { id: at, at: 0, label: c.contacts.find((x) => x.match === `@${at}`)?.label || at, title: `@${at}` };
-    },
+    company: (t) => { const g = companyOf(t, c.contacts); return { ...g, at: g.id ? 0 : 2 }; },
     person: (t) => { const id = t.assignee || c.ownersOf(t)[0] || ''; return { id, at: !id ? 1 : id === c.me?.id ? 0 : 2, label: id ? `${c.nameOf(id) || tr('Someone')}${id === c.me?.id ? ` (${tr('me')})` : ''}` : tr('Nobody yet') }; },
   }[how], out = new Map();
   list.forEach((t) => { const g = of(t); if (!out.has(g.id)) out.set(g.id, { ...g, items: [] }); out.get(g.id).items.push(t); });
@@ -103,8 +116,10 @@ export const denseClass = () => (prefs.dense ? ' is-dense' : '');
 export function viewMenu(queue) {
   const how = groupBy(queue), opt = (attr, v, on, l) => `<button type="button" data-mx-${attr}="${v}" aria-pressed="${on}">${ICON.check}<span>${esc(tr(l))}</span></button>`;
   return `<details class="mx-view"><summary aria-label="${esc(`${tr('View: groups and row height')}. ${tr(HOWS[how])}`)}" title="${esc(tr('View: groups and row height'))}">${VIEW}<span class="mx-view-now" aria-hidden="true">${esc(tr(HOWS[how]))}</span></summary>
-    <div class="mx-view-m"><div role="group" aria-label="${esc(tr('Group by'))}"><p>${tr('Group by')}</p>${howsFor(queue).map((k) => opt('group', k, k === how, HOWS[k])).join('')}</div>
+    <div class="mx-view-m">${queue === 'q' ? '' : `<div role="group" aria-label="${esc(tr('Group by'))}"><p>${tr('Group by')}</p>${howsFor(queue).map((k) => opt('group', k, k === how, HOWS[k])).join('')}</div>`}
+      <div class="mx-f-r"><label for="mx-sort">${tr('Sort by')}</label><select id="mx-sort" data-mx-order-by>${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === sortBy(queue) ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div>
       <div role="group" aria-label="${esc(tr('Rows'))}"><p>${tr('Rows')}</p>${opt('dense', '', !prefs.dense, 'With the first words')}${opt('dense', '1', prefs.dense, 'Compact')}</div>
+      <button type="button" class="mx-view-save" id="mx-view-save" data-mx-save-view>${ICON.plus}<span>${tr('Save this view…')}</span></button>
       <p class="mx-rule">${esc(tr(RULE))}</p></div></details>`;
 }
 
@@ -132,7 +147,8 @@ export function bindFrame({ app, filterKey, sel, again, queue }) {
   read.addEventListener('scroll', () => { const id = $('[data-mx-thread]', read)?.dataset.mxThread; if (id && read.isConnected) { readAt.delete(id); readAt.set(id, read.scrollTop); if (readAt.size > 50) readAt.delete(readAt.keys().next().value); } }, { passive: true });
   const redraw = async (sel2) => { $('.mx-view', app)?.removeAttribute('open'); await again(); $(sel2, app)?.focus({ preventScroll: true }); };
   $$('[data-mx-fold]', app).forEach((b) => b.addEventListener('click', () => { foldGroup(b.dataset.mxFold, b.getAttribute('aria-expanded') === 'true'); redraw(`[data-mx-fold="${CSS.escape(b.dataset.mxFold)}"]`); }));
-  $$('[data-mx-group]', app).forEach((b) => b.addEventListener('click', () => { prefs.group[queue] = b.dataset.mxGroup; keep(); listAt.top = 0; redraw('.mx-view > summary'); }));
+  $$('[data-mx-group]', app).forEach((b) => b.addEventListener('click', () => { if (look) look.group = b.dataset.mxGroup; else { prefs.group[queue] = b.dataset.mxGroup; keep(); } listAt.top = 0; redraw('.mx-view > summary'); }));
+  $('[data-mx-order-by]', app).addEventListener('change', (e) => { const s = e.currentTarget.value; if (look) look.sort = s; else { prefs.sort[queue] = s; keep(); } listAt.top = 0; redraw('.mx-view > summary'); });
   $$('[data-mx-dense]', app).forEach((b) => b.addEventListener('click', () => { prefs.dense = !!b.dataset.mxDense; keep(); redraw('.mx-view > summary'); }));
   const s = $('[data-mx-split]', app), at = () => $('.mx-col', mx).getBoundingClientRect(), save = (px) => { setWidth(mx, px); prefs.width = px ? Math.round(at().width) : 0; keep(); };
   if (wide()) setWidth(mx, prefs.width);
@@ -149,6 +165,6 @@ export function bindFrame({ app, filterKey, sel, again, queue }) {
   });
 }
 // The menus of the frame close on a click elsewhere and on Escape, with the focus back on their button.
-const OPEN = '.mx-view[open], .mx-head [data-sync-details][open]';
+const OPEN = '.mx-view[open], .mx-filt[open], .mx-head [data-sync-details][open]';
 document.addEventListener('pointerdown', (e) => $$(OPEN).forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener('keydown', (e) => { const d = e.key === 'Escape' && !e.defaultPrevented && e.target.closest?.(OPEN); if (d) { e.preventDefault(); d.open = false; $('summary', d).focus(); } });

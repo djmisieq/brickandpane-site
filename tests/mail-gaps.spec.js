@@ -145,6 +145,7 @@ test('mail gaps: a very long history is cut under an answer, so it can be sent',
   await start(page, [{ h: 3, who: 'ola@home.example', subject: 'Long story', body_text: Array.from({ length: 1500 }, (_, i) => `Line ${i} of a very long conversation about windows.`).join('\n') }]);
   await row(page, 'Long story').click();
   await page.locator('.mx-acts [data-mx-act="reply"]').click();
+  await expect(page.locator('#mx-c-text')).toHaveValue(''); await page.locator('[data-mw-quote]').click(); // the history is folded under the answer
   const v = await page.locator('#mx-c-text').inputValue();
   expect(v.length).toBeLessThan(25000);
   expect(v).toContain('[… earlier text left out]');

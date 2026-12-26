@@ -88,6 +88,7 @@ test('Editing the project in a reply cannot silently file it under the old proje
   await page.locator('.mx-row').first().click();
   await page.locator('.mx-acts [data-mx-act="reply"]').click();
   await page.locator('#mx-c-text').fill('Review scope');
+  await page.locator('[data-mw-det]').click(); // mailbox, subject and project of an answer are folded
   const project = page.locator('.mx-c-project [data-linker-input]');
   await project.fill('Dulwich');
   await page.locator('.mx-c-project [role=option]').first().click();
@@ -223,7 +224,7 @@ test('An unfinished project lookup survives Cc and failed document checks block 
   await field.fill('Dulwich');
   await page.locator('.mx-c-project [role=option]').first().click();
   await expect(page.locator('.toast').last()).toContainText('test document failure');
-  await page.locator('#mx-c-text').fill('Demo draft');
+  await page.locator('#mx-c-text').fill('Demo draft'); await page.locator('#mx-c-subj').fill('Demo'); // the server takes no email without a subject
   await page.locator('[data-mx-review]').click();
   await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
   await page.evaluate(() => window.testRestoreProject());

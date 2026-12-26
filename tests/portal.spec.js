@@ -433,13 +433,16 @@ test('mail: a reply is written on the project and goes only from the check scree
   const form = page.locator('[data-mx-compose]');
   await expect(form.locator('#mx-c-subj')).toHaveValue('Re: Hartley Road: threshold detail');
   await expect(form.locator('[data-rcpt="to"] .mx-rchip')).toHaveText([/@/]);
-  await expect(form.locator('#mx-c-text')).toHaveValue(/> Hi Kate,/);
+  // The quoted email is folded under the text (round 3); it still goes with the answer.
+  await expect(form.locator('#mx-c-text')).not.toHaveValue(/> Hi Kate,/); await expect(form.locator('[data-mw-quote]')).toBeVisible();
   await form.locator('#mx-c-text').fill('Hi Anna,\n\nThe flush threshold is in the revised quote.\n\nKate');
   await form.locator('[data-mx-review]').click();
   await expect(form.locator('[data-mx-review-step]')).toContainText('Nothing has gone yet');
+  await expect(form.locator('.mw-rest')).toContainText('> Hi Kate,');
   await form.locator('[data-mx-send]').click();
   await expect(page.locator('.toast').last()).toContainText('Sent.');
   await expect(page.locator('[data-mx-compose]')).toHaveCount(0);
+  expect(await page.evaluate(async () => { const { store } = await import('/js/portal/store.js'); return (await store.listMail({ lim: 50 })).filter((m) => m.direction === 'out').some((m) => /revised quote[\s\S]*> Hi Kate,/.test(m.body_text)); })).toBe(true);
   await expect(panel.locator('details.mail.is-out').first()).toContainText('Re: Hartley Road: threshold detail');
 });
 

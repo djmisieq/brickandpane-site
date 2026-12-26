@@ -47,7 +47,7 @@ test('mail attach: without a project it says so before the file window; the addr
   expect(chip.y).toBeGreaterThanOrEqual(line.y); expect(chip.y + chip.height).toBeLessThanOrEqual(line.y + line.height);
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/p3-compose-${page.viewportSize().width}.png` });
   let opened = false; page.on('filechooser', () => { opened = true; });
-  await page.locator('.mx-upl').click();
+  await page.locator('[data-mw-files]').click(); await page.locator('.mx-upl').click(); // the files of an answer are folded behind "Attach"
   await expect(page.locator('.toast')).toContainText('Choose the project first');
   await expect(page.locator('.mx-c-project input[data-linker-input]')).toBeFocused();
   expect(opened).toBe(false);
