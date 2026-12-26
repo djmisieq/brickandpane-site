@@ -19,7 +19,8 @@ import { sortBar, sortSync, openSort, sugButton } from './mail-sort.js';
 import { passes, isNarrow, clearFilters, filterMenu, chipsHtml, bindFilters, keepMenus, viewPrefs, viewsHtml, bindViews } from './mail-views.js';
 import { rulesOf, rulesList, rulesHtml, bindRules } from './mail-rules.js';
 import { bulkRules, bulkSync, bulkBind, bulkBusy, bulkHead, bulkBar, bulkRow } from './mail-bulk.js';
-import { strip, bindStrip, returnTo, suggestAll } from './mail-crm.js';
+import { strip, bindStrip, returnTo, suggestAll, candidates, best } from './mail-crm.js';
+import { followLine, followButtons, bindFollow } from './mail-follow.js';
 import { framePrefs, newsletter, urgency, byRank, waited, groupBy, grouped, listHtml, viewMenu, denseClass, splitHtml, bindFrame, readFromTop, REFRESH, sorter, lookAt } from './mail-frame.js';
 
 // Reminded about a silent client (0089): the last word is ours, so no "is this the full answer?" is asked (after our
@@ -75,7 +76,7 @@ function item(m) {
       <span class="mail-dir" aria-label="${tr(out ? 'Sent' : 'Received')}">${out ? '↗' : '↙'}</span>
       <span class="mail-who">${out ? `${tr('To')} ${esc((m.to_addrs || []).join(', '))}` : `<strong>${esc(m.from_name || m.from_addr)}</strong>${m.from_name ? ` <span class="mail-addr">&lt;${esc(m.from_addr)}&gt;</span>` : ''}`}</span>
       <span class="mail-when" title="${esc(fmtDate(m.sent_at, true))}">${(m.attachments || []).length ? `<span class="mail-clip">📎 ${(m.attachments || []).length}</span> ` : ''}${esc(ago(m.sent_at))}</span>
-      <span class="mail-subj">${esc(m.subject || tr('(no subject)'))}${!out && m.handled_at ? ` <span class="tag tone-ok">${tr('dealt with')}</span>` : ''}</span>
+      <span class="mail-subj">${esc(m.subject || tr('(no subject)'))}${!out && m.handled_at ? ` <span class="tag tone-ok">${tr('no reply needed')}</span>` : ''}</span>
       ${snip ? `<span class="mail-snip">${esc(snip)}</span>` : ''}
     </summary>
     <div class="mail-body">
@@ -85,7 +86,7 @@ function item(m) {
       <div class="mx-inline-acts">
         <button type="button" class="btn btn-sm btn-ghost" data-mail-reply>${MI.reply}<span>${tr('Reply')}</span></button>
         <button type="button" class="btn btn-sm btn-ghost" data-mail-forward>${MI.forward}<span>${tr('Forward')}</span></button>
-        ${m.direction === 'in' ? `<button type="button" class="btn btn-sm btn-ghost" data-mail-handled="${m.handled_at ? '' : '1'}">${m.handled_at ? tr('Mark as waiting for us') : tr('Mark as dealt with')}</button>` : ''}
+        ${m.direction === 'in' ? `<button type="button" class="btn btn-sm btn-ghost" data-mail-handled="${m.handled_at ? '' : '1'}">${m.handled_at ? tr('Mark as waiting for us') : tr('No reply needed')}</button>` : ''}
         <a class="btn btn-sm btn-text" href="#/mail/${esc(m.id)}">${tr('Open in Email')}</a>
       </div>
       <details class="mail-move"><summary class="note">${tr('Not this project? Move it')}</summary><form class="mail-assign" data-mail-assign>
@@ -142,7 +143,7 @@ export function bindMail(root, pid = null) {
   const msgOf = async (el) => (await msgs()).find((x) => x.id === el.closest('[data-mail]').dataset.mail);
   // Dealt with (0053): CRM-side only, nothing changes in the mailbox; "Email came in, our move" stops showing it.
   $$('[data-mail-handled]', root).forEach((b) => b.addEventListener('click', async () => {
-    try { await store.markMailHandled(b.closest('[data-mail]').dataset.mail, !!b.dataset.mailHandled); toast(tr(b.dataset.mailHandled ? 'Marked as dealt with.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.markMailHandled(b.closest('[data-mail]').dataset.mail, !!b.dataset.mailHandled); toast(tr(b.dataset.mailHandled ? 'Marked: no reply needed.' : 'Back on the list for us.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $('[data-mail-new]', root)?.addEventListener('click', () => compose({ mode: 'new', pid }));
   $('[data-mx-resume]', root)?.addEventListener('click', () => draftList());
@@ -363,7 +364,9 @@ const turn = (t) => (t.hot ? 0 : (t.stale ? 4 : 0) + ({ client: 1, new: 1, suppl
 export const byTurn = (a, b) => turn(a) - turn(b) || ORDER.us(a, b);
 let projectsNow = []; // the projects of the last drawing, for "mine" and "nobody's"
 const ownersOf = (t) => projectsNow.filter((p) => t.projects.includes(p.id)).flatMap((p) => [p.assignee_id, ...(p.owners || []).map((o) => o.id)]).filter(Boolean);
-const whose = (t, who) => who === 'all' || (who === 'mine' ? t.assignee === me?.id || projectsNow.some((p) => t.projects.includes(p.id) && looksAfter(p, me?.id)) : !t.assignee && !ownersOf(t).length);
+// Mine: given to me, or given to nobody on a project I look after. What a colleague answers is theirs alone, so Mine,
+// Nobody's and the colleagues' add up to everything (round 4).
+const whose = (t, who) => who === 'all' || (t.assignee ? who === 'mine' && t.assignee === me?.id : who === 'mine' ? projectsNow.some((p) => t.projects.includes(p.id) && looksAfter(p, me?.id)) : !ownersOf(t).length);
 // Two emails of one evening or weekend are due at the same moment: then the one that came first is first.
 const byWait = (f) => (a, b) => String(f(a) || '9').localeCompare(String(f(b) || '9')) || String(a.since || '9').localeCompare(String(b.since || '9'));
 const ORDER = { us: byWait((t) => t.due || t.since), client: byWait((t) => t.since), supplier: byWait((t) => t.due || t.since), later: byWait((t) => t.snoozed), loose: byWait((t) => (t.waiting ? t.due || t.since : null)) };
@@ -397,7 +400,7 @@ let writing = []; // who has a reply open now: { thread_key: an email's id, user
 function row(t, sel, projects, how = '', sug = '') {
   const fits = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean), p = fits[0];
   const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  const who = t.assignee ? nameOf(t.assignee) : '', owners = who ? [] : [...new Set(ownersOf(t))].map(nameOf).filter(Boolean);
+  const who = t.assignee ? nameOf(t.assignee) : '', owners = who ? [] : [...new Set(ownersOf(t))].filter(nameOf), mark = (id) => (id === me?.id ? `<span class="mx-me">${tr('me')}</span>` : avatar(nameOf(id), 'mx-who-av'));
   const pen = writing.filter((w) => w.user_id !== me?.id && t.ms.some((m) => m.id === w.thread_key)).map((w) => nameOf(w.user_id).split(/\s+/)[0]).filter(Boolean);
   // The other side by their full name, then whoever else wrote; a conversation of ours alone says who it went to.
   const names = t.hasIn ? [t.party, ...t.people.filter((x) => x !== t.party.split(/\s+/)[0])].join(', ') : `${tr('To')} ${t.party}`;
@@ -407,7 +410,7 @@ function row(t, sel, projects, how = '', sug = '') {
     <span class="mx-row-who">${t.unread ? `<span class="mx-dot" aria-hidden="true" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}<span class="mx-names">${esc(names)}${firm && firm !== t.party ? `<span class="mx-firm"> · ${esc(firm)}</span>` : ''}</span>${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
     <span class="mx-row-when">${t.files ? `<span class="mx-clip" role="img" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${whenHtml(t)}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
-    <span class="mx-row-own">${owners.length ? `<span class="mx-who is-owner" title="${esc(tr('Looks after the project: {name}', { name: owners.join(', ') }))}">${owners.map((n) => avatar(n, 'mx-who-av')).join('')}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span class="visually-hidden">${esc(who.split(/\s+/)[0])}</span></span>` : ''}</span>
+    <span class="mx-row-own">${owners.length ? `<span class="mx-who is-owner" title="${esc(tr('Nobody answers it yet. Looks after the project: {name}', { name: owners.map(nameOf).join(', ') }))}">${owners.map(mark).join('')}</span>` : !who && t.waiting ? `<span class="mx-who is-free" title="${esc(tr('Nobody answers it yet'))}"><span class="mx-free" aria-hidden="true"></span><span class="visually-hidden">${tr('Nobody answers it yet')}</span></span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${mark(t.assignee)}${t.assignee === me?.id ? '' : `<span class="visually-hidden">${esc(who.split(/\s+/)[0])}</span>`}</span>` : ''}</span>
     <span class="mx-row-more"><span class="mx-row-tags">${draftMark(t)}${pen.length ? `<span class="mx-pill is-wait">${esc(tr('{name} is writing', { name: pen.join(', ') }))}</span>` : ''}${fits.length > 1 ? `<span class="mx-ptag" title="${esc(fits.map((x) => `${x.ref} · ${x.name}`).join('\n'))}">${esc(tr('Fits {n} projects', { n: fits.length }))}</span>` : p ? `<span class="mx-ptag" title="${esc(`${p.name} · ${stageLabel(p.stage, 'staff')}`)}">${esc(p.ref)}<span class="mx-pstage"> · ${esc(stageLabel(p.stage, 'staff'))}</span></span>` : ''}${pills(t, how)}${t.closed ? `<span class="mx-ok">${tr('no reply needed')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span><span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span></span>
   </a>${sug}${bulkRow(t, me?.id)}</li>`;
 }
@@ -427,7 +430,7 @@ function msgHtml(m, open, t) {
     <div class="mx-msg-b">
       ${bodyHtml(m.body_text)}
       ${fileChips(m, !!(m.projects || []).length || !!m.project_id)}
-      <p class="mx-msg-meta note">${split(t) ? `${esc((m.projects || []).map((id) => projectsNow.find((p) => p.id === id)).filter(Boolean).map((p) => `${p.ref} · ${p.name}`).join(', ') || tr('Not on a project'))} · ` : ''}${tr('Mailbox')}: ${esc(m.account || '')}${m.folder && m.folder !== 'INBOX' ? ` / ${esc(m.folder === 'CRM' ? tr('sent from the CRM by {name}', { name: m.from_name || m.from_addr }) : m.folder)}` : ''}${m.direction === 'in' && m.handled_at ? ` · ${tr('dealt with')}${m.handled_by && nameOf(m.handled_by) ? ` (${esc(nameOf(m.handled_by))})` : ''}` : ''}${m.direction === 'in' ? ` · ${(m.readers || []).length ? tr('read by {names}', { names: (m.readers || []).map(nameOf).filter(Boolean).join(', ') || '—' }) : tr('nobody has read it in the CRM yet')}` : ''}${m.seen_in_mailbox ? ` · ${tr('read in Zimbra')}` : ''}${m.answered_in_mailbox ? ` · ${tr('answered in Zimbra')}` : ''}</p>
+      <p class="mx-msg-meta note">${split(t) ? `${esc((m.projects || []).map((id) => projectsNow.find((p) => p.id === id)).filter(Boolean).map((p) => `${p.ref} · ${p.name}`).join(', ') || tr('Not on a project'))} · ` : ''}${tr('Mailbox')}: ${esc(m.account || '')}${m.folder && m.folder !== 'INBOX' ? ` / ${esc(m.folder === 'CRM' ? tr('sent from the CRM by {name}', { name: m.from_name || m.from_addr }) : m.folder)}` : ''}${m.direction === 'in' && m.handled_at ? ` · ${tr('no reply needed')}${m.handled_by && nameOf(m.handled_by) ? ` (${esc(nameOf(m.handled_by))})` : ''}` : ''}${m.direction === 'in' ? ` · ${(m.readers || []).length ? tr('read by {names}', { names: (m.readers || []).map(nameOf).filter(Boolean).join(', ') || '—' }) : tr('nobody has read it in the CRM yet')}` : ''}${m.seen_in_mailbox ? ` · ${tr('read in Zimbra')}` : ''}${m.answered_in_mailbox ? ` · ${tr('answered in Zimbra')}` : ''}</p>
       ${m.in_mailbox === false ? `<p class="mx-gone" role="note">${tr('This email is no longer in that folder in Zimbra (moved or deleted there). Its attachments may not open.')}</p>` : ''}
       <div class="mx-msg-acts">
         <button type="button" class="btn btn-sm btn-ghost" data-mx-do="reply">${MI.reply}<span>${tr('Reply')}</span></button>
@@ -525,13 +528,15 @@ function pane(t, projects) {
       </div>${sideButton(t)}
     </header>
     ${spamHtml(t)}${t.spam ? '' : strip(t, stripFor(t, projects))}
-    <p class="mx-proj" data-mx-order hidden></p>
+    <p class="mx-proj" data-mx-order hidden></p>${followLine}
     ${made && t.projects.includes(made.id) ? `<form class="mx-made" data-mx-made><label for="mx-made-name">${esc(tr('Project {ref} started. Its name:', { ref: made.ref }))}</label><input id="mx-made-name" name="name" maxlength="200" required value="${esc(made.editName ?? made.name)}" ${made.saving ? 'readonly' : ''}><button class="btn btn-sm" type="submit" ${made.saving ? 'disabled' : ''}>${tr('Save')}</button></form>` : ''}
     <div class="mx-acts" role="toolbar" aria-label="${esc(tr('Actions'))}">
       ${[['reply', 'Reply', MI.reply, 'btn btn-sm'], ['replyAll', 'Reply all', MI.replyAll], ['forward', 'Forward', MI.forward]].map(([k, l, ic, cls = 'btn btn-sm btn-ghost']) => `<button type="button" class="${cls}" data-mx-act="${k}" aria-label="${esc(tr(l))}" title="${esc(tr(l))}${{ reply: ' (R)', replyAll: ' (A)' }[k] || ''}">${ic}<span aria-hidden="true">${tr(l)}</span></button>`).join('')}
       ${canSpam(t) ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-spam aria-label="${esc(tr('Spam'))}" title="${esc(tr('Spam: this email and every other one from {who}', { who: t.sender.from_addr }))}">${MI.spam}<span aria-hidden="true">${tr('Spam')}</span></button>` : ''}
+      ${t.spam ? '' : followButtons('btn btn-sm btn-ghost mf-do')}
       <details class="mx-more"><summary class="icon-btn" aria-label="${esc(tr('More'))}" title="${esc(tr('More'))}">${ICON.more}</summary>
         <div class="mx-more-m">
+          ${t.spam ? '' : followButtons('linkish')}
           ${lastIn ? `<button type="button" class="linkish" data-mx-unread>${MI.undo}<span>${tr('Mark as unread')}</span></button>` : ''}
           ${ps.length && lastIn && !ofSupplier(t) ? `<button type="button" class="linkish" data-mx-offer-reply>${MI.clip}<span>${tr('Reply with the quotation')}</span></button>${store.recordAcceptance ? `<button type="button" class="linkish" data-mx-accept>${MI.done}<span>${tr('The client accepts the quotation')}</span></button>` : ''}` : ''}
           <button type="button" class="linkish" data-mx-archive="${t.archived ? '' : '1'}">${MI.done}<span>${tr(t.archived ? 'Back from the archive' : 'Archive')}</span></button>
@@ -643,12 +648,14 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   if (order) sorted.sort(order);
   else if (!vs.q && ORDER[vs.queue]) sorted.sort(vs.queue === 'us' && how !== 'none' ? byRank(ORDER.us) : ORDER[vs.queue]);
   const groups = vs.q ? [] : grouped(sorted, vs.queue, { projects, contacts, me, nameOf, ownersOf }), shown = groups.length ? groups.flatMap((g) => g.items) : sorted;
-  const portal = portalAll.filter((x) => { const p = projects.find((y) => y.id === x.project_id); return p && (vs.who === 'all' || (vs.who === 'mine' ? looksAfter(p, me?.id) : !p.assignee_id && !(p.owners || []).length)); }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const portalOf = (who) => portalAll.filter((x) => { const p = projects.find((y) => y.id === x.project_id); return p && (who === 'all' || (who === 'mine' ? looksAfter(p, me?.id) : !p.assignee_id && !(p.owners || []).length)); });
+  const nWho = (who) => queued.us.filter((t) => whose(t, who)).length + portalOf(who).length;
+  const portal = portalOf(vs.who).sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const nWait = (k) => queued[k].length + (k === 'us' ? portalAll.length : 0);
   const nHot = queued.us.filter((t) => t.hot).length + portalAll.filter(portalLate).length;
   const inbox = () => all.filter((t) => t.unread && !t.spam && !t.archived && t.ms.some((m) => (vs.account ? boxesOf(m, 'in').has(vs.account.toLowerCase()) : boxesOf(m, 'in').size))).length;
   const none = failed && !list.length ? 'The emails could not be loaded.' : Object.keys(vs.f).length || (vs.queue !== 'all' && isNarrow(vs)) ? 'Nothing fits these filters.' : vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.folder === 'archive' && !vs.unread && !vs.mine ? 'Nothing in the archive.' : vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
-  const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+  const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l, n]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}${n ? ` <span class="mx-sn">${n}</span>` : ''}</button>`).join('')}</div>`;
   const toggle = (key, l, n) => `<button type="button" class="mx-toggle${vs[key] ? ' is-on' : ''}" data-mx-toggle="${key}" aria-pressed="${vs[key]}">${esc(l)}${n ? ` <span class="mx-tn">${n}</span>` : ''}</button>`;
   // Finished here: the next one of the list this conversation has just left (mail-next.js).
   const on = step(sel, shown, filterKey);
@@ -673,7 +680,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
       <div class="mx-boxes${inAllMail || vs.q ? ' is-all' : ''}"><div class="mx-folders${vs.q ? ' is-off' : ''}" role="group" aria-label="${esc(tr('Folder'))}">${FOLDERS.map(([k, l]) => item('folder', k, inAllMail && vs.folder === k, tr(l), k === 'in' ? inbox() : 0)).join('')}</div>
       ${accounts.length > 1 ? `<div class="mx-accounts" role="group" aria-label="${esc(tr('Mailbox'))}">${boxesSeg.map(([v, l]) => item('account', v, (inAllMail || !!vs.q) && vs.account === v, l)).join('')}</div>` : ''}</div></div>`;
   const fc = { projects, nameOf, ownersOf }, toggles = !!vs.q || vs.queue === 'all';
-  const filters = vs.queue !== 'all' && !vs.q ? (vs.queue === 'us' ? seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose')) : '')
+  const filters = vs.queue !== 'all' && !vs.q ? (vs.queue === 'us' ? seg('who', [['mine', tr('Mine'), nWho('mine')], ['free', tr('Nobody’s'), nWho('free')], ['all', tr('Everyone')]], tr('Whose')) : '')
     : `<div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${vs.unread || vs.mine || (vs.account && accounts.length > 1) ? `<button type="button" class="linkish" data-mx-reset title="${esc(tr('Clear all filters'))}">${tr('Clear')}</button>` : ''}</div>`;
   holdReply(); // an answer being written under the conversation outlives the drawing
   app.innerHTML = `
@@ -993,8 +1000,10 @@ export async function mailView(app, switcher, { quick = false } = {}) {
     // Opening a reply makes it yours to answer when nobody answers it yet, and says so when a colleague does (BP-R4-04).
     const claim = (mode) => { if (mode === 'forward' || !store.setMailAssignee || !me) return; const owner = t.ms.map((m) => m.assignee_id).find(Boolean); if (!owner) store.setMailAssignee(t.ms.map((m) => m.id), me.id).catch(() => {}); else if (owner !== me.id) toast(tr('{name} answers this email. Check with them before you send.', { name: nameOf(owner) || tr('Someone') }), { tone: 'error' }); };
     const ids = t.ms.map((m) => m.id);
-    $$('[data-mx-act]', read).forEach((b) => b.addEventListener('click', () => { claim(b.dataset.mxAct); compose({ mode: b.dataset.mxAct, m: b.dataset.mxAct === 'forward' ? t.last : target, thread: t.id, threadIds: ids }); }));
-    $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) { claim(b.dataset.mxDo); compose({ mode: b.dataset.mxDo, m, thread: t.id, threadIds: ids }); } }));
+    // The writer has several projects: the one the CRM would file it on is offered first, with the reason; a person says which.
+    const guess = t.projects.length > 1 ? best(candidates(t, stripFor(t, projects)).filter((x) => t.projects.includes(x.p.id))) : null, suggest = guess && { id: guess.p.id, why: guess.why[0] };
+    $$('[data-mx-act]', read).forEach((b) => b.addEventListener('click', () => { claim(b.dataset.mxAct); compose({ mode: b.dataset.mxAct, m: b.dataset.mxAct === 'forward' ? t.last : target, thread: t.id, threadIds: ids, suggest }); }));
+    $$('[data-mx-do]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) { claim(b.dataset.mxDo); compose({ mode: b.dataset.mxDo, m, thread: t.id, threadIds: ids, suggest }); } }));
     $$('[data-mx-att]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) openAttachment(m, +b.dataset.mxAtt); }));
     $('[data-mx-handled]', read)?.addEventListener('click', async (e) => {
       const on = !!e.currentTarget.dataset.mxHandled, rows = $$('.mx-list .mx-row[data-thread]', app), at = rows.findIndex((r) => r.dataset.thread === t.id), next = (rows[at + 1] || rows[at - 1])?.dataset.thread;
@@ -1006,6 +1015,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
     });
     const o = { ...stripFor(t, projects), again, start: () => startProject({}, t.sender.id, t.ms, false) };
     bindStrip(read, t, o);
+    bindFollow(read, t, Object.assign(o, { supplier: t.kind === 'supplier' }));
     bindNext(read, openConv);
     // The project, or the sender, beside the conversation (mail-side.js).
     bindSide(read, t, { ...o, all: rowsNow, supplierish: fromSupplier, others: (pid) => rowsNow.filter((x) => x.id !== t.id && !x.spam && x.projects.includes(pid)),

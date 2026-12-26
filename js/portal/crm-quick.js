@@ -6,6 +6,7 @@ import { ALL_STAGES, stage, esc, addWorkingDays, $, $$, toast } from './core.js'
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { linker, bindLinkers, picked } from './linker.js';
+import { plainNote } from './tasks.js';
 
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayOf = (iso) => (iso ? isoDay(new Date(iso)) : '');
@@ -293,7 +294,7 @@ export async function palette(user, { q: start = '', enterSearch = false } = {})
       if (!d.open || seq !== request) return;
       if (!hits) { deepFailed = true; draw(); return; }
       const proj = new Map(projects.map((p) => [p.id, p]));
-      deep = hits.filter((h) => KIND[h.kind]).map((h) => ({ kind: 'deep', label: `${tr(KIND[h.kind])}: ${h.title || ''}`, sub: [proj.get(h.project_id)?.ref, String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '), href: hrefOf(h) }));
+      deep = hits.filter((h) => KIND[h.kind]).map((h) => ({ kind: 'deep', label: `${tr(KIND[h.kind])}: ${h.title || ''}`, sub: [proj.get(h.project_id)?.ref, plainNote(h.snippet).replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '), href: hrefOf(h) }));
       draw();
     }, 250);
   };
@@ -362,7 +363,7 @@ export function bindKeys(getUser) {
 }
 // In Email only: J and K walk the list, R / A answer, E closes, P files on a project, X ticks the conversation; with some
 // ticked, E and P are for all of them. T takes the open conversation, S moves the project's stage, W changes the status
-// (data-mx-key, mail-crm.js). Each presses the button on the screen.
+// (data-mx-key, mail-crm.js); H, D, B: a colleague, a task, the calendar (mail-follow.js). Each presses the button on the screen.
 function mailKey(e) {
   const k = e.key.toLowerCase();
   if (k === 'j' || k === 'k') {
@@ -380,6 +381,10 @@ function mailKey(e) {
   const li = document.activeElement?.closest('.mx-li'), bar = document.querySelector('.mx-bulk:not([hidden])');
   const offer = k === 'f' && (bar ? bar.querySelector('[data-mx-bulk="suggested"]:not([hidden])') : li?.querySelector('[data-mx-quick="suggested"]') || ((!li || li.querySelector('.is-sel')) && document.querySelector('[data-mx-read] [data-mc-file]')));
   if (offer) { e.preventDefault(); if (!offer.disabled && offer.getClientRects().length) offer.click(); return; }
+  // On a row the keyboard is on, or for the ticked ones, H and T need nothing open (mail-bulk.js).
+  if ('ht'.includes(k) && (bar || (li && !li.querySelector('.is-sel')))) { e.preventDefault(); document.dispatchEvent(new CustomEvent('mx:key', { detail: { k, id: bar ? null : li.dataset.li } })); return; }
+  const follow = { h: 'give', d: 'task', b: 'book' }[k], does = follow && document.querySelector(`[data-mx-read] [data-mf-do="${follow}"]`);
+  if (does) { e.preventDefault(); does.click(); return; }
   const many = document.querySelector({ e: '.mx-bulk:not([hidden]) [data-mx-bulk="done"]', p: '.mx-bulk:not([hidden]) [data-mx-bulk="project"]' }[k] || 'none');
   if (many) { e.preventDefault(); if (!many.disabled) many.click(); return; }
   // R or A on a row of the list, with nothing open beside it: that conversation opens, and the answer with it.
@@ -389,7 +394,7 @@ function mailKey(e) {
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['Ctrl Enter', 'Email: check the answer, then send it'], ['Esc', 'Email: back to the text, then close (the draft stays)'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['F', 'Email: file where suggested'], ['X', 'Email: select the conversation'], ['Shift X', 'Email: select everything from this sender'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['Ctrl Enter', 'Email: check the answer, then send it'], ['Esc', 'Email: back to the text, then close (the draft stays)'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['F', 'Email: file where suggested'], ['X', 'Email: select the conversation'], ['Shift X', 'Email: select everything from this sender'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['H', 'Email: give it to a colleague'], ['D', 'Email: a task from it'], ['B', 'Email: put it in the calendar'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

@@ -335,7 +335,7 @@ export const store = {
     const s = load(); needStaff(s); s.tasks ||= []; const me = needStaff(s).id;
     const t = { id: uid(), title, kind, note: text, due_on, assignee_id, project_id, request_id, done_at: done ? now() : null, done_by: done ? me : null, created_by: me, created_at: now(), updated_at: now() };
     s.tasks.push(t); taskFor(s, t);
-    save(s);
+    save(s); return t.id;
   },
   async updateTask(id, patch) {
     const s = load(); needStaff(s); const t = (s.tasks || []).find((x) => x.id === id); if (!t) return;
@@ -513,10 +513,10 @@ export const store = {
     const s = load(); needStaff(s); s.bookings ||= [];
     const row = { kind: b.kind || 'install', starts_on: b.starts_on, ends_on: b.ends_on || b.starts_on, crew_company_id: b.crew_company_id || null, staff_id: b.staff_id || null, note: b.note || '' };
     if (!row.starts_on || row.ends_on < row.starts_on) throw new Error('The end date cannot be before the start.');
-    const old = id && s.bookings.find((x) => x.id === id);
+    const old = id && s.bookings.find((x) => x.id === id); let made = id;
     if (old) { Object.assign(old, row, { updated_at: now() }); log(s, old.project_id, 'booking', id, 'starts_on', null, row.starts_on); }
-    else { const nb = { id: uid(), project_id: b.project_id, ...row, created_by: sessionId(), created_at: now() }; s.bookings.push(nb); log(s, b.project_id, 'booking', nb.id, 'added', null, `${row.kind} · ${row.starts_on}`); }
-    save(s);
+    else { const nb = { id: uid(), project_id: b.project_id, ...row, created_by: sessionId(), created_at: now() }; s.bookings.push(nb); made = nb.id; log(s, b.project_id, 'booking', nb.id, 'added', null, `${row.kind} · ${row.starts_on}`); }
+    save(s); return made;
   },
   async deleteBooking(id) { const s = load(); needStaff(s); const b = (s.bookings || []).find((x) => x.id === id); s.bookings = (s.bookings || []).filter((x) => x.id !== id); if (b) log(s, b.project_id, 'booking', id, 'removed', `${b.kind} · ${b.starts_on}`, null); save(s); },
   async listPlaybook() { const s = load(); needStaff(s); return [...playbook(s)]; }, // read only: saving here would redraw the page

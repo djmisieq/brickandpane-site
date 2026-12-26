@@ -269,8 +269,8 @@ export const store = {
   },
   async addTask({ title, kind = 'task', note = '', due_on = null, assignee_id = null, project_id = null, request_id = null, done = false }) {
     const me = (await authUser()).data.user?.id ?? null;
-    ok(await sb.from('tasks').insert({ title, kind, note, due_on, assignee_id, project_id, request_id, done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }));
-    emit();
+    const row = ok(await sb.from('tasks').insert({ title, kind, note, due_on, assignee_id, project_id, request_id, done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }).select('id').single());
+    emit(); return row?.id; // for Undo
   },
   async setTaskDone(id, done) {
     const me = (await authUser()).data.user?.id ?? null;
@@ -348,8 +348,8 @@ export const store = {
   },
   async saveBooking({ id = null, ...b }) {
     const row = { kind: b.kind, starts_on: b.starts_on, ends_on: b.ends_on || b.starts_on, crew_company_id: b.crew_company_id || null, staff_id: b.staff_id || null, note: b.note || '' };
-    if (id) ok(await sb.from('project_bookings').update(row).eq('id', id)); else ok(await sb.from('project_bookings').insert({ ...row, project_id: b.project_id }));
-    emit();
+    const made = id ? (ok(await sb.from('project_bookings').update(row).eq('id', id)), id) : ok(await sb.from('project_bookings').insert({ ...row, project_id: b.project_id }).select('id').single())?.id;
+    emit(); return made; // for Undo
   },
   async deleteBooking(id) { ok(await sb.from('project_bookings').delete().eq('id', id)); emit(); },
   async listPlaybook() { return ok(await sb.from('stage_playbook').select('*').order('to_stage').order('sort')) || []; },

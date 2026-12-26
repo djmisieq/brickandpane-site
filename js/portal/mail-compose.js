@@ -236,7 +236,7 @@ async function loadSettings() { if (!store.mailSettings) return; try { const v =
 // lead: what our answer starts with, above the signature. attach: ids or titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
 // fresh: a new email although a draft of this one exists (asked for in the draft itself).
 export async function compose(opts = {}) {
-  const { mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, order = null, fresh = false } = opts;
+  const { mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, order = null, fresh = false, suggest = null } = opts;
   if (intoOpen(opts)) return;
   if (wrap) close();
   await Promise.all([loadDrafts(true), loadSettings(), store.getUser().then((u) => { myEmail = String(u?.email || '').toLowerCase(); }).catch(() => {})]);
@@ -281,7 +281,7 @@ export async function compose(opts = {}) {
   const list0 = pid || !m ? [] : await store.listProjects().catch(() => []);
   const fit = (m?.projects || []).map((id) => list0.find((p) => p.id === id)).filter(Boolean), openFit = fit.filter((p) => !p.archived_at && !['closed', 'completed'].includes(p.stage));
   const project = pid || m?.manual_project || m?.project_id || (fit.length < 2 ? (m?.projects || [])[0] : openFit.length === 1 ? openFit[0].id : null) || null;
-  const askProject = project || fit.length < 2 ? null : (openFit.length ? openFit : fit).map((p) => ({ id: p.id, label: `${p.ref} · ${p.name}` }));
+  const askProject = project || fit.length < 2 ? null : (openFit.length ? openFit : fit).map((p) => ({ id: p.id, label: `${p.ref} · ${p.name}`, why: suggest?.id === p.id ? suggest.why : '' })).sort((a, b) => !!b.why - !!a.why);
   const atts = (m?.attachments || []).map((a, i) => ({ key: `mail:${m.id}:${i}`, kind: 'mail', message_id: m.id, index: i, name: a.name, type: a.type, size: a.size || 0 }));
   const draft = {
     mode, from, to: uniq(toL), cc: ccL, subject, text, reply_to: m && mode !== 'forward' && mode !== 'new' ? m.id : null, forward_of: m && mode === 'forward' ? m.id : null,
@@ -581,7 +581,7 @@ function draw() {
         <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
         ${small ? projectHtml() : ''}
       </div>
-      ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}</span></label>`).join('')}</fieldset>` : ''}
+      ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}${p.why ? ` <em class="mx-sug">${esc(tr('Suggested: {why}', { why: p.why }))}</em>` : ''}</span></label>`).join('')}</fieldset>` : ''}
       <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="${small ? 5 : 10}" placeholder="${esc(tr('Write your message…'))}">${esc(written(st))}</textarea></div>
       ${tail ? `<button type="button" class="mw-quote" data-mw-quote aria-label="${esc(tr('Show the quoted emails in the text'))}" title="${esc(tr('The emails quoted under your answer: show them in the text'))}">•••</button>` : ''}
       <div data-mw-picked></div>
@@ -772,6 +772,8 @@ function bind(panel) {
   });
   bindAtts(panel);
   $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { if (!commitTyped(f)) { $$('[name=askp]', f).forEach((el) => { el.checked = el.value === st.askedProject; }); return; } const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
+  // Enter on a project is a yes to it, and on with the check that asked for it.
+  $$('[name="askp"]', panel).forEach((r) => r.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey) return; e.preventDefault(); const on = r.closest('.is-invalid'); if (!r.checked) { r.checked = true; r.dispatchEvent(new Event('change')); } if (on && st?.askedProject === r.value) $('[data-mx-review]', wrap)?.click(); }));
   // A template fills the text above the quoted history (BP-K-10).
   $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value + tailOf(st); touch(); e.target.value = ''; e.target.closest('details').open = false; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
@@ -1019,7 +1021,7 @@ function drawReview(panel) {
       if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
       remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); document.dispatchEvent(new CustomEvent('mx:sent', { detail: { thread: d.thread, ours: asks && !files.length && !st0.full } })); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
-      if (plan) runAfter(plan, { tid: d.mode === 'forward' ? null : d.tid, messageId: res?.message_id, pid: d.project_id, note: tr('After our email of {date} to {who}: “{subject}”', { date: fmtDate(new Date().toISOString(), true), who: d.to.join(', '), subject: d.subject }) }).catch((err) => toast(tr(err.message), { tone: 'error' }));
+      if (plan) runAfter(plan, { tid: d.mode === 'forward' ? null : d.tid, messageId: res?.message_id, pid: d.project_id, note: tr('After our email of {date} to {who}: “{subject}”', { date: fmtDate(new Date().toISOString(), true), who: d.to.join(', '), subject: d.subject }), mail: d.reply_to }).catch((err) => toast(tr(err.message), { tone: 'error' }));
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (copy) publishCopy(copy);
     } catch (err) {

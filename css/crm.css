@@ -2848,3 +2848,63 @@ body.crm .mw-dl{display:block;overflow:hidden;text-overflow:ellipsis;white-space
   body.crm .ma :is(input[type=radio],input[type=checkbox]){width:22px;height:22px}
 }
 @media print{body.crm .mx-cwrap,body.crm .mw-draft{display:none}}
+/* ---------- 10 rounds of the mail, round 4 (A), 26.12.2026: who answers, tasks and bookings from an email ---------- */
+body.crm .mx-me{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--card);font-size:.6875rem;font-weight:700;line-height:1}
+body.crm .mx-list .is-owner .mx-me{background:transparent;border:1px dashed currentColor;color:var(--accent)}
+body.crm .mx-free{width:16px;height:16px;border:1.5px dashed var(--ink-2);border-radius:50%}
+body.crm .mx-sn{font-variant-numeric:tabular-nums;font-weight:600;}
+body.crm .mx-more-m [data-mf-do]{order:-1}
+body.crm .mx-sug{font-style:normal;font-size:.75rem;font-weight:600;color:var(--accent);white-space:normal}
+body.crm .mf{margin:0;padding:0 20px 12px}
+body.crm .mf[hidden]{display:none}
+body.crm .mf ul{display:grid;gap:4px;margin:0;padding:8px 12px;list-style:none;border-left:3px solid var(--accent);border-radius:var(--r-s);background:var(--crm-bg)}
+body.crm .mf-t label{display:flex;gap:10px;align-items:flex-start;margin:0;padding:3px 0;font-size:.8125rem;font-weight:400;line-height:1.4;cursor:pointer}
+body.crm .mf-t label>span{min-width:0;overflow-wrap:anywhere}
+body.crm .mf-t input{flex:none;width:18px;height:18px;margin:1px 0 0}
+body.crm .mf-t .note{margin-left:4px;color:var(--ink-2);font-size:.75rem}
+body.crm .mf-t.is-late .note{color:var(--c-danger-fg)}
+body.crm .mf-word{display:grid;gap:4px;padding:0 0 10px}
+body.crm .mf-word :is(label,.hint),body.crm .mf-f :is(label,.hint){margin:0}
+body.crm .mf-word label,body.crm .mf-f label:not(.consent),body.crm .mf-days legend{font-size:.75rem;font-weight:600}
+body.crm .mf-f{display:grid;gap:8px;margin:0}
+body.crm :is(.mf-f :is(input:not([type=checkbox]),select),.mf-word input){width:100%;min-width:0;min-height:36px;margin:0}
+body.crm .mf-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+body.crm .mf-f .hint:empty,body.crm .mf-f [hidden]{display:none}
+body.crm .mf-f>.btn{justify-self:start}
+body.crm .mf-acts{display:flex;flex-wrap:wrap;gap:8px}
+body.crm .mf-days{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0;min-width:0}
+body.crm .mf-days legend{padding:0 0 4px}
+body.crm .mf-days .mc-day[aria-pressed=true]{border-color:var(--accent);background:var(--tint-accent);color:var(--accent)}
+body.crm .mxp-o[hidden]{display:none}
+body.crm .mxp-o[aria-current] .ico:last-child{margin-left:auto;color:var(--accent)}
+body.crm .ms-a.is-pen{width:28px;min-height:28px;padding:0;justify-content:center;border-color:transparent;background:none;color:var(--ink-2);vertical-align:middle}
+body.crm .ms-a.is-pen:hover{border-color:var(--ctrl-line);color:var(--ink)}
+body.crm .ms-new{margin:0 0 10px;padding:10px 12px;border:1px dashed var(--ctrl-line);border-radius:var(--r-s)}
+body.crm .ms-new .ms-acts{margin-top:8px}
+body.crm .ms-date:has(.ms-a){grid-template-columns:86px minmax(0,1fr) auto}
+body.crm .ms-date .ms-a{width:30px;margin-top:-4px;padding:0;justify-content:center}
+body.crm .toast-btn{flex:none}
+body.crm .mx-seg button{white-space:nowrap}
+body.crm .mx-lh:has(.mx-sn) .mx-view-now{display:none}
+@media (min-width:1100px) and (max-width:1439px){body.crm .mx-lh .mx-seg button{padding:0 4px}}
+@media (min-width:1100px) and (max-width:1365px){:lang(pl) body.crm .mx-lh .mx-seg button{padding:0 3px;font-size:.71875rem}}
+@media (min-width:1100px) and (max-width:1279px){:lang(pl) body.crm .mx-sn{display:none}}
+@media (max-width:1099px){body.crm .mx-acts .mf-do{display:none}}
+@media (min-width:1100px){body.crm .mx-more-m [data-mf-do]:not([data-mf-do=give]){display:none}}
+@media (min-width:1100px) and (max-width:1599px){
+  body.crm .mx-acts .mf-do span{display:none}
+  :lang(pl) body.crm .mx-acts>.btn{padding-inline:9px}
+  :lang(pl) body.crm .mx-acts [data-mx-act]:not([data-mx-act=reply]) .ico{display:none}
+}
+body.crm .has-side .mx-acts .mf-do span{display:none}
+@media (min-width:1100px) and (max-width:1365px){:lang(pl) body.crm .mx-acts .mf-do{display:none} :lang(pl) body.crm .mx-more-m [data-mf-do]:not([data-mf-do=give]){display:flex}}
+@media (max-width:767px){body.crm .mf{padding:0 14px 12px}}
+@media (max-width:767px),(pointer:coarse){
+  body.crm .mf-t label{min-height:44px;padding:10px 0}
+  body.crm .mf-t input{width:22px;height:22px;margin:0}
+  body.crm :is(.mf-f :is(input:not([type=checkbox]),select,.btn),.mf-word input,.mf-days .mc-day){min-height:44px;font-size:1rem}
+  body.crm .mf-f .consent{min-height:44px;align-items:center}
+  body.crm .ms-a.is-pen,body.crm .ms-date .ms-a{width:44px;min-height:44px}
+  body.crm .task-mail{display:inline-flex;align-items:center;min-height:44px}
+}
+@media print{body.crm .mf{display:none}}
