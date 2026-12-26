@@ -142,3 +142,71 @@ test('one submission stays locked during upload and keeps newer drafts', async (
   await expect(tab.locator('[data-file-list]')).toContainText('new.pdf');
   await expect(tab.locator('[data-op] [data-k=width_mm]')).toHaveValue('1200');
 });
+
+test('calculator changes replace stale dimensions and edited details survive a language switch', async ({ page }) => {
+  await page.goto('/bifold-doors.html#sizing');
+  await page.fill('#t-w', '');
+  await expect(page.locator('[data-tool-add]')).toBeDisabled();
+  await expect(page.locator('[data-tool-quote]')).toBeHidden();
+  await expect(page.locator('[data-elevation] rect')).toHaveCount(0);
+  await page.fill('#t-w', '4100');
+  await page.selectOption('#t-s', 'in');
+  await page.locator('[data-tool-quote]').click();
+  await page.locator('label.choice:has([value="homeowner"])').click();
+  await fillDetails(page);
+  await expect(page.locator('#f-topic')).toHaveValue('review');
+  await expect(page.locator('[data-op] [data-k=note]')).toHaveValue(/opens inwards/);
+  await page.fill('[data-op] [data-k=width_mm]', '4350');
+  await page.selectOption('#f-topic', 'quote');
+  await page.reload();
+  await expect(page.locator('[data-op]')).toHaveCount(1);
+  await expect(page.locator('[data-op] [data-k=width_mm]')).toHaveValue('4350');
+  const pl = page.locator('.lang-switch a[hreflang=pl]');
+  if (!(await pl.isVisible())) await page.locator('.menu-toggle').click();
+  await pl.click();
+  await expect(page.locator('[data-op] [data-k=note]')).toHaveValue(/do środka/);
+  await expect(page.locator('#f-topic')).toHaveValue('quote');
+  await next(page);
+  await page.locator('[data-op-remove]').click();
+  await page.reload();
+  await expect(page.locator('[data-op] [data-k=width_mm]')).toHaveValue('');
+});
+
+test('step three catches invalid quantities edited through the list drawer', async ({ page }) => {
+  let count = 0;
+  await page.route('**/functions/v1/contact-submit', (route) => {
+    count++;
+    return route.fulfill({ json: { ok: true, ref: 'BP-TEST' } });
+  });
+  await page.goto('/pl/contact.html?role=homeowner&system=sliding&w=3400&h=2200');
+  await fillDetails(page);
+  await page.fill('#f-loc', 'SE22');
+  await next(page);
+  await page.check('[name=consent]');
+  await page.locator('[data-list-open]:visible').first().click();
+  await page.fill('.list-row [data-k=qty]', '1000');
+  await page.locator('[data-list-close]').click();
+  await page.locator('#step-3 [type=submit]').click();
+  await expect(page.locator('[data-op] [data-k=qty]')).toBeFocused();
+  await expect(page.locator('[data-openings] .error')).toContainText('999');
+  expect(count).toBe(0);
+});
+
+test('shared schedules preserve variants and repeated openings without duplicating them on reload', async ({ page }) => {
+  await page.goto('/index.html');
+  const code = await page.evaluate(async () => {
+    const { encodeList } = await import('/js/openings-list.js');
+    const door = { system: 'bifold', width_mm: 4000, height_mm: 2300, qty: 1, config: '4+1', glazing: 'd', swing: 'in', note: 'Patio' };
+    return encodeList([{}, { swing: 'out' }, { glazing: 'tl' }, { qty: 2 }, { material: 'alu' }, { note: 'Dining room' }, {}]
+      .map((variant, i) => ({ ...door, ref: 'D0' + (i + 1), ...variant })));
+  });
+  const url = '/pl/contact.html?list=' + code;
+  await page.goto(url);
+  await expect(page.locator('#list-share-info')).toContainText('notatkami');
+  await expect(page.locator('[data-op]')).toHaveCount(7);
+  const items = await page.evaluate(() => JSON.parse(localStorage.getItem('bp-openings-list')));
+  expect(items.map(o => o.swing)).toEqual(['in', 'out', 'in', 'in', 'in', 'in', 'in']);
+  await page.goto(url);
+  await expect(page.locator('.list-drawer')).toBeHidden();
+  await expect(page.locator('[data-op]')).toHaveCount(7);
+});

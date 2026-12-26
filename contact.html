@@ -86,8 +86,11 @@
 
 <section class="section pt-l">
   <div class="container grid-12">
-    <form class="span-7" data-quote-form method="post" data-endpoint="https://kgnjyyzjmyilorgaeabc.supabase.co/functions/v1/contact-submit" novalidate enctype="multipart/form-data">
-      <noscript><p class="callout">Enable JavaScript to use this form or email your enquiry to <a href="mailto:contact@brickandpane.co.uk">contact@brickandpane.co.uk</a>.</p></noscript>
+    <div class="span-7" data-contact-fallback>
+      <h2>Enquire by email or phone</h2>
+      <p>If the form does not load, send your project details and drawings to <a href="mailto:contact@brickandpane.co.uk">contact@brickandpane.co.uk</a> or call <a href="tel:+447575626775">+44 7575 626 775</a>.</p>
+    </div>
+    <form class="span-7" data-quote-form hidden method="post" data-endpoint="https://kgnjyyzjmyilorgaeabc.supabase.co/functions/v1/contact-submit" novalidate enctype="multipart/form-data">
       <p class="form-status mb-m" data-preview-note hidden><strong>Preview:</strong> this form isn’t connected yet, so nothing will be sent. Please email <a href="mailto:contact@brickandpane.co.uk">contact@brickandpane.co.uk</a>, or <a href="login.html">create a free account</a> to send your project and track it online.</p>
       <ol class="steps-indicator" aria-label="Form progress">
         <li class="is-active" aria-current="step">1 · You</li><li>2 · Project</li><li>3 · Files</li>

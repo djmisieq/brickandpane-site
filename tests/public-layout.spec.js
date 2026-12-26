@@ -85,3 +85,37 @@ test('quote choices show native selected states in high contrast', async ({ page
   await expect(role).toBeChecked();
   await expect(role).toHaveCSS('opacity', '1');
 });
+
+test('larger browser fonts leave navigation and saved measurements accessible', async ({ page, viewport, browserName }) => {
+  test.skip(viewport.width < 1100 || browserName !== 'chromium', 'browser font preference via Chromium');
+  const cdp = await page.context().newCDPSession(page);
+  await page.addInitScript(() => localStorage.setItem('bp-openings-list', JSON.stringify([
+    { ref: 'D01', system: 'lift-slide', width_mm: 11200, height_mm: 2800, qty: 1 },
+  ])));
+  const toggle = page.locator('.menu-toggle');
+  for (const prefix of ['', '/pl']) {
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20 } });
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.goto(`${prefix}/index.html`);
+    await page.evaluate(() => document.fonts.ready);
+    await toggle.click();
+    await expect(page.locator('#primary-nav')).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await expect(toggle).toBeHidden();
+    await expect(page.locator('main')).toHaveJSProperty('inert', false);
+    await expect(page.locator('.nav-cta')).toBeInViewport({ ratio: 1 });
+    await page.locator('.sub-toggle').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#sub-products')).toBeHidden();
+
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32 } });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.skip')).not.toBeInViewport();
+    await page.locator('.site-header .list-btn').click();
+    const drawer = page.locator('.list-drawer');
+    expect(await drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect((await drawer.locator('[data-k="width_mm"]').boundingBox()).width).toBeGreaterThanOrEqual(180);
+    await page.keyboard.press('Escape');
+  }
+});
