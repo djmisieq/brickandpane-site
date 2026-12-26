@@ -2984,3 +2984,17 @@ Object.assign(PL, {
   'Email: check the answer, then send it': 'Poczta: sprawdź odpowiedź, potem wyślij',
   'Email: back to the text, then close (the draft stays)': 'Poczta: wróć do tekstu, potem zamknij (szkic zostaje)',
 });
+
+// Email on a phone and a laptop (round 4): the bar under a conversation, sliding a row, the folded menu.
+Object.assign(PL, {
+  'Show the names in the menu': 'Pokaż nazwy w menu',
+  'Fold the menu to icons': 'Zwiń menu do ikon',
+  'Put it off': 'Odłóż',
+  'Give to': 'Przekaż',
+  'No reply': 'Załatwione',
+  'Bring back': 'Przywróć',
+  'Another project…': 'Inny projekt…',
+  'Show {n} earlier emails': 'Pokaż wcześniejsze maile: {n}',
+  'Show the list ({n})': 'Pokaż listę ({n})',
+  'Quicker: slide the row right when no reply is needed, left to put it off.': 'Szybciej: przesuń wiersz w prawo, gdy odpowiedź jest niepotrzebna, w lewo, żeby odłożyć.',
+});

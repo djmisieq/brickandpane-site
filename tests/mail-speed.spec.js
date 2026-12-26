@@ -58,3 +58,28 @@ test('the CRM page names its scripts in the head, so they load at once', async (
   expect(missing).toMatchObject({ gone: [], store: true, mail: true });
   expect(missing.n).toBeGreaterThan(25);
 });
+
+// Work is counted, not timed: the computer that runs the tests is slow, and slow in a different way every day.
+test('with 450 emails another queue is drawn from what is here: nothing asked, no new formatters, only rows in sight laid out', async ({ page }) => {
+  await page.goto('/admin.html#/mail'); await page.locator('[data-demo-login="staff"]').click(); await expect(page.locator('[data-mx]')).toBeVisible();
+  await page.evaluate(() => {
+    const k = 'bp-portal-demo-v5', s = JSON.parse(localStorage.getItem(k)), at = (h) => new Date(Date.now() - h * 3600e3).toISOString(), base = s.projects[0];
+    s.mailQueueFrom = at(9999); while (s.projects.length < 100) s.projects.push({ ...structuredClone(base), id: `px${s.projects.length}`, ref: `BP-2026-1${String(s.projects.length).padStart(3, '0')}`, name: `House ${s.projects.length}` });
+    s.mail = Array.from({ length: 450 }, (_, i) => ({ id: `z${i}`, account: 'contact@brickandpane.co.uk', folder: 'INBOX', direction: 'in', from_addr: `p${i % 200}@home${i % 200}.example`, from_name: `Person ${i % 200}`, to_addrs: ['contact@brickandpane.co.uk'], cc_addrs: [], subject: `Doors ${i % 200}`, body_text: 'Good morning', attachments: [], message_id: `<z${i}@t>`, sent_at: at(i + 4), project_id: i % 2 ? `px${10 + (i % 80)}` : null, dismissed: false }));
+    localStorage.setItem(k, JSON.stringify(s));
+  });
+  await page.goto('about:blank'); await page.goto('/admin.html#/mail');
+  const go = async (q) => { await page.locator(`[data-mx-queue="${q}"]`).click(); await expect(page.locator(`[data-mx-queue="${q}"]`)).toHaveAttribute('aria-pressed', 'true'); await page.evaluate(() => new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); })); };
+  await go('loose'); await go('us');
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), n = window.work = { asked: 0, formats: 0 }, was = store.listMail.bind(store), F = Intl.DateTimeFormat;
+    store.listMail = (...a) => { n.asked += 1; return was(...a); };
+    Intl.DateTimeFormat = new Proxy(F, { construct(t, a) { n.formats += 1; return new t(...a); }, apply(t, _, a) { n.formats += 1; return t(...a); } });
+  });
+  await go('loose'); await go('us');
+  expect(await page.evaluate(() => window.work)).toEqual({ asked: 0, formats: 0 });
+  const seen = await page.evaluate(() => { const rows = [...document.querySelectorAll('.mx-li')]; return { rows: rows.length, laid: rows.filter((r) => r.querySelector('.mx-row').checkVisibility({ contentVisibilityAuto: true })).length, each: document.querySelectorAll('.mx-rows *').length / rows.length }; });
+  expect(seen.rows).toBeGreaterThan(150);
+  expect(seen.laid).toBeLessThan(60); // the ones in sight and a margin the browser keeps ready
+  expect(seen.each).toBeLessThan(34); // the quick buttons of a row are made when somebody comes to it
+});

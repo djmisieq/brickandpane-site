@@ -15,6 +15,7 @@ import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
 import { linker, bindLinkers, picked, linkerBusy } from './linker.js';
 import { projectView, WAITING, BOOKING_KINDS } from './project.js';
 import { ICON } from './icons.js';
+import { menuFor, foldButton } from './menu-fold.js';
 import { stageDialog, newDialog, palette, bindKeys, rememberRecent } from './crm-quick.js';
 import { automationsView } from './automations.js';
 import { gridBusy, gridCSV } from './grid.js';
@@ -136,6 +137,7 @@ async function drawInto(app, fromStore) {
   if (!route().name) history.replaceState(history.state, '', '#/mail');
   const r = route();
   if (!fromStore) rememberRecent(location.hash);
+  menuFor(r.name, user.id);
   await sideNav(r);
   // The quote builder keeps its own state: live updates of projects must not redraw it while someone types.
   if (fromStore && r.name === 'quotes') return;
@@ -456,6 +458,7 @@ async function sideNav(r) {
   const extras = $$('.side-list > li:not(.is-main):not(.side-more-li)', side);
   extras[0]?.before($('.side-more-li', side));
   $('[data-more]', side).setAttribute('aria-controls', extras.map((li, i) => (li.id = `side-extra-${i}`)).join(' '));
+  foldButton(side);
   badge();
 }
 
