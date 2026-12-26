@@ -89,7 +89,8 @@ test('mail client: queue, mailbox, folder and search narrow the list', async ({ 
   await rows.filter({ hasText: 'Offer for frames' }).click();
   await page.locator('[data-mx-handled]').click();
   await expect(page.locator('.toast').last()).toContainText('no reply needed');
-  if (!wide(page)) await page.locator('[data-mx-back]').click();
+  // It was the last one: the list is back by itself, on a phone too (mail-next.js).
+  await expect(page.locator('#mx-subj')).toHaveCount(0);
   await expect(page.locator('.mx-none')).toContainText('Nobody is waiting for us.');
 });
 

@@ -261,7 +261,7 @@ function activityPanel(items) {
 }
 
 // "Next move" (UX audit U1): the nearest open task, else who we wait on; nothing at all is flagged with a way to fix it.
-function nextMove(openTasks, wait, staff) {
+export function nextMove(openTasks, wait, staff) {
   const t = [...(openTasks || [])].sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'))[0];
   if (t) {
     const who = staff.find((s) => s.id === t.assignee_id)?.full_name;
