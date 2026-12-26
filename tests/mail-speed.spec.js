@@ -58,3 +58,18 @@ test('the CRM page names its scripts in the head, so they load at once', async (
   expect(missing).toMatchObject({ gone: [], store: true, mail: true });
   expect(missing.n).toBeGreaterThan(25);
 });
+
+test('the profile is read once, and only another person redraws the screen', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    let tell = null, uid = 'u1', profiles = 0, drawn = 0; const session = () => ({ user: { id: uid, user_metadata: { lang: 'en' }, created_at: '2026-01-01' } });
+    const table = (name) => { const q = { then: (a, b) => { if (name === 'profiles') profiles += 1; return Promise.resolve({ data: { id: uid, role: 'staff', lang: 'en' }, error: null }).then(a, b); } }; ['select', 'update', 'eq', 'is', 'order', 'limit', 'single'].forEach((k) => { q[k] = () => q; }); return q; };
+    const channel = { on: () => channel, subscribe: () => channel };
+    window.supabase = { createClient: () => ({ auth: { onAuthStateChange(cb) { tell = cb; }, getUser: async () => ({ data: session() }), getSession: async () => ({ data: { session: session() } }) }, from: table, rpc: async () => ({ data: [], error: null }), channel: () => channel, removeChannel() {} }) };
+    const { store } = await import('/js/portal/store-supabase.js?auth'); store.onChange(() => { drawn += 1; });
+    const wait = () => new Promise((res) => setTimeout(res, 600)), out = {};
+    tell('INITIAL_SESSION', session()); await Promise.all([store.getUser(), store.getUser(), store.getUser()]); await wait(); out.first = [profiles, drawn];
+    tell('SIGNED_IN', session()); tell('TOKEN_REFRESHED', session()); await store.getUser(); await wait(); out.same = [profiles, drawn];
+    tell('SIGNED_OUT', null); await wait(); out.gone = drawn; uid = 'u2'; tell('SIGNED_IN', session()); await wait(); out.other = drawn; out.who = (await store.getUser()).id; return out;
+  });
+  expect(r.first).toEqual([1, 0]); expect(r.same).toEqual([1, 0]); expect(r.gone).toBeGreaterThan(0); expect(r.other).toBeGreaterThan(r.gone); expect(r.who).toBe('u2');
+});

@@ -68,13 +68,20 @@ const watchNotes = () => {
 };
 // UX audit 27.11.2026: the signed-in user comes from the local session (no request per redraw); the first read of
 // a page load still asks the server once, so a revoked session is noticed. Data access is checked by RLS either way.
-let checked = false, meCache = null;
+let checked = false, meCache = null, meAsked = null;
 const authUser = async () => {
   if (!checked) { checked = true; return sb.auth.getUser(); }
   const { data: { session } } = await sb.auth.getSession();
   return { data: { user: session?.user ?? null } };
 };
-sb.auth.onAuthStateChange(() => { meCache = null; emit(); });
+// Only another person, or nobody, is news to the screen. The library also speaks when the page starts, when it renews the
+// key and on every return to the tab: each of these used to read everything again (live check, 26.12.2026).
+let who;
+sb.auth.onAuthStateChange((event, session) => {
+  const id = session?.user?.id || null, same = who === id || (who === undefined && event === 'INITIAL_SESSION');
+  who = id; if (same && event !== 'USER_UPDATED') return;
+  meCache = null; if (!same) emit();
+});
 
 const PROFILE = 'id, full_name, company, role, account_type';
 const DOC_CLIENT = 'id, project_id, kind, title, version, storage_path, size_bytes, visible_to_client, approval, uploaded_by, created_at, amount, quote_id, vat_rate, superseded_at, superseded_by';
@@ -127,7 +134,9 @@ export const store = {
     if (!user) return null;
     restoreRoute();
     if (meCache && meCache.id === user.id && Date.now() - meCache.at < 300e3) return { ...meCache.p };
-    const p = ok(await sb.from('profiles').select('*').eq('id', user.id).single());
+    // Parts of the page that ask at the same moment wait for the one answer.
+    if (meAsked?.id !== user.id) { const asked = meAsked = { id: user.id, p: (async () => ok(await sb.from('profiles').select('*').eq('id', user.id).single()))() }; asked.p.catch(() => {}).then(() => { if (meAsked === asked) meAsked = null; }); }
+    const p = { ...await meAsked.p };
     // The language this person reads in, for the emails the system sends them (0071, BP-K-19).
     const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
     if (p && 'lang' in p && p.lang !== lang) sb.from('profiles').update({ lang }).eq('id', user.id).then(() => {}, () => {});
@@ -820,7 +829,7 @@ if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 // for the same thing while it is on its way, or within three seconds of the answer, share it, each with a copy of its own;
 // any change in between, made here or announced by the server, asks again.
 const shared = new Map();
-['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts', 'mailSettings', 'listMailReplying', 'clientUntold'].forEach((name) => {
+['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts', 'mailSettings', 'listMailReplying', 'clientUntold', 'notifications'].forEach((name) => {
   const read = store[name].bind(store);
   store[name] = (...args) => {
     const key = `${name} ${JSON.stringify(name === 'listMail' ? { pid: null, unassigned: false, lim: 500, ...args[0] } : args)}`, hit = shared.get(key);
