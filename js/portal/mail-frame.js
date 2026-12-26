@@ -130,7 +130,7 @@ export function bindFrame({ app, filterKey, sel, again, queue }) {
   listAt = { key: filterKey, top: list.scrollTop };
   list.addEventListener('scroll', () => { if (list.isConnected) listAt.top = list.scrollTop; }, { passive: true });
   read.addEventListener('scroll', () => { const id = $('[data-mx-thread]', read)?.dataset.mxThread; if (id && read.isConnected) { readAt.delete(id); readAt.set(id, read.scrollTop); if (readAt.size > 50) readAt.delete(readAt.keys().next().value); } }, { passive: true });
-  const redraw = async (sel2) => { await again(); $(sel2, app)?.focus({ preventScroll: true }); };
+  const redraw = async (sel2) => { $('.mx-view', app)?.removeAttribute('open'); await again(); $(sel2, app)?.focus({ preventScroll: true }); };
   $$('[data-mx-fold]', app).forEach((b) => b.addEventListener('click', () => { foldGroup(b.dataset.mxFold, b.getAttribute('aria-expanded') === 'true'); redraw(`[data-mx-fold="${CSS.escape(b.dataset.mxFold)}"]`); }));
   $$('[data-mx-group]', app).forEach((b) => b.addEventListener('click', () => { prefs.group[queue] = b.dataset.mxGroup; keep(); listAt.top = 0; redraw('.mx-view > summary'); }));
   $$('[data-mx-dense]', app).forEach((b) => b.addEventListener('click', () => { prefs.dense = !!b.dataset.mxDense; keep(); redraw('.mx-view > summary'); }));

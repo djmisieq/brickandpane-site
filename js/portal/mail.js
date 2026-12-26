@@ -605,7 +605,9 @@ export async function mailView(app, switcher) {
   const on = step(sel, shown, filterKey);
   if (on) { sel = all.find((t) => t.id === on.to) || null; wanted = sel?.id || ''; history.replaceState(history.state, '', `#/mail${sel ? `/${sel.id}` : ''}`); }
   // A menu I have open stays open when the list refreshes under my hand (a new email, a colleague's change).
-  const MENUS = ['[data-mc="project"]', '[data-mc="person"]', '[data-mc="stage"]', '[data-mc="state"]', '.mx-more', '[data-mx-log]'], same = !!sel && drawnFor === sel.id, wasOpen = same ? MENUS.filter((m) => $(m, app)?.open) : [];
+  const MENUS = ['[data-mc="project"]', '[data-mc="person"]', '[data-mc="stage"]', '[data-mc="state"]', '.mx-more', '[data-mx-log]'], same = !!sel && drawnFor === sel.id, wasOpen = [...(same ? MENUS : []), '.mx-view'].filter((m) => $(m, app)?.open);
+  // And the keyboard on the same thing in it, at once: a key pressed in that moment is not lost (cloud tests, 26.12.2026).
+  const IN = 'summary, button, input, a[href]', inMenu = wasOpen.find((m) => $(m, app).contains(document.activeElement)), inAt = inMenu ? $$(IN, $(inMenu, app)).indexOf(document.activeElement) : -1;
   drawnFor = sel ? sel.id : null;
   // The search box keeps what is being typed when the list redraws under it (a new email in the middle of a word).
   const oldName = $('#mx-made-name', app);
@@ -677,6 +679,7 @@ export async function mailView(app, switcher) {
   $$('[data-mail-retry]', app).forEach((b) => b.addEventListener('click', () => { b.disabled = true; again(); }));
   $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
+  if (inAt >= 0 && $(inMenu, app)) $$(IN, $(inMenu, app))[inAt]?.focus({ preventScroll: true });
   const msgById = (id) => list.find((m) => m.id === id);
   // A colleague opens or closes a reply: the conversation says so at once, the list when it changes who is where.
   pensOff?.(); showPens = null;
