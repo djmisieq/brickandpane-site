@@ -26,9 +26,12 @@ export const route = () => {
 const noteTab = (n, area) => { const t = String(n.type || ''); if (/message/.test(t)) return 'messages'; if (/approv|document|upload|quote/.test(t)) return 'documents'; if (/change/.test(t)) return 'changes'; if (area === 'admin' && /payment/.test(t)) return 'money'; if (area === 'admin' && /opening/.test(t)) return 'openings'; if (area === 'admin' && /mail/.test(t)) return 'mail'; return ''; };
 const noteHref = (n, area) => { const tab = n.project_id ? noteTab(n, area) : ''; return `${area === 'admin' ? 'admin.html' : 'portal.html'}#/${n.project_id ? `p/${esc(n.project_id)}${tab ? `?tab=${tab}` : ''}` : area === 'admin' ? 'my' : ''}`; };
 const tidyNotes = (all) => { const seen = new Set(); return all.filter((n) => { if (n.type === 'approval_request' && n.read_at) return false; const k = `${n.project_id || ''}|${n.title}|${n.read_at ? 'r' : 'u'}`; if (seen.has(k)) return false; seen.add(k); return true; }); };
+let lastNotes = [];
 export async function renderAppBar(el, user, area) {
   const wasOpen = !!$('#notif-panel', el) && !$('#notif-panel', el).hidden; // a live redraw keeps the bell open
-  const notes = tidyNotes(await store.notifications()).filter((n) => area === 'admin' || n.type !== 'dates'); // the portal shows no dates (0092)
+  // The bell alone never holds the page up: when it does not answer, it shows what it last knew.
+  lastNotes = await store.notifications().catch(() => lastNotes);
+  const notes = tidyNotes(lastNotes).filter((n) => area === 'admin' || n.type !== 'dates'); // the portal shows no dates (0092)
   const unread = notes.filter((n) => !n.read_at).length;
   const noteLi = (n) => `
                 <li class="${n.read_at ? '' : 'is-unread'}"><a href="${noteHref(n, area)}" data-note="${esc(n.id)}">

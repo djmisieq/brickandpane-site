@@ -3064,3 +3064,27 @@ body.crm .has-side.is-pane>.mx-read{grid-template-rows:max-content}
 @media (max-width:767px){body.crm .mx-lh .mx-sn{display:none} body.crm .mx-lh{gap:4px} body.crm .mx-lh .mx-seg button{padding:0 7px}}
 @media (max-width:767px){:lang(pl) body.crm .mx-lh{gap:2px} :lang(pl) body.crm .mx-lh .mx-lh-f{gap:2px} :lang(pl) body.crm .mx-lh .mx-seg{padding:2px} :lang(pl) body.crm .mx-lh .mx-seg button{padding:0 5px;font-size:.75rem}}
 @media (max-width:389px){:lang(pl) body.crm .mx-lh{flex-wrap:wrap;justify-content:flex-end} :lang(pl) body.crm .mx-lh-f{flex:1 0 100%}}
+
+/* Round 5 of the mail: a phone. Every button of the bar is wide enough for a finger, at 320 px too; the brackets of an
+   address that has a line of its own say nothing, and a lone one stood in the next line; who it goes to reads as lines. */
+body.crm .mx-addr i{font-style:normal}
+@media (max-width:767px){
+  body.crm .mx-msg[open] .mx-addr i{display:none}
+  body.crm .mx-ccbtn{min-width:44px;min-height:44px}
+  body.crm .mx-rv .mx-rchip.is-ro{flex-wrap:wrap;gap:0 6px;padding-block:6px;border-radius:14px}
+  body.crm .side-more{min-width:44px}
+}
+/* The bar of the CRM scrolls away with the page here, so the name of a group stops at the very top: 56 px lower, rows ran above it. */
+@media (max-width:1099px){body.crm .mx-gh{top:0}}
+@media (hover:none){
+  body.crm .mx-settings li .q-link{min-width:44px;min-height:44px}
+  body.crm .mx-read [data-mx-log]>summary{min-height:44px;line-height:44px}
+  body.crm .mx-lh .mx-seg button,body.crm .crm-new{min-height:44px}
+}
+@media (max-width:767px){body.crm .mx-settings .ctl .btn[type=submit]{justify-content:center}}
+@media (max-width:359px){
+  body.crm .mx-acts>:is(.btn,.mc-done){min-width:44px}
+  body.crm .mx-acts>.btn[data-mx-act=reply]{flex-grow:1;padding-inline:2px}
+  body.crm .mx-acts>.mx-more{flex:0 0 44px}
+  body.crm .mx-acts>.mx-more>summary{min-width:44px}
+}

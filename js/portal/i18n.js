@@ -3052,3 +3052,10 @@ Object.assign(PL, {
   'Show the list ({n})': 'Pokaż listę ({n})',
   'Quicker: slide the row right when no reply is needed, left to put it off.': 'Szybciej: przesuń wiersz w prawo, gdy odpowiedź jest niepotrzebna, w lewo, żeby odłożyć.',
 });
+
+// Email when something goes wrong (round 5): no connection, two people at once, half a job done.
+Object.assign(PL, {
+  'It is not there any more: somebody has removed it. Nothing was changed.': 'Tego już nie ma: ktoś to usunął. Nic nie zostało zmienione.',
+  'Your signature and templates could not be loaded. Close this panel and open it again.': 'Nie udało się wczytać Twojego podpisu i szablonów. Zamknij ten panel i otwórz go ponownie.',
+  'No answer came back, so this email may have gone already. Press Send again: the same email never goes twice. If you change it first, check the Sent folder in Zimbra.': 'Nie przyszła odpowiedź z serwera, więc ten mail mógł już wyjść. Naciśnij wysyłanie jeszcze raz: ten sam mail nigdy nie wychodzi dwa razy. Jeśli chcesz go najpierw zmienić, sprawdź folder Wysłane w Zimbrze.',
+});

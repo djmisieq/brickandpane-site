@@ -49,7 +49,7 @@ export function bindAfter(root, d, { project, save }) {
   f.addEventListener('submit', (e) => e.preventDefault());
   // What the client sees and which tasks start, by the helpers of the stage dialog: the same words, the same rules.
   let got = null;
-  const facts = () => (got ||= Promise.all([store.listTasks ? store.listTasks({ projectId: project.id }) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.getUser()]).then(([tasks, staff, user]) => ({ tasks, staff, user })));
+  const facts = () => (got ||= Promise.all([store.listTasks ? store.listTasks({ projectId: project.id }) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.getUser()]).then(([tasks, staff, user]) => ({ tasks, staff, user })).catch((err) => { got = null; throw err; }));
   const show = () => { $('.ma-more', f).hidden = !f.stage.value; if (f.stage.value) facts().then((x) => stagePreview(project, f, x)).catch(() => {}); };
   f.addEventListener('change', (e) => { if (e.target === f.stage) stageDue(f); Object.assign(a, { stage: f.stage.value, due: f.stage.value ? f.due.value : '', visible: f.visible.checked }); show(); save(); });
   if (f.stage.value) show();
