@@ -2548,6 +2548,12 @@ body.crm .mx-empty-pane .mn{align-self:start;justify-self:stretch;border:0;borde
   body.crm .mx-body.has-side :is(.mx-view,.mx-filt)>summary{min-width:28px;padding:0 4px}
 }
 
+/* A big tablet: buttons for a finger do not fit in one row beside the panel, so the switch gets its own. */
+@media (min-width:1100px) and (any-pointer:coarse){
+  body.crm .mx-body.has-side .mx-lh{flex-wrap:wrap;justify-content:flex-end}
+  body.crm .mx-body.has-side .mx-lh-f{flex:1 0 100%}
+}
+
 /* ===== Putting the mail in order (js/portal/mail-sort.js, mail-views.js, mail-rules.js, round 3) ===== */
 /* "Not on a project": the way into the pile, and on a row the suggested project in place of the first words. */
 body.crm .mx-sortbar{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 14px;border-bottom:1px solid var(--card-line);background:var(--tint-accent)}

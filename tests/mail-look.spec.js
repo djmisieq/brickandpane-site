@@ -50,7 +50,7 @@ test('beside the project panel the whole switch Mine, Nobody’s, Everyone is in
   await start(page); await row(page, 'Survey date').click(); await expect(page.locator('.mx-body.has-side')).toBeVisible();
   for (const path of ['/admin.html', '/pl/admin.html']) {
     if (path.startsWith('/pl')) { await page.goto(`${path}#/mail`); await row(page, 'Survey date').click(); await expect(page.locator('.mx-body.has-side')).toBeVisible(); }
-    const cut = await page.locator('.mx-lh .mx-seg').evaluate((s) => { const box = s.closest('.mx-lh').getBoundingClientRect(), last = s.lastElementChild.getBoundingClientRect(), v = document.querySelector('.mx-view').getBoundingClientRect(); return [s.scrollWidth - s.clientWidth, last.right > v.left + 1, v.right > box.right + 1]; });
+    const cut = await page.locator('.mx-lh .mx-seg').evaluate((s) => { const box = s.closest('.mx-lh').getBoundingClientRect(), last = s.lastElementChild.getBoundingClientRect(), v = document.querySelector('.mx-view').getBoundingClientRect(); return [s.scrollWidth - s.clientWidth, last.right > box.right + 1 || (last.bottom > v.top + 1 && last.right > v.left + 1), v.right > box.right + 1]; });
     expect(cut, path).toEqual([0, false, false]);
   }
 });
