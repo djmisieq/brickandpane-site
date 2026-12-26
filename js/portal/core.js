@@ -154,7 +154,10 @@ export const toast = (msg, { tone = '', undo = null, undoText = '' } = {}) => {
   if (tone === 'error') { const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-btn toast-x'; x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'; x.setAttribute('aria-label', tr('Close')); x.addEventListener('click', hide); t.append(x); }
   requestAnimationFrame(() => t.classList.add('is-on'));
   t.classList.add('is-on');
-  clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, undo ? 10500 : 3200);
+  // It waits while the pointer or the keyboard is on it: Undo does not go from under the hand.
+  const wait = (ms) => { clearTimeout(t._h); if (tone !== 'error') t._h = setTimeout(hide, ms); };
+  t.onpointerenter = t.onfocusin = () => clearTimeout(t._h); t.onpointerleave = t.onfocusout = () => wait(4000);
+  wait(undo ? 10500 : 3200);
 };
 // A file field in the page's language (BP-R4-60): the browser's "Choose Files / No file chosen" is hidden.
 document.addEventListener('change', (e) => { const i = e.target; if (!(i instanceof HTMLInputElement) || i.type !== 'file') return; const out = i.closest('.file-pick')?.querySelector('[data-file-names]'); if (out) out.textContent = i.files.length ? [...i.files].map((f) => f.name).join(', ') : tr('No file chosen'); });

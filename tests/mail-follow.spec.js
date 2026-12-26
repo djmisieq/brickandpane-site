@@ -35,8 +35,8 @@ const start = async (page, mails, { contacts = [], hash = '#/mail', path = '/adm
 };
 const open = async (page, text) => { await row(page, text).first().click(); await expect(page.locator('#mx-subj')).toBeVisible(); };
 const panel = async (page) => { const b = page.locator('[data-ms-toggle]'); if (await b.getAttribute('aria-expanded') === 'false') await b.click(); await expect(side(page)).toBeVisible(); await expect(side(page).locator('[aria-busy]')).toHaveCount(0); };
-// In the bar on a wide screen, under "More" elsewhere; "Give to" has its own place in the bar of a phone.
-const follow = async (page, what) => { const own = page.locator('.mx-acts > [data-mp="owner"]'); if (what === 'give' && await own.isVisible()) { await own.click(); return; } const b = page.locator(`.mx-acts > [data-mf-do="${what}"]`); if (await b.isVisible()) await b.click(); else { await page.locator('.mx-more > summary').click(); await page.locator(`.mx-more [data-mf-do="${what}"]`).click(); } };
+// In the bar on a wide screen, under "More" elsewhere; giving it away is with who answers, on a phone in the bar.
+const follow = async (page, what) => { const own = page.locator('.mx-acts > [data-mp="owner"]'); if (what === 'give') { if (await own.isVisible()) await own.click(); else { await page.locator('[data-mx-owner]').click(); await page.locator('.mc-person [data-mf-do="give"]').click(); } return; } const b = page.locator(`.mx-acts > [data-mf-do="${what}"]`); if (await b.isVisible()) await b.click(); else { await page.locator('.mx-more > summary').click(); await page.locator(`.mx-more [data-mf-do="${what}"]`).click(); } };
 const SAM = { h: 3, who: 'sam@green.example', name: 'Sam Green', subject: 'What is included?', on: 'p5' };
 
 test('who answers: Mine, Nobody’s and a colleague’s are three different things, counted, and the same in My work and Today', async ({ page }) => {
@@ -185,7 +185,7 @@ test('panel: the stage and who looks after the project change without leaving th
   await part(page, 'head').locator('[data-ms="owner"]').click(); await page.locator('dialog [data-own="u-kate"]').click();
   await expect(part(page, 'head')).toContainText('Looks after the project: Kate Nowak');
   await undo(page, 'Kate Nowak looks after'); await expect(part(page, 'head')).toContainText('Looks after the project: Tom Reid');
-  await part(page, 'head').locator('[data-ms="stage"]').click();
+  await part(page, 'head').locator('[data-ms="next"]').click();
   await expect(page.locator('dialog.qd-stage')).toBeVisible(); await expect(page.locator('dialog.qd-stage [name="visible"]')).not.toBeChecked();
   await page.locator('#qs-stage').selectOption('delivery'); await page.locator('dialog.qd-stage [type=submit]').click();
   await expect.poll(async () => (await state(page)).projects.find((p) => p.name === 'Kitchen extension doors').stage).toBe('delivery');
@@ -198,6 +198,7 @@ test('panel: with two people on the project only the first is replaced, and Undo
   await page.goto('about:blank'); await page.goto('/admin.html#/mail'); await open(page, 'What is included?'); await panel(page);
   await part(page, 'head').locator('[data-ms="owner"]').click();
   await expect(page.locator('dialog [data-own="u-kate"]')).toHaveCount(0); await expect(page.locator('dialog [data-own=""]')).toHaveCount(0); await expect(page.locator('dialog[open]')).toContainText('The second person stays');
+  await expect(page.locator('dialog [data-own-me]')).toHaveCount(0); // Tom is the first one here
 });
 
 test('panel: an unknown sender is saved together with their company, named by a person', async ({ page }) => {

@@ -184,7 +184,9 @@ test('side panel: an unknown sender is named and put where they belong, each wit
   await toast(page, 'Marked as a supplier').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await state(page)).mailContacts).toEqual([]);
   expect((await state(page)).projects.some((p) => p.name === 'Six windows')).toBe(false);
-  await side(page).locator('[data-ms="start"]').click();
+  await expect(side(page).locator('[data-ms="start"]')).toHaveCount(0); // one button for it, over the email
+  if (!wide(page)) await page.keyboard.press('Escape');
+  await page.locator('[data-mx-project]').click();
   await expect(page.locator('[data-mc-proj]')).toContainText('Six windows');
 });
 
@@ -212,7 +214,7 @@ test('next: closing opens the next one, Undo brings the closed one back, the las
   await row(page, 'Second').click();
   await page.locator('[data-mx-handled]').first().click();
   await expect(page.locator('#mx-subj')).toHaveText('Third');
-  await expect(page.locator('[data-mn]')).toContainText('“Second”: closed.');
+  await expect(page.locator('[data-mn]')).toContainText('“Second”: no reply needed.');
   await expect(page.locator('#mx-subj')).toBeFocused();
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('#mx-subj')).toHaveText('Second');
@@ -302,5 +304,5 @@ test('next and side panel in Polish', async ({ page }) => {
   expect(await side(page).innerText()).not.toMatch(/Quotation|Payments|Team notes|Supplier orders|Next move/);
   if (!wide(page)) await page.keyboard.press('Escape');
   await page.locator('[data-mx-handled]').first().click();
-  await expect(page.locator('[data-mn]')).toContainText(/zamknięto/);
+  await expect(page.locator('[data-mn]')).toContainText(/nie wymaga odpowiedzi/);
 });

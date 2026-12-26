@@ -88,12 +88,11 @@ test('strip: an earlier email with the same person and the same company are reas
 test('strip: moved to another project and taken off it, both undone', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
   const four = await pid(page, 'BP-2026-0004'), five = await pid(page, 'BP-2026-0005');
-  await expect(page.locator('.mc-open')).toHaveAttribute('href', `#/p/${four}`);
-  await chip(page, 'project').click(); await page.locator('[data-mc-q]').fill('0005'); await opts(page).first().click();
+  await chip(page, 'project').click(); await expect(page.locator('.mc-links a').first()).toHaveAttribute('href', `#/p/${four}`); await page.locator('[data-mc-q]').fill('0005'); await opts(page).first().click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0005'); expect((await mail(page)).project_id).toBe(five);
   await undo(page).click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0004');
-  await chip(page, 'project').click(); await opts(page).filter({ hasText: 'Unpin from the project' }).click();
+  await chip(page, 'project').click(); await opts(page).filter({ hasText: 'Take it off the project' }).click();
   await expect(chip(page, 'project')).toContainText('Not on a project'); expect((await mail(page)).auto_off).toBe(true);
   await undo(page).click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0004'); expect((await mail(page)).project_id).toBe(four);
@@ -130,7 +129,9 @@ test('strip: "Take it" in one click, a colleague in two, undone; who looks after
 test('strip: the next stage is one click and one confirmation; the client is not told unless ticked', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
   await expect(chip(page, 'stage')).toContainText('Technical review');
-  await more(page); await page.locator('[data-mc-next]').click();
+  // Beside the email on a computer, under More on a phone; a tablet has it first in the menu of stages.
+  const w = page.viewportSize().width;
+  if (w < 768) { await more(page); await page.locator('[data-mc-next]').click(); } else if (w >= 1100) await page.locator('[data-ms="next"]').click(); else { await chip(page, 'stage').click(); await page.keyboard.press('Enter'); }
   const d = page.locator('dialog.qd-stage');
   await expect(d.locator('#qs-stage')).toHaveValue('clarification'); await expect(d.locator('[name="visible"]')).not.toBeChecked();
   await expect(d.locator('[data-stage-preview]')).toContainText('Only the team sees this change');

@@ -620,7 +620,7 @@ function answered(tail) {
   return body ? `<details class="mw-src"><summary><span>${esc(body.replace(/\s+/g, ' ').slice(0, 160))}</span></summary><div><p class="note">${esc(who.replace(/:$/, ''))}</p>${esc(body)}</div></details>` : '';
 }
 // The line in the head of a small form: from which mailbox and on which project it goes, unfolded with a click.
-function headSays() { const el = $('[data-mw-says]', wrap); if (el) el.innerHTML = `${esc(st.from || tr('No mailbox connected.'))} · ${st.project_id ? `<b>${esc((st.project_label || tr('Project')).split(' · ')[0])}</b>${esc((st.project_label || '').includes(' · ') ? ` ${st.project_label.split(' · ').slice(1).join(' · ')}` : '')}` : `<span class="mw-nop">${tr('Not on a project')}</span>`}`; }
+function headSays() { const el = $('[data-mw-says]', wrap); if (!el) return; el.title = `${tr('Mailbox, subject and project')}: ${st.from || ''}${st.project_id ? ` · ${st.project_label || ''}` : ''}`; el.innerHTML = `${esc(st.from ? st.from.replace(/@.*/, '@') : tr('No mailbox connected.'))} · ${st.project_id ? `<b>${esc((st.project_label || tr('Project')).split(' · ')[0])}</b>${esc((st.project_label || '').includes(' · ') ? ` ${st.project_label.split(' · ').slice(1).join(' · ')}` : '')}` : `<span class="mw-nop">${tr('Not on a project')}</span>`}`; }
 function unfold(what, onIt = true) {
   ui[what] = onIt; const box = $(what === 'det' ? '#mw-det' : '[data-mx-atts-slot]', wrap), b = $(what === 'det' ? '[data-mw-det]' : '[data-mw-files]', wrap);
   if (!b) return; box.hidden = !onIt; b.setAttribute('aria-expanded', String(onIt));

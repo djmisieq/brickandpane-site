@@ -148,6 +148,7 @@ test('write: send and set a reminder, the stage and a task in one step; Undo tak
   await reply(page, 'What is included?'); await text(page).fill('All included.'); await review(page);
   await expect(page.locator('[data-ma-remind]')).toBeHidden(); await page.locator('[data-mx-fullreply]').check();
   await page.locator('#ma-remind').selectOption('3');
+  await expect(page.locator('#ma-stage')).toBeHidden(); await page.locator('.ma-also > summary').click();
   const to = await page.locator('#ma-stage option').nth(1).getAttribute('value'); expect(to).not.toBe(before.stage); await page.locator('#ma-stage').selectOption(to);
   await expect(page.locator('[data-stage-preview]')).not.toBeEmpty(); await expect(page.locator('[data-ma-stage] [name="visible"]')).not.toBeChecked();
   await page.locator('#ma-task').check(); await expect(page.locator('#ma-title')).toHaveValue(/What is included\?/); await page.locator('#ma-title').fill('Ring Sam');
@@ -166,7 +167,7 @@ test('write: send and set a reminder, the stage and a task in one step; Undo tak
 test('write: nothing after the email is done when the email did not go', async ({ page }) => {
   await start(page, [SAM], { put: 's.mailFail = true;' });
   await page.evaluate(async () => { const { store } = await import('/js/portal/store.js'); store.sendMail = async () => { throw new Error('The mailbox refused the email.'); }; });
-  await reply(page, 'What is included?'); await text(page).fill('All included.'); await review(page);
+  await reply(page, 'What is included?'); await text(page).fill('All included.'); await review(page); await page.locator('.ma-also > summary').click();
   await page.locator('#ma-task').check(); await page.locator('#ma-title').fill('Ring Sam'); await page.locator('[data-mx-send]').click();
   await expect(page.locator('[data-mx-send]')).toBeEnabled(); expect((await state(page)).tasks).toHaveLength(0); expect(await sent(page)).toHaveLength(0);
 });
@@ -260,7 +261,7 @@ test('write: a narrow screen holds the form and the check; targets fit a thumb',
     const wideOnes = await page.evaluate(() => [...document.querySelectorAll('.mx-compose *')].filter((e) => e.getClientRects().length && !e.closest('.visually-hidden, .mw-det > span') && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className || e.tagName)); expect(wideOnes).toEqual([]); // the line in the head cuts its own text
     const small = await page.evaluate(() => [...document.querySelectorAll('.mx-compose :is(button, summary, select)')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map((e) => [e.className || e.id, Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44)); expect(small).toEqual([]);
   };
-  await fits(); await review(page); await page.locator('[data-mx-fullreply]').check(); await page.locator('#ma-task').check(); await fits();
+  await fits(); await review(page); await page.locator('[data-mx-fullreply]').check(); await page.locator('.ma-also > summary').click(); await page.locator('#ma-task').check(); await fits();
 });
 
 for (const theme of ['light', 'dark']) test(`write: no accessibility faults, ${theme}`, async ({ page }) => {
@@ -268,7 +269,7 @@ for (const theme of ['light', 'dark']) test(`write: no accessibility faults, ${t
   await start(page, [{ ...SAM, cc_addrs: ['lena@studio.example'] }]);
   const check = async () => { await page.waitForTimeout(350); await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))); const { violations } = await new AxeBuilder({ page }).include('.mx-compose').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze(); expect(violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`)).toEqual([]); };
   await reply(page, 'What is included?', 'replyAll'); await text(page).fill('Attached.'); await page.locator('[data-mw-det]').click(); await page.locator('[data-mw-files]').click(); await page.locator('[data-mw-insert] > summary').click(); await expect(page.locator('.mw-fact').first()).toBeVisible(); await check();
-  await review(page); await page.locator('[data-mx-fullreply]').check(); await page.locator('#ma-task').check(); await page.locator('#ma-stage').selectOption({ index: 1 }); await check();
+  await review(page); await page.locator('[data-mx-fullreply]').check(); await page.locator('.ma-also > summary').click(); await page.locator('#ma-task').check(); await page.locator('#ma-stage').selectOption({ index: 1 }); await check();
 });
 
 test('write: in Polish', async ({ page }) => {
