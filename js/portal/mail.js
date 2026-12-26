@@ -298,7 +298,7 @@ function toThreads(list) {
   return threads(list).map((desc) => {
     const ms = [...desc].reverse(), last = desc[0];
     const projects = [...new Set(ms.flatMap((m) => m.projects || (m.project_id ? [m.project_id] : [])))];
-    const people = [...new Set(ms.map(whoOf))];
+    const people = [...new Set(ms.map(whoOf))].filter(Boolean); // an email can come without any sender
     // Whose move it is comes from the server (0078). Without it (the migration not applied, a problem there): who wrote last.
     const q = desc.find((m) => m.queue)?.queue || null, closed = q ? q.closed : last.direction === 'in' && !!last.handled_at;
     // Spam goes by the sender (0081): every email that came in from outside is theirs.

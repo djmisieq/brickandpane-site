@@ -81,11 +81,13 @@ const splitAddrs = (v) => addressesIn(v).ok;
 const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
 
 let boxes = null, all = null; // boxes: the mailboxes I may send from (mine and contact@); all: every company mailbox
-export const loadBoxes = async () => {
+let boxesP = null; // several parts of the screen ask at the same moment: one question for all of them
+export const loadBoxes = () => (boxesP ||= readBoxes().finally(() => { boxesP = null; }));
+async function readBoxes() {
   all ||= store.teamAddresses ? await store.teamAddresses().catch(() => []) : store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : [];
   boxes ||= store.myMailBoxes ? await store.myMailBoxes().catch(() => all) : all;
   return boxes;
-};
+}
 let myEmail = '';
 // Address book (BP-R4-01): the team's mailboxes first (rank 0), then the people on this email's project (rank 1), then
 // everyone else (rank 2: people, companies, who wrote to us). Only rank 0 and 1 are ever highlighted on their own, so
