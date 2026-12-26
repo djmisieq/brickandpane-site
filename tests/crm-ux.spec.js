@@ -237,13 +237,13 @@ test('On a narrow phone the snooze menu leaves the message header accessible', a
   await page.goto('/pl/admin.html#/mail');
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('.mx-row').first().click();
-  const toggle = page.locator('.mx-later > summary');
+  const toggle = page.locator('[data-mc="state"] > summary');
   await toggle.click();
   await expect.poll(() => page.evaluate(() => {
-    const menu = document.querySelector('.mx-later .mx-more-m');
+    const menu = document.querySelector('[data-mc="state"] > .mc-m');
     return menu.getBoundingClientRect().bottom <= document.querySelector('.mx-acts').getBoundingClientRect().top;
   })).toBe(true);
-  const menu = await page.locator('.mx-later .mx-more-m').boundingBox();
+  const menu = await page.locator('[data-mc="state"] > .mc-m').boundingBox();
   const sender = await page.locator('.mx-msg-h').first().boundingBox();
   expect(menu.y + menu.height).toBeLessThanOrEqual(sender.y);
   const date = page.locator('[data-mx-later-on]');

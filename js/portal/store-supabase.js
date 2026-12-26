@@ -570,6 +570,12 @@ export const store = {
   async mailThreads({ account = null, folder = null, q = null, before = null, limit = 50 } = {}) {
     return ok(await sb.rpc('mail_threads', { account_addr: account, folder_name: folder, q: q || null, lim: limit, before_at: before })) || [];
   },
+  // Files emails on a project, takes them off, or puts them back where each one was (undo): [{ id, project_id, auto_off }].
+  async fileMail(rows) {
+    const groups = new Map(); rows.forEach((r) => { const k = `${r.project_id || ''}|${!!r.auto_off}`; groups.set(k, [...(groups.get(k) || []), r]); });
+    for (const g of groups.values()) ok(await sb.from('mail_messages').update({ project_id: g[0].project_id || null, auto_off: !!g[0].auto_off }).in('id', g.map((r) => r.id)));
+    emit();
+  },
   // Every mail of a thread, oldest first: by its thread_key or by the id of one of its mails.
   async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },
   async quotePdfUrl(path) { return ok(await sb.storage.from('quote-pdfs').createSignedUrl(path, 300))?.signedUrl; },
