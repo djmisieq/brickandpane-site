@@ -2537,3 +2537,10 @@ body.crm .mn-b:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 body.crm .mx-empty-pane .mn{align-self:start;justify-self:stretch;border:0;border-radius:var(--r-s);text-align:left}
 @media (max-width:767px),(pointer:coarse){body.crm .mn{padding:6px 14px}body.crm .mn-b{min-height:44px}}
 @media print{body.crm .ms,body.crm .mn,body.crm .ms-btn{display:none}}
+
+/* Beside the project panel the list is narrow: whose email fits, the name of the grouping steps back to its icon. */
+@media (min-width:1100px){
+  body.crm .mx-lh-f .mx-seg{overflow:hidden}
+  body.crm .mx-body.has-side .mx-view-now{display:none}
+  body.crm .mx-body.has-side .mx-lh .mx-seg button{padding:0 7px}
+}

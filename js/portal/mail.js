@@ -49,8 +49,10 @@ function bodyHtml(text) {
     let i = lines.length - 1; while (i >= 0 && (!lines[i].trim() || /^\s*>/.test(lines[i]))) i -= 1;
     if (i < lines.length - 1 && lines.slice(i + 1).some((l) => /^\s*>/.test(l))) cut = i + 1;
   }
-  const own = (cut >= 0 ? lines.slice(0, cut) : lines).join('\n').replace(/\s+$/, '');
-  const quoted = cut >= 0 ? lines.slice(cut).join('\n').trim() : '';
+  // The code of a picture in the signature says nothing, and three empty lines say as much as one.
+  const tidy = (x) => x.replace(/^[ \t]*\[cid:[^\]\n]*\][ \t]*$/gim, '').replace(/\[cid:[^\]\n]*\]/gi, '').replace(/\n[ \t\u00a0]*(?:\n[ \t\u00a0]*){2,}/g, '\n\n');
+  const own = tidy((cut >= 0 ? lines.slice(0, cut) : lines).join('\n')).replace(/\s+$/, '');
+  const quoted = cut >= 0 ? tidy(lines.slice(cut).join('\n')).trim() : '';
   return `<div class="mail-text mx-text">${linkify(esc(own))}</div>${quoted ? `<details class="mx-quote"><summary aria-label="${esc(tr('Show the quoted text'))}" title="${esc(tr('Show the quoted text'))}">•••</summary><div class="mx-quote-b">${linkify(esc(quoted))}</div></details>` : ''}`;
 }
 
@@ -175,7 +177,9 @@ let me = null, team = []; // the signed-in person and the staff (who answers, wh
 let boxChosen = false; // the first visit opens my own mailbox (BP-R3-05), later the one picked
 // Mine: an email I wrote (from my address), not every email that went out of the company (BP-R3-05: "me" on Kate's mail at Chris's).
 const mineOut = (m) => m.direction === 'out' && !!me?.email && String(m.from_addr || '').toLowerCase() === me.email.toLowerCase();
-const whoOf = (m) => (mineOut(m) ? tr('me') : (m.from_name || m.from_addr || '').split(/\s+/)[0]);
+// A name of commas only (some programs send that) is no name: the address then.
+const sender = (m) => { const n = String(m?.from_name || '').replace(/^[\s,;"']+|[\s,;"']+$/g, ''); return /[\p{L}\d]/u.test(n) ? n : m?.from_addr || ''; };
+const whoOf = (m) => (mineOut(m) ? tr('me') : sender(m).split(/\s+/)[0].replace(/[,;]+$/, ''));
 const nameOf = (id) => team.find((u) => u.id === id)?.full_name || '';
 // Newsletters and robots never wait for an answer (BP-K-06).
 const robot = (a) => /(^|[._-])(no-?reply|do-?not-?reply|newsletter|news|mailer|notifications?|marketing|bounce)([._-]|@)/i.test(String(a || ''));
@@ -257,7 +261,7 @@ let nowAt = 0, nowP = null;
 export function waitingNow({ fresh = false } = {}) {
   if (!fresh && nowP && Date.now() - nowAt < 20e3) return nowP;
   nowAt = Date.now();
-  nowP = Promise.allSettled([store.listMail ? store.listMail({ lim: mailLim }) : [], store.portalWaiting ? store.portalWaiting() : []])
+  nowP = Promise.allSettled([store.listMail ? store.listMail({ lim: mailLim }) : [], store.portalWaiting ? store.portalWaiting() : [], knowContacts()])
     .then(([mail, web]) => {
       const list = mail.value || [], portal = web.value || [];
       const incomplete = mail.status === 'rejected' || web.status === 'rejected';
@@ -267,7 +271,10 @@ export function waitingNow({ fresh = false } = {}) {
   nowP.catch(() => { nowP = null; });
   return nowP;
 }
-store.onChange(() => { nowP = null; });
+store.onChange(() => { nowP = null; loadedNow = null; nowN += 1; });
+// Everything the screen was last drawn from. Another queue, filter or group is another look at the same emails: it is drawn
+// at once, without asking the server (live check, 26.12.2026). Any change, here or from the server, asks again.
+let loadedNow = null, nowN = 0;
 export const waitingThreads = (list) => toThreads(list || []).filter((t) => inQueue(t, 'us')).sort(ORDER.us);
 const PORTAL_KIND = { message: ['Message in the portal', 'messages'], change: ['Change asked for in the portal', 'changes'], file: ['File added in the portal', 'documents'] };
 export const portalHref = (x) => `#/p/${encodeURIComponent(x.project_id)}?tab=${PORTAL_KIND[x.kind]?.[1] || 'messages'}${x.kind === 'message' ? '&reply=1' : ''}`;
@@ -303,7 +310,7 @@ function toThreads(list) {
       unread: ms.some((m) => m.unread), archived: ms.every((m) => m.archived_at), assignee: last.assignee_id || [...ms].reverse().find((m) => m.assignee_id)?.assignee_id || null,
       answeredInBox: last.direction === 'in' && !!last.answered_in_mailbox, goneFromBox: ms.some((m) => m.in_mailbox === false),
       dismissed: ms.every((m) => m.dismissed), files: ms.reduce((n, m) => n + (m.attachments || []).length, 0), accounts: new Set(ms.map((m) => String(m.account || '').toLowerCase())),
-      party: (ms.find((m) => m.direction === 'in')?.from_name || ms.find((m) => m.direction === 'in')?.from_addr || (last.to_addrs || [])[0] || ''),
+      party: sender(ms.find((m) => m.direction === 'in')) || (last.to_addrs || [])[0] || '',
       people, hay: fold(ms.map((m) => [m.subject, m.from_name, m.from_addr, ...(m.to_addrs || []), ...(m.cc_addrs || []), m.body_text, ...(m.attachments || []).map((a) => a.name)].join(' ')).join(' ')),
     };
     t.kind = kindOf(t); return Object.assign(t, urgency(t));
@@ -344,6 +351,10 @@ function inQueue(t, q) {
   return t.ball === q && !t.snoozed;
 }
 let contactsNow = []; // the known contacts, for who is a supplier
+export const knowContacts = async () => { if (store.listMailContacts) contactsNow = await store.listMailContacts().catch(() => contactsNow); };
+// What to answer first (Today): urgent, then clients and new people, suppliers, newsletters; the old backlog after all of them.
+const turn = (t) => (t.hot ? 0 : (t.stale ? 4 : 0) + ({ client: 1, new: 1, supplier: 2 }[t.kind] || 3));
+export const byTurn = (a, b) => turn(a) - turn(b) || ORDER.us(a, b);
 let projectsNow = []; // the projects of the last drawing, for "mine" and "nobody's"
 const ownersOf = (t) => projectsNow.filter((p) => t.projects.includes(p.id)).flatMap((p) => [p.assignee_id, ...(p.owners || []).map((o) => o.id)]).filter(Boolean);
 const whose = (t, who) => who === 'all' || (who === 'mine' ? t.assignee === me?.id || projectsNow.some((p) => t.projects.includes(p.id) && looksAfter(p, me?.id)) : !t.assignee && !ownersOf(t).length);
@@ -551,25 +562,29 @@ let settingsOpen = false;
 let drawnAt = null; // the address of the last drawing
 let replyTimer = null, pensOff = null, showPens = null; // who is writing: the live channel, and a look every 20 s under it (0084)
 const pensOf = (rows) => rows.map((r) => `${r.thread_key}|${r.user_id}`).sort().join();
-export async function mailView(app, switcher) {
+export async function mailView(app, switcher, { quick = false } = {}) {
   // While many conversations are being changed the same list is drawn once, at the end; another queue or page at once.
   if (bulkBusy() && drawnAt === location.hash && $('.mx-list', app)?.dataset.filters === JSON.stringify(vs)) return;
   document.title = `${tr('Email')} | CRM`;
   // A link straight to a queue (Today): #/mail?queue=loose.
   const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
   if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; history.replaceState(history.state, '', '#/mail'); }
-  let failed = false, portalFailed = false;
-  const [loaded, accounts, projects, contacts, my, held, pens, spammers, downHtml] = await Promise.all([
+  let failed = false, portalFailed = false; const changes = nowN;
+  const had = quick && loadedNow && loadedNow.lim === mailLim && Date.now() - loadedNow.at < 60e3 ? loadedNow : null;
+  const [loaded, accounts, projects, contacts, my, held, pens, spammers, downHtml] = had ? had.parts : await Promise.all([
     fetchMail().then((x) => { lastMail = x; return x; }, (err) => { console.error(err); failed = true; return lastMail || []; }), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
     store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
     store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [], store.listMailReplying ? store.listMailReplying().catch(() => []) : [],
     store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(true),
   ]);
-  const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [];
+  const portalAll = had ? had.portalAll : store.portalWaiting ? await store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [];
   let list = loaded;
   projectsNow = projects; contactsNow = contacts; writing = pens;
-  await Promise.all([loadBoxes(), loadDrafts().catch(() => {})]);
-  [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
+  if (!had) {
+    await Promise.all([loadBoxes(), loadDrafts().catch(() => {})]);
+    [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
+    if (!failed && !portalFailed && changes === nowN) loadedNow = { at: Date.now(), lim: mailLim, portalAll, parts: [loaded, accounts, projects, contacts, my, held, pens, spammers, downHtml] };
+  }
   await released(); framePrefs(me?.id);
   // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
   if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
@@ -673,8 +688,8 @@ export async function mailView(app, switcher) {
   if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);
-  const again = () => mailView(app, switcher);
-  bindFrame({ app, filterKey, sel: sel?.id, again, queue: vs.queue });
+  const again = () => mailView(app, switcher), look = () => mailView(app, switcher, { quick: true }); // look: the same emails, seen another way
+  bindFrame({ app, filterKey, sel: sel?.id, again: look, queue: vs.queue });
   bulkBind({ app, shown, groups, me, team, again });
   $$('[data-mail-retry]', app).forEach((b) => b.addEventListener('click', () => { b.disabled = true; again(); }));
   $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
@@ -700,16 +715,16 @@ export async function mailView(app, switcher) {
   // On a phone the queues are one row that scrolls sideways: keep the open one in sight.
   const openQ = $('[data-mx-queue].is-on', app); if (openQ) openQ.parentElement.scrollLeft = openQ.offsetLeft - openQ.parentElement.firstElementChild.offsetLeft;
   const q = $('#mx-q', app);
-  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; if (vs.folder === 'archive') vs.folder = 'in'; settingsOpen = false; await again(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
-  $$('[data-mx-who]', app).forEach((b) => b.addEventListener('click', () => { vs.who = b.dataset.mxWho; again(); }));
-  $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { clearTimeout(q._t); q.value = ''; vs.q = ''; vs.queue = 'all'; vs.folder = b.dataset.mxFolder; settingsOpen = false; again(); }));
-  $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
+  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; if (vs.folder === 'archive') vs.folder = 'in'; settingsOpen = false; await look(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
+  $$('[data-mx-who]', app).forEach((b) => b.addEventListener('click', () => { vs.who = b.dataset.mxWho; look(); }));
+  $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { clearTimeout(q._t); q.value = ''; vs.q = ''; vs.queue = 'all'; vs.folder = b.dataset.mxFolder; settingsOpen = false; look(); }));
+  $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; look(); }));
   $('[data-mx-reset]', app)?.addEventListener('click', async () => {
     Object.assign(vs, { unread: false, mine: false, account: '' });
-    await again();
+    await look();
     $('#mx-q', app)?.focus({ preventScroll: true });
   });
-  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { if (!app.isConnected || !/^#\/mail(?![\w-])/.test(location.hash)) return; vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ again(); }, 200); });
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { if (!app.isConnected || !/^#\/mail(?![\w-])/.test(location.hash)) return; vs.q = q.value.trim(); if (vs.q && list.length >= mailLim) mailLim = 3000; /* a search looks through the older ones too */ look(); }, 200); });
   if (typing) { q.value = typing.v; q.focus({ preventScroll: true }); q.setSelectionRange(...typing.at); if (typing.v.trim() !== vs.q) q.dispatchEvent(new Event('input')); }
   q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const first = $('.mx-row', app); if (first) { e.preventDefault(); first.focus(); } } });
   // The list: a click opens the conversation in place (no reload); ↑/↓ walk it.

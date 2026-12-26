@@ -35,7 +35,7 @@ const subscribe = () => {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
-  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => penListeners.forEach((cb) => cb()));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => { shared.delete('listMailReplying []'); penListeners.forEach((cb) => cb()); });
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => forget('companies'));
   channel.subscribe((status) => {
     // Back after a break: whatever changed in the meantime was not announced, so the page reads it now.
@@ -488,7 +488,7 @@ export const store = {
   async mailUnfetched() { const { data, error } = await sb.rpc('mail_unfetched_list'); return error ? [] : data || []; },
   async mailUnfetchedChecked(id) { ok(await sb.rpc('mail_unfetched_checked', { mid: id })); emit(); },
   // Every company address, private or not: for writing to a colleague, not for reading their mail.
-  async teamAddresses() { return (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address); },
+  async teamAddresses() { return cached('teamAddresses', 5 * 60e3, async () => (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address)); },
   // The client's answer to a handover record (0075, BP-R4-20).
   async clientHandover(docId) {
     const h = (ok(await sb.rpc('client_handover', { doc: docId })) || [])[0] || null; if (!h) return null;
@@ -816,7 +816,7 @@ if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 // for the same thing while it is on its way, or within three seconds of the answer, share it, each with a copy of its own;
 // any change in between, made here or announced by the server, asks again.
 const shared = new Map();
-['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts'].forEach((name) => {
+['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts', 'mailSettings', 'listMailReplying', 'clientUntold'].forEach((name) => {
   const read = store[name].bind(store);
   store[name] = (...args) => {
     const key = `${name} ${JSON.stringify(name === 'listMail' ? { pid: null, unassigned: false, lim: 500, ...args[0] } : args)}`, hit = shared.get(key);
@@ -825,7 +825,7 @@ const shared = new Map();
     return p.then((x) => structuredClone(x));
   };
 });
-const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search/;
+const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search|^(orders?Mails|orderMailOptions|ordersOfMail|myMailBoxes|teamAddresses|portalReaders|portalDelivery|quotedProjects|clientUntold|mailThreads?|mailFolders|mailAttachment|mailReplying|projectPeople|projectCompanies|projectFootprint|paymentsMismatch|projectMargin|stageHistory|notifications|watchers)$|Url$/;
 Object.keys(store).filter((name) => typeof store[name] === 'function' && !READS.test(name)).forEach((name) => {
   const write = store[name].bind(store);
   store[name] = (...args) => { gen += 1; const r = write(...args); r?.finally?.(() => { gen += 1; }).catch(() => {}); return r; };

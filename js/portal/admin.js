@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView, mailCounts, waitingNow, waitingThreads, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
+import { mailView, mailCounts, waitingNow, waitingThreads, knowContacts, byTurn, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
 import { untoldText } from './tell.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
@@ -321,6 +321,7 @@ async function today(app = page) {
   const [all, requests, mail, sent, openT, books, mailDown, portal, untoldAll] = await Promise.all([store.listProjects(), listRequests(), store.listMail ? store.listMail({}).catch((err) => { console.error(err); mailFailed = true; return []; }) : [], sentQuotes().catch(() => []), loadTasks({ open: true }), store.listBookings ? store.listBookings({ from: iso(now), to: tomorrow }).catch(() => []) : [], mailDownHtml(), store.portalWaiting ? store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [], store.clientUntold ? store.clientUntold().catch(() => { untoldFailed = true; return []; }) : []]);
   // Tasks due today or late (phase 3); "mine" = given to me, or made by me for nobody in particular.
   const dueT = (openT || []).filter(taskDue).filter((t) => !todayMine || t.assignee_id === user.id || (!t.assignee_id && t.created_by === user.id)).sort((a, b) => a.due_on.localeCompare(b.due_on));
+  await knowContacts();
   const pOf = (pid) => all.find((p) => p.id === pid);
   const open = all.filter((p) => !p.archived_at && !['completed', 'closed', 'on_hold'].includes(p.stage));
   const mine = todayMine ? open.filter((p) => looksAfter(p, user.id)) : open;
@@ -331,7 +332,7 @@ async function today(app = page) {
   // The same queue as Email (0078): everybody waiting for our answer, on a project or not, and what came through the
   // portal (0086). "Mine": given to me, or on a project I look after.
   const ours = (pids, who) => !todayMine || who === user.id || pids.some((id) => looksAfter(pOf(id), user.id));
-  const answer = [...waitingThreads(mail).filter((t) => ours(t.projects, t.assignee)).map((t) => ({ t, at: t.since })), ...portal.filter((x) => pOf(x.project_id) && ours([x.project_id])).map((x) => ({ x, at: x.at }))].sort(oldest((a) => a.at));
+  const answer = [...portal.filter((x) => pOf(x.project_id) && ours([x.project_id])).map((x) => ({ x, at: x.at })).sort(oldest((a) => a.at)), ...waitingThreads(mail).filter((t) => ours(t.projects, t.assignee)).sort(byTurn).map((t) => ({ t, at: t.since }))];
   // What clients got in the portal and no email about (0092), a line per project.
   const tell = [...new Set(untoldAll.map((x) => x.project_id))].filter((id) => pOf(id) && ours([id])).map((id) => { const of = untoldAll.filter((x) => x.project_id === id); return { p: pOf(id), of, at: of[0].at }; }).sort(oldest((x) => x.at));
   const waiting = mine.filter((p) => stage(p.stage).court === 'you' && !p.internal?.waiting_on && daysSince(p.stage_changed_at) >= WAIT_DAYS).sort(oldest((p) => p.stage_changed_at));
@@ -348,7 +349,7 @@ async function today(app = page) {
   const SECTIONS = [
     ['answer', 'Waiting for our answer', answer, ({ t, x, at }) => {
       const ps = (t ? t.projects : [x.project_id]).map(pOf).filter(Boolean), where = ps.length > 1 ? esc(tr('Fits {n} projects', { n: ps.length })) : ps[0] ? pname(ps[0]) : esc(tr('Not on a project'));
-      return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : t.reason === 'client_silent' ? ` · ${esc(tr('no answer from the client'))}` : ''}`, age: days(at), late: t.late })
+      return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : t.reason === 'client_silent' ? ` · ${esc(tr('no answer from the client'))}` : ''}`, age: days(at), late: t.hot })
         : row({ href: esc(portalHref(x)), title: esc(`${x.who}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 90)}`), sub: `${where} · ${esc(portalKind(x))}`, age: days(at), late: portalLate(x) });
     }, 'Nobody is waiting for our answer.'],
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
