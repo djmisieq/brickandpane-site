@@ -2838,7 +2838,7 @@ body.crm .mx-list .is-owner .mx-me{background:transparent;border:1px dashed curr
 body.crm .mx-free{width:16px;height:16px;border:1.5px dashed var(--ink-2);border-radius:50%}
 body.crm .mx-sn{font-variant-numeric:tabular-nums;font-weight:600;}
 body.crm .mx-more-m [data-mf-do]{order:-1}
-body.crm .mx-sug{font-style:normal;font-size:.75rem;font-weight:600;color:var(--accent);white-space:normal}
+body.crm .mx-askp-why{font-style:normal;font-size:.75rem;font-weight:600;color:var(--accent);white-space:normal}
 body.crm .mf{margin:0;padding:0 20px 12px}
 body.crm .mf[hidden]{display:none}
 body.crm .mf ul{display:grid;gap:4px;margin:0;padding:8px 12px;list-style:none;border-left:3px solid var(--accent);border-radius:var(--r-s);background:var(--crm-bg)}
@@ -3059,4 +3059,4 @@ body.crm .has-side.is-pane>.mx-read{grid-template-rows:max-content}
 }
 
 /* "Give to" stands in the bar on a phone, so not once more behind More. */
-@media (max-width:767px){body.crm .mx-more-m [data-mf-do=give]{display:none}}
+@media (max-width:767px){body.crm .mx-more-m [data-mf-do=give],body.crm .mx-acts>.btn.mf-do{display:none!important}}

@@ -35,8 +35,8 @@ const start = async (page, mails, { contacts = [], hash = '#/mail', path = '/adm
 };
 const open = async (page, text) => { await row(page, text).first().click(); await expect(page.locator('#mx-subj')).toBeVisible(); };
 const panel = async (page) => { const b = page.locator('[data-ms-toggle]'); if (await b.getAttribute('aria-expanded') === 'false') await b.click(); await expect(side(page)).toBeVisible(); await expect(side(page).locator('[aria-busy]')).toHaveCount(0); };
-// In the bar on a wide screen, under "More" elsewhere.
-const follow = async (page, what) => { const b = page.locator(`.mx-acts > [data-mf-do="${what}"]`); if (await b.isVisible()) await b.click(); else { await page.locator('.mx-more > summary').click(); await page.locator(`.mx-more [data-mf-do="${what}"]`).click(); } };
+// In the bar on a wide screen, under "More" elsewhere; "Give to" has its own place in the bar of a phone.
+const follow = async (page, what) => { const own = page.locator('.mx-acts > [data-mp="owner"]'); if (what === 'give' && await own.isVisible()) { await own.click(); return; } const b = page.locator(`.mx-acts > [data-mf-do="${what}"]`); if (await b.isVisible()) await b.click(); else { await page.locator('.mx-more > summary').click(); await page.locator(`.mx-more [data-mf-do="${what}"]`).click(); } };
 const SAM = { h: 3, who: 'sam@green.example', name: 'Sam Green', subject: 'What is included?', on: 'p5' };
 
 test('who answers: Mine, Nobody’s and a colleague’s are three different things, counted, and the same in My work and Today', async ({ page }) => {
@@ -217,6 +217,7 @@ test('reply: the suggested project comes first with its reason, nothing is chose
   await open(page, 'the colour'); await page.locator('.mx-acts [data-mx-act="reply"]').click();
   const ask = page.locator('[data-mx-askp]');
   await expect(ask.locator('label').first()).toContainText('BP-2026-0004'); await expect(ask.locator('label').first()).toContainText('Suggested: names the site'); await expect(ask.locator('input:checked')).toHaveCount(0);
+  expect(await ask.evaluate((el) => { const box = el.getBoundingClientRect(), why = el.querySelector('.mx-askp-why').getBoundingClientRect(), first = el.querySelector('label').getBoundingClientRect(); return why.top >= box.top && why.bottom <= first.bottom + 1 && why.right <= box.right; })).toBe(true); // beside its project, not over the buttons
   await page.locator('#mx-c-text').press('Control+Home'); await page.locator('#mx-c-text').pressSequentially('Thank you.'); await page.keyboard.press('Control+Enter');
   await expect(ask).toHaveClass(/is-invalid/); await expect(page.locator('[data-mx-review-step]')).toHaveCount(0); await expect(ask.locator('input').first()).toBeFocused();
   await page.keyboard.press('Enter');
@@ -239,7 +240,7 @@ test('the words are the same everywhere, in Polish too, and nothing is wider tha
   await page.goto('/pl/admin.html#/today'); await expect(page.locator('#t-answer h2')).toContainText('Czeka na nas');
 });
 
-for (const theme of ['light', 'dark']) test(`what comes of an email: no accessibility faults, ${theme}`, async ({ page }) => {
+for (const theme of ['light', 'dark']) test(`what comes of an email: no accessibility faults, ${theme}`, async ({ page }) => { test.slow(); // six full checks in a row
   await page.addInitScript((t) => { if (!localStorage.getItem('bp-crm-theme')) localStorage.setItem('bp-crm-theme', t); }, theme);
   await start(page, [{ h: 3, who: 'leo@fold.example', name: 'Leo Marsh', subject: 'Drawings', on: 'p5', body: 'Tuesday or Friday?' }, { h: 5, who: 'ola@home.example', subject: 'A new person' }], { tasks: [{ id: 't1', title: 'Late one', assignee_id: 'u-tom', created_by: 'u-kate', due_on: '2026-01-01', note: 'Look at the sill.\n[email:q-0 word]' }] });
   const check = async (where) => { await page.waitForTimeout(350); const { violations } = await new AxeBuilder({ page }).include(where).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze(); expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]); };
