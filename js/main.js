@@ -118,7 +118,10 @@ import { captcha } from './captcha.js';
 
   /* ---------- folded technical sections: open when a link or the address points into them ---------- */
   const openTech = (hash) => {
-    const el = hash && hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!hash || hash.length < 2) return;
+    let id;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    const el = document.getElementById(id);
     const d = el && (el.querySelector(':scope > .container > details.tech') || el.closest('details.tech'));
     if (d && !d.open) d.open = true;
   };
@@ -521,14 +524,17 @@ import { captcha } from './captcha.js';
     const DRAFT = 'bp-quote-draft';
 
     const params = new URLSearchParams(location.search);
-    const role = params.get('role') || params.get('type');
-    if (role) { const r = form.querySelector(`input[name="role"][value="${role}"]`); if (r) r.checked = true; }
-    const sys = params.get('system');
-    if (sys) { const c = form.querySelector(`input[name="systems"][value="${sys}"]`); if (c) c.checked = true; }
-    const mat = params.get('material');
-    if (mat) { const m = form.querySelector(`input[name="material"][value="${CSS.escape(mat)}"]`); if (m) m.checked = true; }
+    // Match known choices directly. A malformed campaign link must never break the form.
+    const preset = (name, value) => {
+      const input = $$('input', form).find((el) => el.name === name && el.value === value);
+      if (input) input.checked = true;
+    };
+    preset('role', params.get('role') || params.get('type'));
+    preset('systems', params.get('system'));
+    preset('material', params.get('material'));
     const topic = params.get('topic');
-    if (topic && form.topic) form.topic.value = topic;
+    const presetTopic = topic && [...form.topic.options].some((option) => option.value === topic);
+    if (presetTopic) form.topic.value = topic;
     if (!form.dataset.endpoint) { const note = $('[data-preview-note]', form); if (note) note.hidden = false; }
     /* Openings: one row per window or door, kept in the visitor's list (js/openings-list.js). */
     const MAT_NAMES = PL ? { '': 'Doradźcie', alu: 'Aluminium', timber: 'Drewno', pvc: 'PVC', alutimber: 'Drewno-aluminium' } : { '': 'Advise me', alu: 'Aluminium', timber: 'Timber', pvc: 'PVC', alutimber: 'Timber-aluminium' };
@@ -604,13 +610,15 @@ import { captcha } from './captcha.js';
       Object.entries(d).forEach(([k, v]) => {
         const group = $$(`input[name="${CSS.escape(k)}"]`, form).filter((el) => el.type === 'radio' || el.type === 'checkbox');
         if (group.length) { if (k !== 'consent' && !group.some((el) => el.checked)) group.forEach((el) => { el.checked = [].concat(v).includes(el.value); }); return; }
-        const el = form.elements[k]; if (el && 'value' in el && !el.value && el.type !== 'file') el.value = v;
+        const el = form.elements[k];
+        if (el === form.topic && !presetTopic && [...el.options].some((option) => option.value === v)) el.value = v;
+        else if (el && 'value' in el && !el.value && el.type !== 'file' && k !== 'company_website') el.value = v;
       });
     } catch { /* storage unavailable */ }
     form.addEventListener('input', () => {
       try {
         const d = {};
-        $$('input[type=text],input[type=email],input[type=tel],textarea,select', form).forEach((el) => { if (el.name) d[el.name] = el.value; });
+        $$('input[type=text],input[type=email],input[type=tel],input[type=url],textarea,select', form).forEach((el) => { if (el.name && el.name !== 'company_website') d[el.name] = el.value; });
         choiceGroups().forEach((n) => { const on = $$(`input[name="${CSS.escape(n)}"]:checked`, form).map((el) => el.value); if (on.length) d[n] = on; });
         localStorage.setItem(DRAFT, JSON.stringify(d));
       } catch { /* ignore */ }
@@ -618,7 +626,11 @@ import { captcha } from './captcha.js';
 
     const showRoleFields = () => {
       const r = form.querySelector('input[name="role"]:checked')?.value;
-      $$('[data-for-role]', form).forEach((el) => { el.hidden = !(el.dataset.forRole.split(' ').includes(r)); });
+      $$('[data-for-role]', form).forEach((el) => {
+        el.hidden = !el.dataset.forRole.split(' ').includes(r);
+        // Keep the draft if the visitor switches back, but omit hidden answers from FormData.
+        $$('input, select, textarea', el).forEach((field) => { field.disabled = el.hidden; });
+      });
       // Only offer what makes sense for this kind of client.
       const sel = form.topic;
       if (sel) {
@@ -667,7 +679,7 @@ import { captcha } from './captcha.js';
         fieldError(field, res === true ? '' : res);
         if (res !== true) { ok = false; first = first || el; }
       });
-      if (first) first.focus();
+      if (first) ($('input[aria-invalid=true], input[type=radio]', first) || first).focus();
       return ok;
     };
     const go = (i) => {
@@ -681,7 +693,7 @@ import { captcha } from './captcha.js';
 
     // Files
     const fileInput = $('input[type=file]', form), list = $('[data-file-list]', form), zone = $('.dropzone', form);
-    const MAX_MB = 50, MAX_TOTAL = 100;
+    const MAX_MB = 50, MAX_TOTAL = 100, MAX_FILES = 20;
     // Picking files again adds to the ones already chosen; all of them are kept in this browser until sending (js/file-draft.js).
     let kept = [];
     const setFiles = (files, save = true) => {
@@ -699,6 +711,7 @@ import { captcha } from './captcha.js';
       const files = [...fileInput.files]; let total = 0, err = '';
       list.innerHTML = files.map((fl, i) => { total += fl.size; if (fl.size > MAX_MB * 1e6) err = t(`${fl.name} is over ${MAX_MB} MB — export a PDF or paste a WeTransfer or Dropbox link in the field below.`, `${fl.name} ma ponad ${MAX_MB} MB — wyeksportuj PDF albo wklej link WeTransfer lub Dropbox w polu poniżej.`); return `<li>${fl.name.replace(/</g, '&lt;')} · ${(fl.size / 1e6).toFixed(1)} MB <button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`; }).join('');
       if (total > MAX_TOTAL * 1e6) err = t(`Files total over ${MAX_TOTAL} MB — paste a WeTransfer or Dropbox link in the field below instead.`, `Pliki mają łącznie ponad ${MAX_TOTAL} MB — zamiast tego wklej link WeTransfer lub Dropbox w polu poniżej.`);
+      if (files.length > MAX_FILES) err = t(`Choose up to ${MAX_FILES} files. Remove some files or paste a link below.`, `Możesz dodać do ${MAX_FILES} plików. Usuń część plików lub wklej link poniżej.`);
       fieldError(fileInput.closest('.field'), err);
       return !err;
     };
@@ -731,7 +744,8 @@ import { captcha } from './captcha.js';
       e.preventDefault();
       // Enter in a field on step 1 or 2 means "Continue", not "send the whole form".
       if (current < steps.length - 1) { if (validateStep(current)) go(current + 1); return; }
-      if (!validateStep(current) || (fileInput && !renderFiles())) return;
+      if (!validateStep(current)) return;
+      if (fileInput && !renderFiles()) { fileInput.focus(); return; }
       const endpoint = form.dataset.endpoint;
       const btn = $('button[type=submit]', form);
       status.hidden = false; status.classList.remove('is-error');
@@ -754,7 +768,9 @@ import { captcha } from './captcha.js';
         for (const [k, v] of Object.entries(attribution())) if (typeof v === 'string' && v) body.set(k, v.slice(0, k === 'landing_page' ? 500 : 200));
         const res = await fetch(endpoint, { method: 'POST', body, headers: { Accept: 'application/json' }, signal: ctrl.signal });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || String(res.status));
+        if (!res.ok) throw new Error(data?.error || String(res.status));
+        // The enquiry endpoint returns a reference for each saved request. Keep the draft on an unconfirmed response.
+        if (data?.ok !== true || typeof data.ref !== 'string' || !data.ref.trim()) throw new Error('unconfirmed');
         try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
         clearList();
         await clearFiles();
