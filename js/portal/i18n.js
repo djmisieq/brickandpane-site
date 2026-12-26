@@ -912,6 +912,7 @@ const PL = {
   "Email logged": "Wymiana maili",
   "Visit logged": "Wizyta",
   "Saved, next contact planned.": "Zapisano, następny kontakt zaplanowany.",
+  "Conversation saved. The next contact could not be scheduled.": "Rozmowa zapisana. Nie udało się zaplanować następnego kontaktu.",
   "Conversation saved.": "Rozmowa zapisana.",
   "Task deleted.": "Usunięto zadanie.",
   "Tasks for today and late": "Zadania na dziś i zaległe",

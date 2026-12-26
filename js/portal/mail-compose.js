@@ -183,7 +183,14 @@ const uploading = new WeakSet();
 const docsOf = new Map(); // project id → its documents (those with a file)
 async function loadDocs(pid) {
   if (!pid) return [];
-  if (!docsOf.has(pid)) docsOf.set(pid, store.getProject(pid).then((d) => (d?.documents || []).filter((x) => x.kind !== 'link')).catch(() => []));
+  if (!docsOf.has(pid)) {
+    const request = store.getProject(pid).then((d) => (d?.documents || []).filter((x) => x.kind !== 'link')).catch((err) => {
+      if (docsOf.get(pid) === request) docsOf.delete(pid);
+      toast(tr(err.message), { tone: 'error' });
+      return [];
+    });
+    docsOf.set(pid, request);
+  }
   return docsOf.get(pid);
 }
 
@@ -355,6 +362,8 @@ function close({ stay = true } = {}) {
   if (back?.isConnected) back.focus({ preventScroll: true });
 }
 function open() {
+  // A new composer or a resumed draft must see files added since the last email.
+  docsOf.clear();
   setOpen(st);
   const back = document.activeElement;
   if (!wrap) {
@@ -416,6 +425,14 @@ const chosen = () => [
   ...(docsNow || []).filter((d) => st.picks[`doc:${d.id}`]).map((d) => ({ ref: { kind: 'doc', document_id: d.id }, name: d.title, size: d.size_bytes, type: d.mime || '' })),
 ];
 
+function selectRequestedDocs(docs) {
+  for (const n of st.attach || []) {
+    const doc = docs.find((x) => x.id === n) || docs.find((x) => x.title === n);
+    if (doc) st.picks[`doc:${doc.id}`] = true;
+  }
+  st.attach = [];
+}
+
 function draw() {
   const panel = $('.mx-compose', wrap);
   if (st.step === 'review') { drawReview(panel); return; }
@@ -444,7 +461,13 @@ function draw() {
   </form>`;
   bind(panel); drawPens(); drawNote(); drawSaved();
   const d0 = st, initialProject = st.project_id;
-  loadDocs(initialProject).then((docs) => { if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit') return; docsNow = docs; (st.attach || []).forEach((n) => { const d = docs.find((x) => x.id === n) || docs.find((x) => x.title === n); if (d) st.picks[`doc:${d.id}`] = true; }); st.attach = []; const slot = $('[data-mx-atts-slot]', panel); if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  loadDocs(initialProject).then((docs) => {
+    if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit') return;
+    docsNow = docs;
+    if (docsOf.has(initialProject)) selectRequestedDocs(docs);
+    const slot = $('[data-mx-atts-slot]', panel);
+    if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); }
+  });
   const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
   const f = $(first, panel); f?.focus({ preventScroll: true });
   if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
@@ -533,11 +556,21 @@ function bind(panel) {
   $$('[data-rcpt]', panel).forEach((row) => bindRcpt(row, touch));
   bindLinkers(panel);
   const lk = $('.mx-c-project [data-linker]', panel);
-  lk.addEventListener('linker:pick', (e) => { st.project_id = e.detail.id; st.project_label = e.detail.label; touch(); redrawAtts(panel); });
+  lk.addEventListener('linker:pick', (e) => {
+    st.project_id = e.detail.id; st.project_label = e.detail.label;
+    if (st.askProject) {
+      st.askedProject = st.project_id;
+      $$('[name="askp"]', panel).forEach((r) => { r.checked = r.value === st.project_id; });
+    }
+    touch(); redrawAtts(panel);
+  });
   // Editing the project text invalidates the pick, including its documents.
-  $('[data-linker-input]', lk).addEventListener('input', () => {
-    if (!st.project_id || $('[data-linker-value]', lk).value) return;
-    st.project_id = null; st.project_label = ''; st.attach = []; st.allDocs = false;
+  $('[data-linker-input]', lk).addEventListener('input', (e) => {
+    if ($('[data-linker-value]', lk).value) return;
+    // Keep an unfinished lookup across Cc and draft redraws. Review still requires a pick or an empty field.
+    st.project_label = e.target.value;
+    if (!st.project_id) { touch(); return; }
+    st.project_id = null; st.attach = []; st.allDocs = false;
     st.askedProject = null;
     $$('[name="askp"]', panel).forEach((r) => { r.checked = false; });
     touch(); redrawAtts(panel);
@@ -636,6 +669,8 @@ async function toReview() {
   const pid = st.project_id, revision = st.send_id;
   const [docs, projSet] = await Promise.all([loadDocs(pid), projectAddrs(pid)]);
   if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || uploading.has(d) || !f.isConnected) return;
+  if (pid && !docsOf.has(pid)) return; // A failed document lookup must not silently drop attachments.
+  if (pid) selectRequestedDocs(docs);
   docsNow = docs;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   // The email recipients establish eligibility, but the whole project can read the copy.

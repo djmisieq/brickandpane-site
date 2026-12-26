@@ -164,3 +164,69 @@ test('Client and internal drafts stay separate when switching audiences', async 
   await mode('client');
   await expect(body).toHaveValue('Survey booked');
 });
+
+test('Replying from the inbox never copies a pending private note to the client', async ({page}) => {
+  await page.goto('/admin.html#/board');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', {hasText:'Hartley Road'}).click();
+  await page.locator('[data-tab="messages"]').click();
+  const project = await page.evaluate(() => location.hash.split('?')[0]);
+  const editor = page.locator('#msg-body');
+  await expect(page.locator('.composer-mode input[value="internal"]')).toBeChecked();
+  await editor.fill('For the team only');
+  await page.evaluate(() => location.hash = '#/mail');
+  await expect(page.locator('.mx-row').first()).toBeVisible();
+  await page.evaluate(path => location.hash = path + '?tab=messages&reply=1', project);
+  await expect(page.locator('.composer-mode input[value="client"]')).toBeChecked();
+  await expect(editor).toHaveValue('');
+  await expect(page).not.toHaveURL(/reply=1/);
+  await page.locator('.composer-mode input[value="internal"]').check();
+  await expect(editor).toHaveValue('For the team only');
+});
+
+test('A saved call is distinguished from a failed follow-up', async ({page}) => {
+  await page.goto('/admin.html#/board');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', {hasText:'Hartley Road'}).click();
+  await page.locator('[data-quick="call"]').click();
+  const log = page.locator('[data-task-log]');
+  await log.locator('[name=note]').fill('Discussed the site survey');
+  await page.evaluate(async () => {
+    const {store} = await import('/js/portal/store.js');
+    window.testCallSaves = [];
+    store.addTask = async task => {
+      window.testCallSaves.push(!!task.done);
+      if (!task.done) throw new Error('test failure');
+    };
+  });
+  await log.locator('button[type=submit]').click();
+  await expect(page.locator('.toast').last()).toContainText('Conversation saved. The next contact could not be scheduled.');
+  await expect(log.locator('[name=note]')).toHaveValue('');
+  expect(await page.evaluate(() => window.testCallSaves)).toEqual([true, false]);
+});
+
+test('An unfinished project lookup survives Cc and failed document checks block review until retry', async ({page}) => {
+  await page.goto('/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('[data-mx-new]').click();
+  await page.locator('#mx-c-to').fill('reader@example.com');
+  const field = page.locator('.mx-c-project [data-linker-input]');
+  await field.fill('Dulw');
+  await page.locator('[data-mx-cc]').click();
+  await expect(field).toHaveValue('Dulw');
+  await page.evaluate(async () => {
+    const {store} = await import('/js/portal/store.js');
+    const original = store.getProject.bind(store);
+    window.testRestoreProject = () => { store.getProject = original; };
+    store.getProject = async () => { throw new Error('test document failure'); };
+  });
+  await field.fill('Dulwich');
+  await page.locator('.mx-c-project [role=option]').first().click();
+  await expect(page.locator('.toast').last()).toContainText('test document failure');
+  await page.locator('#mx-c-text').fill('Demo draft');
+  await page.locator('[data-mx-review]').click();
+  await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
+  await page.evaluate(() => window.testRestoreProject());
+  await page.locator('[data-mx-review]').click();
+  await expect(page.locator('[data-mx-review-step]')).toBeVisible();
+});

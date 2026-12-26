@@ -75,7 +75,7 @@ export function tasksBox(list, staff, user, where, uid = 'tk') {
         <div class="field"><label for="${uid}-kind">${tr('How')}</label><select id="${uid}-kind" name="kind"><option value="call">${tr('Call')}</option><option value="email">${tr('Email')}</option><option value="visit">${tr('Visit')}</option></select></div>
       </div>
       <div class="field"><label for="${uid}-note">${tr('What was said')}</label><textarea id="${uid}-note" name="note" rows="3" maxlength="4000" placeholder="${esc(tr('e.g. Happy with the frames, wants the drawings by Friday'))}"></textarea></div>
-      <label class="consent"><input type="checkbox" name="plan" checked> <span>${tr('Plan the next contact')}</span></label>
+      <label class="consent"><input type="checkbox" id="${uid}-plan" name="plan" checked> <span>${tr('Plan the next contact')}</span></label>
       <div class="field-row" data-plan-fields>
         <div class="field"><label for="${uid}-next">${tr('Next contact')}</label><input id="${uid}-next" name="next_title" maxlength="300" enterkeyhint="done" autocomplete="off" value="${esc(tr('Follow up'))}"></div>
         <div class="field"><label for="${uid}-ndue">${tr('On')}</label><input id="${uid}-ndue" name="next_due" type="date" value="${isoDay(3)}"></div>
@@ -141,21 +141,31 @@ export function bindTasks(root, user) {
     const add = $('[data-task-add]', box), log = $('[data-task-log]', box);
     add?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const title = add.title.value.trim(); if (!title) return invalid(add.title, tr('Write what needs doing.'));
+      const title = add.title.value.trim(); if (!title) { delete add.dataset.saving; return invalid(add.title, tr('Write what needs doing.')); }
       const btn = $('button[type="submit"]', add); if (btn.disabled) return; btn.disabled = true;
-      try { const who = add.assignee_id.value; await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: who || null }); add.reset(); if (add.assignee_id) add.assignee_id.value = who; closeSheet(); toast(tr('Task added.'), { tone: 'ok' }); add.title?.focus({ preventScroll: true }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+      try { const who = add.assignee_id.value; await store.addTask({ ...where, title, due_on: add.due_on.value || null, assignee_id: who || null }); add.reset(); if (add.assignee_id) add.assignee_id.value = who; closeSheet(); toast(tr('Task added.'), { tone: 'ok' }); add.title?.focus({ preventScroll: true }); } catch (err) { delete add.dataset.saving; toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
     });
     log?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const note = log.note.value.trim(); if (!note) return invalid(log.note, tr('Write what was said.'));
-      if (log.plan.checked && !log.next_due.value) return invalid(log.next_due, tr('Choose the day of the next contact.'));
-      const kind = log.kind.value;
+      const note = log.note.value.trim(); if (!note) { delete log.dataset.saving; return invalid(log.note, tr('Write what was said.')); }
+      if (log.plan.checked && !log.next_due.value) { delete log.dataset.saving; return invalid(log.next_due, tr('Choose the day of the next contact.')); }
+      const kind = log.kind.value, plan = log.plan.checked;
+      const followUp = { ...where, kind: 'task', title: log.next_title.value.trim() || tr('Follow up'), due_on: log.next_due.value || null, assignee_id: user.id };
       const btn = $('button[type="submit"]', log); if (btn.disabled) return; btn.disabled = true;
+      let saved = false;
       try {
         await store.addTask({ ...where, kind, title: tr(`${KINDS[kind]} logged`), note, done: true, assignee_id: user.id });
-        if (log.plan.checked) await store.addTask({ ...where, kind: 'task', title: log.next_title.value.trim() || tr('Follow up'), due_on: log.next_due.value || null, assignee_id: user.id });
-        closeSheet(); toast(tr(log.plan.checked ? 'Saved, next contact planned.' : 'Conversation saved.'), { tone: 'ok' });
-      } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+        saved = true;
+        log.reset();
+        log.plan.dispatchEvent(new Event('change'));
+        if (plan) await store.addTask(followUp);
+        if (log.classList.contains('e-sheet')) closeSheet();
+        toast(tr(plan ? 'Saved, next contact planned.' : 'Conversation saved.'), { tone: 'ok' });
+      } catch (err) {
+        delete log.dataset.saving;
+        const reason = tr(err.message) || tr('Something went wrong. Please try again.');
+        toast(saved ? `${tr('Conversation saved. The next contact could not be scheduled.')} ${reason}` : reason, { tone: 'error' });
+      } finally { btn.disabled = false; }
     });
     if (log) { const sync = () => $$('[data-plan-fields] input', log).forEach((i) => { i.disabled = !log.plan.checked; }); log.plan.addEventListener('change', sync); sync(); }
     $$('[data-task-done]', box).forEach((c) => c.addEventListener('change', () => tickTask(c)));

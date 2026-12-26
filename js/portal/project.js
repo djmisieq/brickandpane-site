@@ -6,7 +6,7 @@
 import { store } from './store.js';
 import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, noImport, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
-import { pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
+import { route, pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
 import { loadCosts, costsPanel, bindCosts } from './costs.js';
 import { loadMail, mailPanel, bindMail, waitingThreads, waitingNow, portalHref, portalLate, portalKind } from './mail.js';
@@ -296,15 +296,13 @@ const QUICK = [['note', '+ Note'], ['task', '+ Task'], ['call', '+ Log a call'],
 // ---------- the card ----------
 export async function projectView(app, id, ctx) {
   const { user, listRequests, REQ_TOPICS, bindReqFiles } = ctx;
-  const again = closeSheet({ keep: true }); // a live redraw: the sheet that was open opens again on the new page
+  const current = () => app.isConnected && route().name === 'p' && route().id === id;
+  if (!current()) return;
+  const previousSheet = closeSheet({ keep: true });
+  const again = id === lastId && previousSheet;
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
-  const wantTab = (location.hash.match(/[?&]tab=(\w+)/) || [])[1]; // a link to a tab, e.g. a document found by the search
-  if (wantTab && TABS.some(([tab]) => tab === wantTab)) {
-    activeTab = wantTab;
-    const [path, query] = location.hash.split('?'), params = new URLSearchParams(query);
-    params.delete('tab');
-    history.replaceState(history.state, '', path + (params.size ? `?${params}` : ''));
-  }
+  const wantTab = route().q.tab;
+  if (wantTab && TABS.some(([tab]) => tab === wantTab)) activeTab = wantTab;
   const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
     loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
   const nameOf = await names();
@@ -313,6 +311,7 @@ export async function projectView(app, id, ctx) {
   const p = d.project, wait = d.internal || {};
   const previewOwners = store.mode !== 'demo' || sessionStorage.getItem('bp-mail-crm-preview') === '1';
   const owners = previewOwners && store.listProjectOwners ? (await store.listProjectOwners(id))?.filter((o) => staff.some((s) => s.id === o)) ?? null : null;
+  if (!current()) return;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
   const queue = await waitingNow();
@@ -333,6 +332,7 @@ export async function projectView(app, id, ctx) {
   const tabLabel = (tid, label) => `<span>${tr(label)}</span>${tabCount(tid) ? ` <span class="tab-n">${tabCount(tid)}</span>` : ''}`;
   const items = feed(d, { tasks, mail, costs, log, staff, pco, bookings, nameOf });
   const bin = activeTab === 'documents' ? await store.documentBin(id).catch(() => null) : [];
+  if (!current()) return;
   const recovery = !bin ? `<p class="callout" role="alert">${tr('Could not load deleted documents.')}</p>` : bin.length ? `
     <details class="callout" data-doc-bin><summary>${tr('Deleted documents')} (${bin.length})</summary>
       <p class="note">${tr('Restored files are visible to the team only.')}</p>
@@ -361,6 +361,10 @@ export async function projectView(app, id, ctx) {
   const tasksFold = fold('tasks', `${tr('Tasks')} ${openTasks.length ? `<span class="tag${lateTasks ? ' tag-late' : ''}">${openTasks.length}</span>` : ''}`, `<div class="fold-body">${tasksBox(tasks, staff, user, { projectId: id }, 'tk-p')}</div>`, !!lateTasks);
   // Keep the actual file input through tab changes and live redraws, only on the same project.
   const previousUpload = $('[data-doc]', app);
+  // Read at render time so edits made while the tab loads survive. Never reuse fields across projects.
+  const drafts = previousUpload?.dataset.uploadProject === id
+    ? $$('[data-task-add] [data-dirty][id], [data-task-log] [data-dirty][id]', app)
+      .filter((el) => !el.closest('form[data-saving]')) : [];
   app.innerHTML = `
     <div class="container-wide section-tight project-card">
       <nav class="breadcrumb" aria-label="${tr('Breadcrumb')}"><ol><li><a href="#/board">${tr('Projects')}</a></li><li aria-current="page">${esc(p.ref)}</li></ol></nav>
@@ -491,26 +495,7 @@ export async function projectView(app, id, ctx) {
     </div>`;
 
   if (previousUpload?.dataset.uploadProject === id) $('[data-doc]', app).replaceWith(previousUpload);
-  // Project tabs redraw the side controls too. Keep unsaved tasks and calls on this card only.
-  const redraw = async () => {
-    const drafts = $$('[data-task-add], [data-task-log]', app).map((form) => ({
-      selector: form.hasAttribute('data-task-add') ? '[data-task-add]' : '[data-task-log]',
-      fields: [...form.elements].filter((el) => el.name && el.dataset.dirty)
-        .map((el) => ({ name: el.name, value: el.value, checked: el.checked })),
-    }));
-    await projectView(app, id, ctx);
-    if (lastId !== id || !app.isConnected) return;
-    for (const { selector, fields } of drafts) {
-      const form = $(selector, app);
-      for (const { name, value, checked } of fields) {
-        const el = form?.elements.namedItem(name);
-        if (!el || el.dataset.dirty) continue;
-        if (el.type === 'checkbox') el.checked = checked;
-        else el.value = value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-  };
+  const redraw = () => projectView(app, id, ctx);
   // The tab bar scrolls sideways on a phone: keep the open tab in view (sideways only, the page stays put).
   const tabBar = $('.tabs', app), onTab = $('[role="tab"][aria-selected="true"]', app);
   if (tabBar && onTab && tabBar.scrollWidth > tabBar.clientWidth) { const a = tabBar.getBoundingClientRect(), b = onTab.getBoundingClientRect(); tabBar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
@@ -519,11 +504,25 @@ export async function projectView(app, id, ctx) {
   if (activeTab === 'money') bindCosts(app, id);
   if (activeTab === 'openings') bindOpenings(app, id, d.openings || [], d.project);
   bindTasks(app, user);
+  for (const old of drafts) {
+    const field = document.getElementById(old.id);
+    if (!field || !app.contains(field)) continue;
+    if (field.type === 'checkbox') field.checked = old.checked;
+    else field.value = old.value;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
   bindProjectCompanies(app, id);
   if (activeTab === 'mail') bindMail(app, id);
   // Opened from a client's message: the answer is to the client, so the box is set to that and in sight.
-  if (activeTab === 'messages' && /[?&]reply=1/.test(location.hash)) {
-    history.replaceState(history.state, '', location.hash.replace(/[?&]reply=1/, ''));
+  const [path, query] = location.hash.split('?'), params = new URLSearchParams(query);
+  const reply = activeTab === 'messages' && params.get('reply') === '1';
+  // Consume the link after loading succeeds, keeping any other query parameters intact.
+  if (params.get('tab') === activeTab || reply) {
+    if (params.get('tab') === activeTab) params.delete('tab');
+    if (reply) params.delete('reply');
+    history.replaceState(history.state, '', path + (params.size ? `?${params}` : ''));
+  }
+  if (reply) {
     const r = $('.composer-mode input[value="client"]', app); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
     const box = $('#msg-body', app); box?.scrollIntoView({ block: 'center' }); box?.focus({ preventScroll: true });
   }
@@ -552,7 +551,7 @@ export async function projectView(app, id, ctx) {
     if (fk) { openFold(fk, first); return; }
     $(sel, app)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); $(first, app)?.focus({ preventScroll: true });
   };
-  const toTab = async (tab, after) => { activeTab = tab; await redraw(); after?.(); };
+  const toTab = async (tab, after) => { activeTab = tab; await redraw(); if (current() && activeTab === tab) after?.(); };
   const QUICK_DO = {
     note: () => toTab('messages', () => { const r = $('.composer-mode input[value="internal"]', app); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } $('#msg-body', app)?.focus(); $('#msg-body', app)?.scrollIntoView({ block: 'center' }); }),
     task: () => openPlace('task'), call: () => openPlace('call'), doc: () => openPlace('doc'),
