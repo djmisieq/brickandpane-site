@@ -2018,3 +2018,12 @@ body.crm .mx-dnote .linkish{font-weight:700;color:inherit;text-decoration:underl
 /* The client's answer to what went by email (0094), under the current stage. */
 body.crm .now-answer{display:grid;justify-items:start;gap:var(--sp-2,8px);margin-top:var(--sp-3,12px)}
 body.crm .now-answer .doc-meta{margin:0}
+
+/* On very small screens, expand the date picker within the conversation
+   status so it cannot cover the sender or the reply buttons. */
+@media (max-width:359px){
+  body.crm .mx-later{flex-basis:100%}
+  body.crm .mx-later>summary.btn{width:100%;justify-content:center;min-height:44px}
+  body.crm .mx-later .mx-more-m{position:static;margin-top:6px;max-height:none;box-shadow:none}
+  body.crm .mx-later .mx-more-m :is(button,input){scroll-margin-block:96px;min-height:44px}
+}

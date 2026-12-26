@@ -230,3 +230,20 @@ test('An unfinished project lookup survives Cc and failed document checks block 
   await page.locator('[data-mx-review]').click();
   await expect(page.locator('[data-mx-review-step]')).toBeVisible();
 });
+
+test('On a narrow phone the snooze menu leaves the message header accessible', async ({page},info) => {
+  test.skip(info.project.name !== 'mobile', 'narrow phone');
+  await page.setViewportSize({width:320,height:700});
+  await page.goto('/pl/admin.html#/mail');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.mx-row').first().click();
+  const toggle = page.locator('.mx-later > summary');
+  await toggle.click();
+  const menu = await page.locator('.mx-later .mx-more-m').boundingBox();
+  const sender = await page.locator('.mx-msg-h').first().boundingBox();
+  expect(menu.y + menu.height).toBeLessThanOrEqual(sender.y);
+  const date = page.locator('[data-mx-later-on]');
+  await date.click({trial:true});
+  await toggle.click();
+  await page.locator('.mx-acts [data-mx-act="reply"]').click({trial:true});
+});
