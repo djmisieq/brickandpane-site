@@ -2954,3 +2954,32 @@ test('sync monitor: stale IMAP and missing folders recorded without exposing err
   assert.ok(!JSON.stringify(rows).includes('private'));
   await assert.rejects(db.query('select crm_private.sample_sync()'));
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/0104_mail_extras.sql', import.meta.url), 'utf8'));
+test('mail_extras (0104): one answer says what the separate questions said; a private mailbox stays private; staff only', async () => {
+  const { mail, state, db, as, fails } = await queue();
+  const kate = '66666666-6666-6666-6666-666666666666';
+  await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk')", [kate]);
+  await db.query("update public.profiles set role = 'staff' where id = $1", [kate]);
+  const a = await mail({ at: '2026-06-02T10:00:00Z' }), b = await mail({ at: '2026-06-03T10:00:00Z' });
+  await db.query('update public.mail_messages set assignee_id = $2, auto_off = true where id = $1', [a.id, S]);
+  await db.query('insert into public.mail_reads (message_id, user_id) values ($1, $2)', [a.id, S]);
+  const thread = (await state(a)).id;
+  await as(S);
+  const got = (await db.query('select public.mail_extras($1) as x', [[a.id, b.id]])).rows[0].x, x = got.find((r) => r.id === a.id);
+  assert.equal(got.length, 2);
+  const own = (await db.query('select handled_at, assignee_id, archived_at, auto_off, in_mailbox, reply_to_addrs, spam_at from public.mail_messages where id = $1', [a.id])).rows[0];
+  for (const k of Object.keys(own)) assert.deepEqual(x[k] ?? null, own[k] ?? null, k);
+  assert.deepEqual(x.readers, [S]); assert.equal(got.find((r) => r.id === b.id).readers, null);
+  const was = (await db.query('select * from public.mail_states($1)', [[a.id]])).rows[0];
+  assert.equal(x.state.thread_id, thread); assert.equal(x.state.ball, was.ball); assert.equal(x.state.reason, was.reason);
+  assert.equal(new Date(x.state.due_at).getTime(), new Date(was.due_at).getTime());
+  assert.deepEqual((await db.query("select public.mail_extras('{}') as x")).rows[0].x, []);
+  // What the table hides from this person (a stranger's email in a colleague's private mailbox) is not told here either.
+  const c = await mail({ at: '2026-06-04T10:00:00Z', from: 'friend@private.test', to: ['kate@brickandpane.co.uk'], account: 'kate' });
+  await db.query('update public.mail_messages set assignee_id = $2 where id = $1', [c.id, kate]);
+  const ask = async () => (await db.query('select public.mail_extras($1) as x', [[c.id]])).rows[0].x[0].assignee_id;
+  await as(kate); assert.equal(await ask(), kate);
+  await as(S); assert.equal((await db.query('select id from public.mail_messages where id = $1', [c.id])).rows.length, 0); assert.equal(await ask(), null);
+  await db.exec('reset role; set role anon'); await fails('select public.mail_extras($1)', [[a.id]]);
+});
