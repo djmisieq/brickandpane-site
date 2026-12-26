@@ -49,7 +49,7 @@ test('strip: a reference in the subject is offered in one click, says why, files
 test('strip: P opens the picker, the arrows and Enter choose; it finds by number, client and address', async ({ page }) => {
   test.skip(!wide(page), 'keyboard: the wide screen');
   await start(page, [{ h: 2, who: 'someone@nowhere.test', subject: 'Hello' }]);
-  await page.locator('h1').click();
+  await page.locator('.mx-read').click({ position: { x: 40, y: 8 } });
   await page.keyboard.press('p');
   const q = page.locator('[data-mc-q]');
   await expect(q).toBeFocused(); await expect(q).toHaveValue('');
@@ -167,7 +167,7 @@ test('strip: the status says whose move it is and until when; put off, closed an
 test('strip: T takes it, S then Enter opens the next stage, W the status', async ({ page }) => {
   test.skip(!wide(page), 'keyboard: the wide screen');
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
-  await page.locator('h1').click();
+  await page.locator('.mx-read').click({ position: { x: 40, y: 8 } });
   await page.keyboard.press('t'); await expect(chip(page, 'person')).toContainText('Tom'); await expect(chip(page, 'person')).toBeFocused();
   await page.keyboard.press('s'); await expect(page.locator('[data-mc-stage="clarification"]')).toBeFocused();
   await page.keyboard.press('Enter'); await expect(page.locator('dialog.qd-stage #qs-stage')).toHaveValue('clarification');

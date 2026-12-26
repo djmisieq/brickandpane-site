@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page
 test('mail keys: J and K walk the list, E closes and leaves the next one ready, A answers everybody; the list says so', async ({ page }) => {
   test.skip(!wide(page), 'keyboard shortcuts: the wide screen');
   await start(page, [{ h: 1, who: 'one@home.test', subject: 'Third one', body_text: 'Hi' }, { h: 2, who: 'two@home.test', subject: 'Second one', body_text: 'Hi' }, { h: 3, who: 'three@home.test', subject: 'First one', body_text: 'Hi' }]);
-  await page.locator('#mx-h, h1').first().click();
+  await page.locator('.mx-read').click({ position: { x: 40, y: 8 } });
   await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('First one');
   await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('Second one');
   await page.keyboard.press('k'); await expect(page.locator('#mx-subj')).toContainText('First one');

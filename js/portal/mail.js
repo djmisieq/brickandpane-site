@@ -15,6 +15,7 @@ import { renderPendingCopies, compose as openComposer, currentOffer, offerText, 
 import { drafts, draftsOf } from './mail-drafts.js';
 import { bulkRules, bulkSync, bulkBind, bulkBusy, bulkHead, bulkBar, bulkRow } from './mail-bulk.js';
 import { strip, bindStrip, returnTo } from './mail-crm.js';
+import { framePrefs, newsletter, urgency, byRank, waited, groupBy, grouped, listHtml, viewMenu, denseClass, splitHtml, bindFrame, readFromTop, REFRESH } from './mail-frame.js';
 
 // Reminded about a silent client (0089): the last word is ours, so no "is this the full answer?" is asked (after our
 // email it waits for the client either way), and the reply to a colleague's email goes to the client, not to the colleague.
@@ -94,7 +95,7 @@ const threadBox = (ms) => {
     ${ms.map((m) => item(m)).join('')}</section>`;
 };
 // My drafts (0090): how many, and the list behind the button; the same mark on their conversations.
-const resumeBtn = () => { const n = drafts().length; return `<button type="button" class="btn btn-sm btn-ghost" id="mx-drafts-btn" data-mx-resume aria-haspopup="dialog" ${n ? '' : 'hidden'}>${MI.pen}<span>${tr('Drafts')}</span> <b class="mx-tn" data-mx-drafts-n>${n}</b></button>`; };
+const resumeBtn = (cls = 'btn btn-sm btn-ghost') => { const n = drafts().length; return `<button type="button" class="${cls}" id="mx-drafts-btn" data-mx-resume aria-haspopup="dialog" ${n ? '' : 'hidden'}>${MI.pen}<span>${tr('Drafts')}</span> <b class="mx-tn" data-mx-drafts-n>${n}</b></button>`; };
 const draftMark = (t) => (draftsNow.length && draftsOf(t.ms.map((m) => m.id), draftsNow).length ? `<span class="mx-pill is-draft" data-mx-draft>${tr('Draft')}</span>` : '');
 let rowsNow = [], draftsNow = []; // the conversations and the drafts of the last drawing
 document.addEventListener('mx:draft', () => {
@@ -104,7 +105,6 @@ document.addEventListener('mx:draft', () => {
     const t = rowsNow.find((x) => x.id === r.dataset.thread), mark = t ? draftMark(t) : '', old = $('[data-mx-draft]', r);
     if (!!old === !!mark) return;
     if (old) { old.remove(); return; }
-    if (!$('.mx-row-tags', r)) r.insertAdjacentHTML('beforeend', '<span class="mx-row-tags"></span>');
     $('.mx-row-tags', r).insertAdjacentHTML('afterbegin', mark);
   });
 });
@@ -163,8 +163,9 @@ export function bindMail(root, pid = null) {
 // It opens on the queue "Waiting for us" (0078), whoever has waited longest first, across the mailboxes; "All" is the
 // plain mail client with mailbox (all / one), folder (received / sent) and a search. The list of
 // conversations on the left, the open one on the right (on a phone: the list, then the conversation full screen).
-const vs = { queue: 'us', who: 'all', account: '', folder: 'in', unread: false, mine: false, archive: false, q: '' };
-const QUEUES = [['us', 'Waiting for us'], ['loose', 'Not on a project'], ['client', 'Waiting for the client'], ['supplier', 'Waiting for the supplier'], ['later', 'Put off'], ['spam', 'Spam'], ['all', 'All']];
+const vs = { queue: 'us', who: 'all', account: '', folder: 'in', unread: false, mine: false, q: '' };
+const QUEUES = [['us', 'Waiting for us'], ['loose', 'Not on a project'], ['client', 'Waiting for the client'], ['supplier', 'Waiting for the supplier'], ['later', 'Put off'], ['spam', 'Spam'], ['all', 'All email']];
+const FOLDERS = [['in', 'Received'], ['sent', 'Sent'], ['archive', 'Archive']];
 document.addEventListener('mx:copies', () => renderPendingCopies(document.querySelector('[data-pending-copies]'), me?.id));
 let me = null, team = []; // the signed-in person and the staff (who answers, who read it)
 let boxChosen = false; // the first visit opens my own mailbox (BP-R3-05), later the one picked
@@ -193,9 +194,10 @@ let lastMail = null; // the last list that loaded: shown, with a warning, when t
 // the screen looked healthy while no enquiry came in.
 const DOWN_MS = 15 * 60e3;
 let syncOpen = false;
-export async function mailDownHtml() {
+// bar: in the bar of Email a dot and the time of the last look, the details behind it; trouble is a band across the screen.
+export async function mailDownHtml(bar = false) {
   const list = await store.mailHealth().catch(() => null);
-  const wrap = (html) => `<div data-sync-monitor>${html}</div>`;
+  const wrap = (html) => `<div data-sync-monitor="${bar ? 'bar' : ''}">${html}</div>`;
   if (!list?.length) return wrap(`<p class="callout tone-danger" data-mail-down role="alert">${tr('Cannot verify Zimbra. Check the mailboxes directly.')}</p>`);
   const stale = (a, value) => !value || !Number.isFinite(Date.parse(value)) || (Date.parse(a.checked_at) || Date.now()) - Date.parse(value) > DOWN_MS;
   const late = list.filter((a) => a.enabled !== false && stale(a, a.last_ok_at));
@@ -218,8 +220,9 @@ export async function mailDownHtml() {
       tr('Monitor check: {date}', { date: stamp(a.sampled_at) })];
     return `<li><strong>${esc(a.address)}</strong> · ${esc(a.mode === 'known' ? tr('Known contacts and conversations') : tr('All senders'))}<br>${esc(stats.join(' · '))}</li>`;
   });
+  const oldest = list.filter((a) => a.enabled !== false).map((a) => a.last_ok_at || '').sort()[0], sum = `Zimbra · ${tr('Sync status')} (${rows.length})`;
   return wrap(`${warnings.length ? `<div class="callout tone-danger" role="alert" data-mail-down>${warnings.map((s) => `<p>${esc(s)}</p>`).join('')}<strong>${tr('Check Zimbra directly.')}</strong></div>` : ''}
-    <details class="note" data-sync-details ${syncOpen ? 'open' : ''}><summary>Zimbra · ${tr('Sync status')} (${rows.length})</summary><ul>${rows.join('')}</ul></details>`);
+    <details class="note" data-sync-details ${syncOpen ? 'open' : ''}><summary${bar ? ` title="${esc(tr('Read from Zimbra every 5 minutes'))}"` : ''}>${bar ? `<span class="mx-live${warnings.length ? ' is-bad' : ''}" aria-hidden="true"></span><span class="visually-hidden">${sum}. </span><span class="mx-sync">${esc(oldest ? tr('Checked {ago}', { ago: ago(oldest) }) : tr('not read yet'))}</span>` : sum}</summary><ul>${rows.join('')}</ul></details>`);
 }
 document.addEventListener('toggle', (e) => {
   if (e.target.matches?.('[data-sync-details]') && e.target.isConnected) syncOpen = e.target.open;
@@ -227,7 +230,7 @@ document.addEventListener('toggle', (e) => {
 setInterval(async () => {
   const monitor = document.querySelector('[data-sync-monitor]');
   if (!monitor || document.hidden) return;
-  const html = await mailDownHtml();
+  const html = await mailDownHtml(monitor.dataset.syncMonitor === 'bar');
   if (monitor.isConnected) monitor.outerHTML = html;
 }, 60000);
 export const mailFailedHtml = () => `<div class="callout tone-danger" role="alert" data-mail-failed><p><strong>${esc(tr('The emails could not be loaded, so this list may not be complete.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>`;
@@ -268,9 +271,9 @@ export const portalLate = (x) => !!x.due_at && Date.parse(x.due_at) < Date.now()
 export const portalKind = (x) => tr(PORTAL_KIND[x.kind]?.[0] || 'Message in the portal');
 function portalHtml(items, projects) {
   if (!items.length) return '';
-  return `<section class="mx-portal" aria-labelledby="mx-portal-h"><h2 class="mx-portal-h" id="mx-portal-h">${tr('From the portal')} <span class="mx-tn">${items.length}</span></h2><ul>${items.map((x) => { const p = projects.find((y) => y.id === x.project_id), late = portalLate(x); return `<li data-portal="${esc(x.project_id)}">
+  return `<section class="mx-portal" aria-labelledby="mx-portal-h"><h2 class="mx-portal-h" id="mx-portal-h">${tr('From the portal')} <span class="mx-gc">${items.length}</span></h2><ul>${items.map((x) => { const p = projects.find((y) => y.id === x.project_id), late = portalLate(x); return `<li data-portal="${esc(x.project_id)}">
       <a class="mx-portal-a" href="${esc(portalHref(x))}"><span class="mx-portal-w">${esc(x.who)}${x.n > 1 ? ` <span class="mx-n">${x.n}</span>` : ''}</span><span class="mx-portal-b">${esc(portalKind(x))}: ${esc(String(x.body || '').replace(/\s+/g, ' ').slice(0, 140))}</span>
-        <span class="mx-row-tags"><span class="mx-wait${late ? ' is-late' : ''}">${esc(late ? `${tr('Overdue')} · ${fmtDay(x.due_at)}` : tr('Answer by {date}', { date: fmtDate(x.due_at, true) }))}</span>${p ? `<span class="mx-ptag">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}</span></a>
+        <span class="mx-row-tags"><span class="mx-wait${late ? ` is-late${Date.now() - Date.parse(x.due_at) < 14 * 864e5 ? ' is-hot' : ' is-stale'}` : ''}">${esc(late ? `${tr('Overdue')} · ${fmtDay(x.due_at)}` : tr('Answer by {date}', { date: fmtDate(x.due_at, true) }))}</span>${p ? `<span class="mx-ptag">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}</span></a>
       <button type="button" class="btn btn-sm btn-ghost" data-portal-done="${esc(x.project_id)}">${tr('No reply needed')}</button></li>`; }).join('')}</ul></section>`;
 }
 const JUNK = /^(junk|spam)$/i;
@@ -286,7 +289,7 @@ function toThreads(list) {
     // From the Junk folder in Zimbra (0092). A reply of somebody we know can be there too, inside a normal conversation.
     const junk = got.filter((m) => m.spam_at && JUNK.test(m.folder || ''));
     const ball = q ? q.ball : closed ? null : last.direction === 'out' || last.answered_in_mailbox ? 'client' : robot(last.from_addr) ? null : 'us';
-    return {
+    const t = {
       junk, spam, spamAt: spam ? got.map((m) => m.spam_at).sort().pop() : null, sender: got[got.length - 1] || null,
       tid: q?.thread_id || null, ball, closed, reason: q?.reason || '', since: q?.ball_since || last.sent_at || '', due: q?.due_at || null, snoozed: q?.snooze_until || null,
       late: !!q?.due_at && Date.parse(q.due_at) < Date.now(),
@@ -299,7 +302,17 @@ function toThreads(list) {
       party: (ms.find((m) => m.direction === 'in')?.from_name || ms.find((m) => m.direction === 'in')?.from_addr || (last.to_addrs || [])[0] || ''),
       people, hay: fold(ms.map((m) => [m.subject, m.from_name, m.from_addr, ...(m.to_addrs || []), ...(m.cc_addrs || []), m.body_text, ...(m.attachments || []).map((a) => a.name)].join(' ')).join(' ')),
     };
+    t.kind = kindOf(t); return Object.assign(t, urgency(t));
   });
+}
+// Who the conversation is with: a client (on a project, known, or written to before), somebody new, a supplier, or
+// nobody who waits (newsletters, robots, the team's own).
+function kindOf(t) {
+  const them = t.sender ? [t.sender.from_addr] : t.ms.flatMap((m) => m.to_addrs || []);
+  if (/^supplier/.test(t.reason) || t.ball === 'supplier' || them.some(fromSupplier)) return 'supplier';
+  if (t.spam || (t.ball !== 'us' && t.sender && robot(t.sender.from_addr)) || (!t.sender && t.hasIn) || (t.tid && !t.ball && !t.closed && !t.hasOut)) return 'other';
+  if (t.projects.length || t.hasOut || ['client_silent', 'promised', 'bounced'].includes(t.reason) || them.some((a) => contactsNow.some((c) => c.kind === 'client' && c.match === String(a || '').toLowerCase()))) return 'client';
+  return newsletter(t.last) ? 'other' : 'new';
 }
 // In a mailbox and a folder: an email of the conversation came to (or went from) that mailbox in that direction.
 // A conversation sits in ONE mailbox per folder: the mailbox of its newest email in that direction (BP-K-05), so the
@@ -313,7 +326,9 @@ const boxesOf = (m, folder) => {
   (m.boxes || []).forEach((b) => { if ((/sent|wys[lł]ane/i.test(b.folder || '') ? 'out' : 'in') === want) out.add(b.account); });
   return out;
 };
-const inMailbox = (t) => (vs.account ? t.ms.some((m) => boxesOf(m, vs.folder).has(vs.account.toLowerCase())) : t.ms.some((m) => boxesOf(m, vs.folder).size));
+// The archive holds both directions.
+const inFolder = (t, account) => t.ms.some((m) => (vs.folder === 'archive' ? ['in', 'sent'] : [vs.folder]).some((f) => (account ? boxesOf(m, f).has(account.toLowerCase()) : boxesOf(m, f).size)));
+const inMailbox = (t) => inFolder(t, vs.account);
 // The queues look across every mailbox I may see, so nobody waits unseen in the one that is not picked.
 const SPAM_DAYS = 30;
 function inQueue(t, q) {
@@ -335,34 +350,43 @@ const ORDER = { us: byWait((t) => t.due || t.since), client: byWait((t) => t.sin
 const matches = (t, { skip = '' } = {}) => (!vs.q && vs.queue !== 'all' ? inQueue(t, vs.queue) && (vs.queue !== 'us' || whose(t, vs.who)) : inAll(t, skip));
 // Spam is found by a search only, so a wrongly marked email can still be brought back after the 30 days.
 const inAll = (t, skip) => (!!vs.q || !t.spam) && (vs.q ? (vs.account ? t.ms.some((m) => boxesOf(m, 'in').has(vs.account.toLowerCase()) || boxesOf(m, 'sent').has(vs.account.toLowerCase())) : true) : inMailbox(t))
-  && (vs.archive ? t.archived : !t.archived)
+  && (vs.folder === 'archive' && !vs.q ? t.archived : vs.q ? true : !t.archived)
   && (skip === 'unread' || !vs.unread || t.unread)
   && (skip === 'mine' || !vs.mine || t.assignee === me?.id)
   && (!vs.q || fold(vs.q).split(/\s+/).filter(Boolean).every((w) => t.hay.includes(w)));
 
 // Why it is in the queue, and until when.
 const REASONS = { promised: 'an answer was promised', supplier_replied: 'the supplier replied', supplier_silent: 'the supplier is silent', client_silent: 'no answer from the client', bounced: 'not delivered: check the address' };
-const dueTag = (t) => (t.spam ? `<span class="mx-pill">${tr('Spam')}</span>` : t.snoozed ? `<span class="mx-pill">${esc(tr('Put off until {date}', { date: fmtDay(t.snoozed) }))}</span>`
-  : t.ball === 'us' || (t.ball === 'supplier' && t.due) ? `<span class="mx-wait${t.late ? ' is-late' : ''}">${esc(!t.due ? tr('To answer') : t.late ? `${tr('Overdue')} · ${fmtDay(t.due)}` : tr(['supplier_silent', 'client_silent'].includes(t.reason) ? 'Chase by {date}' : t.ball === 'us' ? 'Answer by {date}' : 'Expected by {date}', { date: fmtDate(t.due, true) }))}</span>` : '')
-  + (t.waiting && REASONS[t.reason] ? `<span class="mx-pill${t.reason === 'bounced' ? ' is-bad' : ''}">${esc(tr(REASONS[t.reason]))}</span>` : '')
+const pills = (t, how) => (t.archived && vs.q ? `<span class="mx-pill">${tr('Archived')}</span>` : '') + (t.spam ? `<span class="mx-pill">${tr('Spam')}</span>` : t.snoozed ? `<span class="mx-pill">${esc(tr('Put off until {date}', { date: fmtDay(t.snoozed) }))}</span>` : '')
+  + (t.waiting && REASONS[t.reason] && t.reason !== 'supplier_replied' ? `<span class="mx-pill${t.reason === 'bounced' ? ' is-bad' : ''}">${esc(tr(REASONS[t.reason]))}</span>` : '')
+  + (how !== 'who' && t.kind === 'supplier' && t.reason !== 'supplier_silent' ? `<span class="mx-pill">${tr('Supplier')}</span>` : '')
   + (t.remind && !t.snoozed ? `<span class="mx-pill">${esc(tr('Reminder: {date}', { date: fmtDay(t.remind) }))}</span>` : '');
+// On the right of a row: how long somebody has waited, coloured by how urgent it is (mail-frame.js); in words for a screen
+// reader and on hover. Nobody waits: when the last email came.
+function whenHtml(t) {
+  if (t.spam || t.snoozed || !(t.ball === 'us' || (t.ball === 'supplier' && t.due) || (t.ball === 'client' && vs.queue === 'client' && !vs.q))) return `<span title="${esc(fmtDate(t.last.sent_at, true))}">${esc(ago(t.last.sent_at))}</span>`;
+  const say = !t.due ? tr(t.ball === 'us' ? 'To answer' : 'Waiting for the client') : t.late ? `${tr('Overdue')} · ${fmtDay(t.due)}` : tr(['supplier_silent', 'client_silent'].includes(t.reason) ? 'Chase by {date}' : t.ball === 'us' ? 'Answer by {date}' : 'Expected by {date}', { date: fmtDate(t.due, true) });
+  return `<span class="mx-wait${t.late ? ' is-late' : ''}${t.hot ? ' is-hot' : ''}${t.stale ? ' is-stale' : ''}" title="${esc(`${say}. ${tr('Waiting since {date}', { date: fmtDate(t.since, true) })}`)}"><span class="visually-hidden">${esc(say)}, ${tr('waiting')} </span>${esc(waited(t.since))}</span>`;
+}
 // Our email to a supplier is the last word: "no reply needed" is then marked on ours (0079).
 const ofSupplier = (t) => !!t.tid && (t.ball === 'supplier' || t.reason === 'supplier_silent');
 const oursLast = (t) => ofSupplier(t) || t.reason === 'client_silent'; // the same for a client who did not answer (0089)
 let writing = []; // who has a reply open now: { thread_key: an email's id, user_id }
-function row(t, sel, projects) {
+function row(t, sel, projects, how = '') {
   const fits = t.projects.map((id) => projects.find((x) => x.id === id)).filter(Boolean), p = fits[0];
-  const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const snip = String(t.last.body_text || '').replace(/^\s*>.*$/gm, '').replace(/^\s*On .{4,200} wrote:\s*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const who = t.assignee ? nameOf(t.assignee) : '', owners = who ? [] : [...new Set(ownersOf(t))].map(nameOf).filter(Boolean);
   const pen = writing.filter((w) => w.user_id !== me?.id && t.ms.some((m) => m.id === w.thread_key)).map((w) => nameOf(w.user_id).split(/\s+/)[0]).filter(Boolean);
-  const tags = draftMark(t) + dueTag(t);
+  // The other side by their full name, then whoever else wrote; a conversation of ours alone says who it went to.
+  const names = t.hasIn ? [t.party, ...t.people.filter((x) => x !== t.party.split(/\s+/)[0])].join(', ') : `${tr('To')} ${t.party}`;
+  const firm = t.kind === 'supplier' && how !== 'company' ? contactsNow.find((c) => c.match.startsWith('@') && c.label && String(t.sender?.from_addr || t.last.to_addrs?.[0] || '').toLowerCase().endsWith(c.match))?.label : '';
   return `<li class="mx-li" data-li="${esc(t.id)}"><a class="mx-row${t.waiting ? ' is-waiting' : ''}${t.unread ? ' is-unread' : ''}${sel ? ' is-sel' : ''}" href="#/mail/${esc(t.id)}" data-thread="${esc(t.id)}" ${sel ? 'aria-current="true"' : ''}>
     ${avatar(t.party, 'mail-av mx-av')}
-    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" aria-hidden="true" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}${esc(t.people.join(', '))}${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
-    <span class="mx-row-when" title="${esc(fmtDate(t.last.sent_at, true))}">${t.files ? `<span class="mx-clip" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${esc(ago(t.last.sent_at))}</span>
+    <span class="mx-row-who">${t.unread ? `<span class="mx-dot" aria-hidden="true" title="${esc(tr('Unread'))}"></span><span class="visually-hidden" data-mx-unread-label>${tr('Unread')}: </span>` : ''}<span class="mx-names">${esc(names)}${firm && firm !== t.party ? `<span class="mx-firm"> · ${esc(firm)}</span>` : ''}</span>${t.ms.length > 1 ? ` <span class="mx-n">${t.ms.length}</span>` : ''}</span>
+    <span class="mx-row-when">${t.files ? `<span class="mx-clip" role="img" aria-label="${esc(tr('{n} attachments', { n: t.files }))}">${MI.clip}</span>` : ''}${whenHtml(t)}</span>
     <span class="mx-row-subj">${esc(t.subject || tr('(no subject)'))}</span>
-    <span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span>
-    ${p || tags || who || pen.length || t.closed || t.answeredInBox ? `<span class="mx-row-tags">${tags}${pen.length ? `<span class="mx-pill is-wait">${esc(tr('{name} is writing', { name: pen.join(', ') }))}</span>` : ''}${fits.length > 1 ? `<span class="mx-ptag" title="${esc(fits.map((x) => `${x.ref} · ${x.name}`).join('\n'))}">${esc(tr('Fits {n} projects', { n: fits.length }))}</span>` : p ? `<span class="mx-ptag" title="${esc(p.name)}">${esc(p.ref)} · ${esc(stageLabel(p.stage, 'staff'))}</span>` : ''}${owners.length ? `<span class="mx-who" title="${esc(tr('Looks after the project: {name}', { name: owners.join(', ') }))}">${owners.map((n) => avatar(n, 'mx-who-av')).join('')}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span>${esc(who.split(/\s+/)[0])}</span></span>` : ''}${t.closed ? `<span class="mx-ok">${tr('no reply needed')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span>` : ''}
+    <span class="mx-row-own">${owners.length ? `<span class="mx-who is-owner" title="${esc(tr('Looks after the project: {name}', { name: owners.join(', ') }))}">${owners.map((n) => avatar(n, 'mx-who-av')).join('')}</span>` : ''}${who ? `<span class="mx-who" title="${esc(tr('Answered by {name}', { name: who }))}">${avatar(who, 'mx-who-av')}<span class="visually-hidden">${esc(who.split(/\s+/)[0])}</span></span>` : ''}</span>
+    <span class="mx-row-more"><span class="mx-row-tags">${draftMark(t)}${pen.length ? `<span class="mx-pill is-wait">${esc(tr('{name} is writing', { name: pen.join(', ') }))}</span>` : ''}${fits.length > 1 ? `<span class="mx-ptag" title="${esc(fits.map((x) => `${x.ref} · ${x.name}`).join('\n'))}">${esc(tr('Fits {n} projects', { n: fits.length }))}</span>` : p ? `<span class="mx-ptag" title="${esc(`${p.name} · ${stageLabel(p.stage, 'staff')}`)}">${esc(p.ref)}<span class="mx-pstage"> · ${esc(stageLabel(p.stage, 'staff'))}</span></span>` : ''}${pills(t, how)}${t.closed ? `<span class="mx-ok">${tr('no reply needed')}</span>` : t.answeredInBox ? `<span class="mx-ok">${tr('answered in Zimbra')}</span>` : ''}</span><span class="mx-row-snip">${mineOut(t.last) ? `<span class="mx-you">${tr('You:')}</span> ` : t.last.direction === 'out' ? `<span class="mx-you">${esc(whoOf(t.last))}:</span> ` : ''}${esc(snip)}</span></span>
   </a>${bulkRow(t, me?.id)}</li>`;
 }
 
@@ -535,14 +559,14 @@ export async function mailView(app, switcher) {
     fetchMail().then((x) => { lastMail = x; return x; }, (err) => { console.error(err); failed = true; return lastMail || []; }), store.mailAccounts ? store.mailAccounts().catch(() => []) : [], store.listProjects(), store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
     store.mailSettings ? store.mailSettings().catch(() => ({ signature: '', templates: [] })) : { signature: '', templates: [] },
     store.mailUnfetched ? store.mailUnfetched().catch(() => []) : [], store.listMailReplying ? store.listMailReplying().catch(() => []) : [],
-    store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(),
+    store.listSpamSenders ? store.listSpamSenders().catch(() => []) : [], mailDownHtml(true),
   ]);
   const portalAll = store.portalWaiting ? await store.portalWaiting().catch(() => { portalFailed = true; return []; }) : [];
   let list = loaded;
   projectsNow = projects; contactsNow = contacts; writing = pens;
   await Promise.all([loadBoxes(), loadDrafts().catch(() => {})]);
   [me, team] = await Promise.all([store.getUser().catch(() => null), store.listStaff ? store.listStaff().catch(() => []) : []]);
-  await released();
+  await released(); framePrefs(me?.id);
   // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
   if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
   const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
@@ -554,22 +578,23 @@ export async function mailView(app, switcher) {
   const sel = wanted ? all.find((t) => t.ms.some((m) => m.id === wanted)) : null;
   if (sel && wanted !== sel.ms[sel.ms.length - 1].id) { if (openFor !== sel.id) { openMsgs.clear(); openFor = sel.id; } openMsgs.add(wanted); }
   // Keep the reading position on refresh, but show new search and filter results from the top.
-  const previousList = $('.mx-list', app), filterKey = JSON.stringify(vs);
-  const scroll = previousList?.dataset.filters === filterKey ? previousList.scrollTop : 0;
+  const filterKey = JSON.stringify(vs);
   const onRow = document.activeElement?.closest?.('.mx-list .mx-row')?.dataset.thread; // the keyboard stays on its row when the list redraws
-  const filter = document.activeElement?.closest?.('.mx-tools button, .mx-queues button');
+  const filter = document.activeElement?.closest?.('.mx-side button, .mx-lh-f button');
   const filterAttr = filter?.getAttributeNames().find((name) => name.startsWith('data-mx-'));
   const typed = Object.fromEntries($$('[data-mail-contact] [id]', app).filter((el) => el.value).map((el) => [el.id, el.value]));
-  const boxesSeg = [['', tr('All')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
+  const boxesSeg = [['', tr('All mailboxes')], ...accounts.map((a) => [a.address, a.address.replace(/@.*/, '@')])];
   const count = (skip, f) => all.filter((t) => matches(t, { skip }) && f(t)).length;
   const queued = Object.fromEntries(QUEUES.map(([k]) => [k, k === 'all' ? [] : all.filter((t) => inQueue(t, k))]));
   const nUnread = count('unread', (t) => t.unread), nMine = count('mine', (t) => t.assignee === me?.id);
-  const lastRun = accounts.map((a) => a.last_run_at).filter(Boolean).sort().pop() || null;
-  const shown = all.filter((t) => matches(t)); if (!vs.q && ORDER[vs.queue]) shown.sort(ORDER[vs.queue]);
+  const how = vs.q ? 'none' : groupBy(vs.queue), sorted = all.filter((t) => matches(t));
+  if (!vs.q && ORDER[vs.queue]) sorted.sort(vs.queue === 'us' && how !== 'none' ? byRank(ORDER.us) : ORDER[vs.queue]);
+  const groups = vs.q ? [] : grouped(sorted, vs.queue, { projects, contacts, me, nameOf, ownersOf }), shown = groups.length ? groups.flatMap((g) => g.items) : sorted;
   const portal = portalAll.filter((x) => { const p = projects.find((y) => y.id === x.project_id); return p && (vs.who === 'all' || (vs.who === 'mine' ? looksAfter(p, me?.id) : !p.assignee_id && !(p.owners || []).length)); }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const nWait = (k) => queued[k].length + (k === 'us' ? portalAll.length : 0);
-  const nLate = queued.us.filter((t) => t.late).length + portalAll.filter(portalLate).length;
-  const none = failed && !list.length ? 'The emails could not be loaded.' : vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
+  const nHot = queued.us.filter((t) => t.hot).length + portalAll.filter(portalLate).length;
+  const inbox = () => all.filter((t) => t.unread && !t.spam && !t.archived && t.ms.some((m) => (vs.account ? boxesOf(m, 'in').has(vs.account.toLowerCase()) : boxesOf(m, 'in').size))).length;
+  const none = failed && !list.length ? 'The emails could not be loaded.' : vs.q ? 'Nothing found for “{q}”.' : { us: vs.who === 'all' ? 'Nobody is waiting for us.' : 'Nothing here. Look under Everyone too.', loose: 'Every email is on a project.', client: 'We are not waiting for any client.', supplier: 'We are not waiting for any supplier.', later: 'Nothing is put off.', spam: 'No spam from the last 30 days.' }[vs.queue] || (vs.folder === 'archive' && !vs.unread && !vs.mine ? 'Nothing in the archive.' : vs.unread ? 'Nothing unread.' : vs.mine ? 'No email is yours to answer.' : 'No email yet.');
   const seg = (key, items, label) => `<div class="seg mx-seg" role="group" aria-label="${esc(label)}">${items.map(([v, l]) => `<button type="button" data-mx-${key}="${esc(v)}" aria-pressed="${vs[key] === v}" class="${vs[key] === v ? 'is-on' : ''}">${esc(l)}</button>`).join('')}</div>`;
   const toggle = (key, l, n) => `<button type="button" class="mx-toggle${vs[key] ? ' is-on' : ''}" data-mx-toggle="${key}" aria-pressed="${vs[key]}">${esc(l)}${n ? ` <span class="mx-tn">${n}</span>` : ''}</button>`;
   // A menu I have open stays open when the list refreshes under my hand (a new email, a colleague's change).
@@ -581,43 +606,45 @@ export async function mailView(app, switcher) {
   const oldQ = $('#mx-q', app), typing = oldQ && document.activeElement === oldQ ? { v: oldQ.value, at: [oldQ.selectionStart, oldQ.selectionEnd] } : null;
   if (typing) clearTimeout(oldQ._t);
   bulkSync(filterKey, shown); drawnAt = location.hash;
+  // The queues, then the mailboxes: a column on a computer, a row of chips on a phone (there the mailboxes only under All).
+  const inAllMail = !vs.q && vs.queue === 'all';
+  const item = (attr, v, on, l, n = 0, cls = '') => `<button type="button" class="mx-toggle${on ? ' is-on' : ''}${cls}" data-mx-${attr}="${esc(v)}" aria-pressed="${on}"><span class="mx-it">${esc(l)}</span>${n ? ` <span class="mx-tn${attr === 'queue' && v === 'us' && nHot ? ' is-hot' : ''}" ${attr === 'folder' ? `title="${esc(tr('Unread'))}"` : ''}>${n}</span>` : ''}</button>`;
+  const queueBtn = ([k, l]) => item('queue', k, !vs.q && vs.queue === k, tr(l), nWait(k), k === 'us' ? ' is-main' : '');
+  const side = `<div class="mx-side"><div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.slice(0, 5).map(queueBtn).join('')}${resumeBtn('mx-toggle mx-drafts-i')}${QUEUES.slice(5).map(queueBtn).join('')}</div>
+      <div class="mx-boxes${inAllMail || vs.q ? ' is-all' : ''}"><div class="mx-folders${vs.q ? ' is-off' : ''}" role="group" aria-label="${esc(tr('Folder'))}">${FOLDERS.map(([k, l]) => item('folder', k, inAllMail && vs.folder === k, tr(l), k === 'in' ? inbox() : 0)).join('')}</div>
+      ${accounts.length > 1 ? `<div class="mx-accounts" role="group" aria-label="${esc(tr('Mailbox'))}">${boxesSeg.map(([v, l]) => item('account', v, (inAllMail || !!vs.q) && vs.account === v, l)).join('')}</div>` : ''}</div></div>`;
+  const filters = vs.queue !== 'all' && !vs.q ? (vs.queue === 'us' ? seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose')) : '')
+    : `<div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${vs.unread || vs.mine || (vs.account && accounts.length > 1) ? `<button type="button" class="linkish" data-mx-reset title="${esc(tr('Clear all filters'))}">${tr('Clear')}</button>` : ''}</div>`;
   app.innerHTML = `
-    <div class="container-wide section-tight mx${sel ? ' is-reading' : ''}" data-mx>
-      <div class="dash-head mx-head"><div><span class="eyebrow">${tr('Internal')}</span><h1 class="app-h1">${tr('Email')}</h1></div>
-        <div class="mx-head-acts"><span class="mx-sync note" title="${esc(tr('Read from Zimbra every 5 minutes'))}">${lastRun ? esc(tr('Checked {ago}', { ago: ago(lastRun) })) : ''}</span>
-          <button type="button" class="btn btn-sm btn-ghost" data-mx-sync aria-label="${esc(`${tr('Refresh')}: ${tr('Check the mailboxes now')}`)}" title="${esc(tr('Check the mailboxes now'))}">${MI.undo}<span>${tr('Refresh')}</span></button>${resumeBtn()}
-          <button type="button" class="btn btn-sm btn-ghost mx-set-btn" data-mx-settings aria-label="${esc(tr('Mailboxes and contacts'))}" title="${esc(tr('Mailboxes and contacts'))}" aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}<span>${tr('Mailboxes and contacts')}</span></button>
-          <button type="button" class="btn btn-sm" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button></div></div>
-      ${switcher}
-      <section class="mx-settings" id="mx-settings" aria-label="${esc(tr('Mailboxes and contacts'))}" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
-      ${failed ? mailFailedHtml() : wanted && !sel ? `<div class="callout" role="status">${tr('This email could not be found in the loaded messages.')} <a href="#/mail">${tr('Back to the list')}</a></div>` : ''}
-      ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
-      <div data-pending-copies></div>
-      ${downHtml}${heldHtml(held)}
-      <div class="mx-queues" role="group" aria-label="${esc(tr('Queues'))}">${QUEUES.map(([k, l]) => `<button type="button" class="mx-toggle${!vs.q && vs.queue === k ? ' is-on' : ''}" data-mx-queue="${k}" aria-pressed="${!vs.q && vs.queue === k}">${esc(tr(l))}${nWait(k) ? ` <span class="mx-tn${k === 'us' && nLate ? ' is-late' : ''}">${nWait(k)}</span>` : ''}</button>`).join('')}</div>
-      <div class="mx-tools">
+    <div class="container-wide section-tight mx${sel ? ' is-reading' : ''}${denseClass()}" data-mx>
+      <div class="mx-head"><h1 class="app-h1 mx-h1">${tr('Email')}</h1>
+        <button type="button" class="btn btn-sm mx-new" data-mx-new>${MI.pen}<span>${tr('New email')}</span></button>
         <div class="mx-search"><label class="visually-hidden" for="mx-q">${tr('Search email')}</label><input id="mx-q" type="search" placeholder="${esc(tr('Search email: name, subject, text, file'))}" value="${esc(vs.q)}" autocomplete="off"></div>
-        ${!vs.q && vs.queue === 'us' ? `${seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose'))}${nLate ? `<span class="mx-late-n">${esc(tr('{n} overdue', { n: nLate }))}</span>` : ''}` : ''}
-        ${!vs.q && vs.queue === 'spam' ? `<p class="hint mx-spam-hint">${tr('Senders marked as spam and the Junk folder of contact@. Shown here for 30 days. Nothing is deleted, here or in Zimbra.')}</p>` : ''}
-        ${vs.queue !== 'all' && !vs.q ? '' : `${accounts.length > 1 ? seg('account', boxesSeg, tr('Mailbox')) : ''}
-        ${vs.q ? `<span class="hint">${tr('Received')} · ${tr('Sent')}</span>` : seg('folder', [['in', tr('Received')], ['sent', tr('Sent')]], tr('Folder'))}
-        <div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${toggle('archive', tr('Archive'), 0)}
-          ${vs.unread || vs.mine || vs.archive || (vs.account && accounts.length > 1) ? `<button type="button" class="linkish" data-mx-reset>${tr('Clear all filters')}</button>` : ''}</div>`}
-      </div>
+        <div class="mx-head-acts">${downHtml}
+          <button type="button" class="icon-btn" data-mx-sync aria-label="${esc(`${tr('Refresh')}: ${tr('Check the mailboxes now')}`)}" title="${esc(tr('Check the mailboxes now'))}">${REFRESH}</button>
+          <button type="button" class="icon-btn mx-set-btn" data-mx-settings aria-label="${esc(tr('Mailboxes and contacts'))}" title="${esc(tr('Mailboxes and contacts'))}" aria-expanded="${settingsOpen}" aria-controls="mx-settings">${MI.cog}</button></div></div>
+      ${switcher}
+      <div class="mx-notes">${failed ? mailFailedHtml() : wanted && !sel ? `<div class="callout" role="status">${tr('This email could not be found in the loaded messages.')} <a href="#/mail">${tr('Back to the list')}</a></div>` : ''}
+      ${portalFailed ? `<div class="callout tone-danger" role="alert" data-portal-failed><p><strong>${esc(tr('The portal queue could not be loaded.'))}</strong></p><button type="button" class="btn btn-sm" data-mail-retry>${esc(tr('Try again'))}</button></div>` : ''}
+      <div data-pending-copies></div>${heldHtml(held)}</div>
       ${bulkBar()}
       <div class="mx-body">
+        ${side}
+        <section class="mx-settings" id="mx-settings" aria-label="${esc(tr('Mailboxes and contacts'))}" ${settingsOpen ? '' : 'hidden'}>${settingsHtml(accounts, contacts, projects, my, spammers)}</section>
+        <div class="mx-col">${bulkHead(shown.length, filters, viewMenu(vs.queue))}
         <nav class="mx-list" aria-label="${esc(tr('Conversations'))}">
-          ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
+          ${!vs.q && vs.queue === 'spam' ? `<p class="hint mx-spam-hint">${tr('Senders marked as spam and the Junk folder of contact@. Shown here for 30 days. Nothing is deleted, here or in Zimbra.')}</p>` : ''}
           ${!vs.q && vs.queue === 'us' ? portalHtml(portal, projects) : ''}
-          ${shown.length ? `${bulkHead(shown.length)}<ul class="mx-rows">${shown.map((t) => row(t, sel && t.id === sel.id, projects)).join('')}</ul>`
+          ${shown.length ? listHtml(shown, groups, (t) => row(t, sel && t.id === sel.id, projects, groups.length ? how : ''))
             : !vs.q && vs.queue === 'us' && (portal.length || portalFailed || downHtml.includes('data-mail-down') || (failed && list.length)) ? '' : `<p class="mx-none">${esc(tr(none, { q: vs.q }))}</p>`}
-        </nav>
+          ${list.length >= mailLim ? `<p class="hint mx-more-old">${tr('The newest {n} emails are listed.', { n: mailLim })} ${mailLim < 3000 ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-older>${tr('Show 500 older')}</button>` : tr('Older ones: the search at the top of the CRM looks through all of them.')}</p>` : ''}
+        </nav></div>
         <div class="mx-read" data-mx-read>${pane(sel, projects)}</div>
+        ${splitHtml()}
       </div>
     </div>`;
   const listEl = $('.mx-list', app);
   listEl.dataset.filters = filterKey;
-  listEl.scrollTop = scroll;
   // A phone hides the list while reading. Restore the actual row even if new mail arrived.
   if (!wanted && history.state?.mxReturn) {
     const { mxReturn, ...rest } = history.state;
@@ -638,7 +665,8 @@ export async function mailView(app, switcher) {
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);
   const again = () => mailView(app, switcher);
-  bulkBind({ app, shown, me, team, again });
+  bindFrame({ app, filterKey, sel: sel?.id, again, queue: vs.queue });
+  bulkBind({ app, shown, groups, me, team, again });
   $$('[data-mail-retry]', app).forEach((b) => b.addEventListener('click', () => { b.disabled = true; again(); }));
   $$('[data-portal-done]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.portalDone(b.dataset.portalDone); toast(tr('Marked: no reply needed.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   wasOpen.forEach((m) => { const d = $(m, app); if (d) d.open = true; });
@@ -655,19 +683,19 @@ export async function mailView(app, switcher) {
   // Filters, mailbox, folder, search.
   // Picking a mailbox closes the settings panel, so the list is back at the top (BP-R3-24).
   $('[data-mx-older]', app)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; mailLim = Math.min(mailLim + 500, 3000); again(); });
-  $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; settingsOpen = false; again(); }));
+  $$('[data-mx-account]', app).forEach((b) => b.addEventListener('click', () => { vs.account = b.dataset.mxAccount; if (!vs.q) { vs.queue = 'all'; if (!b.closest('.mx-body').querySelector('[data-mx-folder][aria-pressed="true"]')) vs.folder = 'in'; } settingsOpen = false; again(); }));
   $$('[data-mx-held]', app).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.mailUnfetchedChecked(b.dataset.mxHeld); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
   $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const box = e.currentTarget, on = box.checked; box.disabled = true; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { box.checked = !on; toast(tr(err.message), { tone: 'error' }); } finally { box.disabled = false; } });
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   // On a phone the queues are one row that scrolls sideways: keep the open one in sight.
   const openQ = $('[data-mx-queue].is-on', app); if (openQ) openQ.parentElement.scrollLeft = openQ.offsetLeft - openQ.parentElement.firstElementChild.offsetLeft;
   const q = $('#mx-q', app);
-  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; settingsOpen = false; await again(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
+  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; if (vs.folder === 'archive') vs.folder = 'in'; settingsOpen = false; await again(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
   $$('[data-mx-who]', app).forEach((b) => b.addEventListener('click', () => { vs.who = b.dataset.mxWho; again(); }));
-  $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { vs.folder = b.dataset.mxFolder; again(); }));
+  $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { clearTimeout(q._t); q.value = ''; vs.q = ''; vs.queue = 'all'; vs.folder = b.dataset.mxFolder; settingsOpen = false; again(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; again(); }));
   $('[data-mx-reset]', app)?.addEventListener('click', async () => {
-    Object.assign(vs, { unread: false, mine: false, archive: false, account: '' });
+    Object.assign(vs, { unread: false, mine: false, account: '' });
     await again();
     $('#mx-q', app)?.focus({ preventScroll: true });
   });
@@ -689,12 +717,8 @@ export async function mailView(app, switcher) {
       $('[data-mx]', app).classList.add('is-reading');
       drawnFor = t.id;
       bindPane(t);
+      readFromTop(app, t.id);
       if (matchMedia('(max-width:1099px)').matches) { scrollTo(0, 0); $('#mx-subj', app)?.focus({ preventScroll: true }); }
-      else {
-        const top = $('[data-mx-read]', app).getBoundingClientRect().top;
-        const inset = (document.querySelector('.appbar')?.getBoundingClientRect().bottom || 0) + 12;
-        if (top < inset) scrollBy(0, top - inset);
-      }
     });
     a.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -739,6 +763,7 @@ export async function mailView(app, switcher) {
         const r = $(`.mx-row[data-thread="${CSS.escape(t.id)}"]`, app); r?.classList.remove('is-unread'); r?.querySelector('.mx-dot')?.remove();
         r?.querySelector('[data-mx-unread-label]')?.remove();
         const n = $('[data-mx-toggle="unread"] .mx-tn', app); if (n) { const v = count('unread', (x) => x.unread); if (v) n.textContent = v; else n.remove(); }
+        const f = $('[data-mx-folder="in"] .mx-tn', app); if (f) { const v = inbox(); if (v) f.textContent = v; else f.remove(); }
       }).catch((err) => console.warn('mark read', err?.message || err)); // said, not swallowed (BP-K-06)
     }
     // The supplier's order this conversation is about (0091), and the way to it: a person confirms it there.
