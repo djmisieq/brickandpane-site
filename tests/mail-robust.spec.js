@@ -118,7 +118,7 @@ test('a change that went through is not reported as failed when only the next re
   await open(page, {}, '#/mail/m1');
   await page.evaluate(() => { window.fake.on = (x) => (x.kind === 'select' && x.name === 'projects' ? { error: window.fake.drop } : null); });
   await page.evaluate(() => document.querySelector('[data-mx-handled]').click());
-  await expect(page.locator('.toast').filter({ hasText: 'Closed' })).toBeVisible(); await expect(page.locator('.toast').filter({ hasText: 'reach the portal' })).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'No reply needed' })).toBeVisible(); await expect(page.locator('.toast').filter({ hasText: 'reach the portal' })).toHaveCount(0);
   await expect(page.locator('[data-mail-failed]')).toBeVisible(); await expect(row(page, 2)).toHaveCount(1);
 });
 
@@ -127,7 +127,7 @@ test('no connection while closing a conversation: the error is said, nothing mov
   await page.evaluate(() => { const b = document.querySelector('[data-mx-handled]'); b.click(); b.click(); });
   await expect(page.locator('.toast').filter({ hasText: 'reach the portal' })).toHaveCount(1); await expect(page.locator('#mx-subj')).toContainText('Doors 1');
   expect(await log(page, 'update', 'mail_messages')).toBe(1);
-  await calm(page); await page.evaluate(() => document.querySelector('[data-mx-handled]').click()); await expect(page.locator('.toast').filter({ hasText: 'Closed' })).toBeVisible();
+  await calm(page); await page.evaluate(() => document.querySelector('[data-mx-handled]').click()); await expect(page.locator('.toast').filter({ hasText: 'No reply needed' })).toBeVisible();
   expect(await page.evaluate(() => !!window.fake.tables.mail_messages[1].handled_at)).toBe(true);
 });
 
