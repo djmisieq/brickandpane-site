@@ -78,3 +78,25 @@ test('Today: urgent first, then clients, suppliers and the old backlog; only the
   for (let i = 0; i < want.length; i++) await expect(rows.nth(i)).toContainText(want[i]);
   await expect(page.locator('#t-answer .today-row.is-late')).toHaveCount(1);
 });
+
+test('an email without a sender leaves no empty name; the mailboxes are asked for once', async ({ page }) => {
+  await start(page);
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)), m = s.mail.find((x) => x.subject === 'Survey date'), at = new Date().toISOString();
+    s.mail.push({ ...m, id: 'l-x', message_id: 'lx@t', from_addr: '', from_name: '', thread_key: m.thread_key, in_reply_to: m.message_id, subject: 'Re: Survey date', sent_at: at, created_at: at }); localStorage.setItem(k, JSON.stringify(s)); }, KEY);
+  await page.goto('about:blank'); await page.goto('/admin.html#/mail'); await expect(row(page, 'Survey date').first()).toBeVisible();
+  for (const names of await page.locator('.mx-names').allInnerTexts()) expect(names).not.toMatch(/,\s*(,|$)/);
+  const asked = await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'); let n = 0; const read = store.myMailBoxes; store.myMailBoxes = async (...a) => { n += 1; await new Promise((r) => setTimeout(r, 50)); return read.apply(store, a); };
+    const { loadBoxes } = await import('/js/portal/mail-compose.js?fresh'); await Promise.all([loadBoxes(), loadBoxes(), loadBoxes()]); return n;
+  });
+  expect(asked).toBe(1);
+});
+
+test('on a phone the whole switch Mine, Nobody’s, Everyone is in sight, in Polish too', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a phone');
+  await start(page);
+  for (const [path, width] of [['/admin.html', 390], ['/pl/admin.html', 390], ['/pl/admin.html', 360], ['/admin.html', 320], ['/pl/admin.html', 320]]) {
+    await page.setViewportSize({ width, height: 780 }); await page.goto(`${path}#/mail`); await expect(page.locator('.mx-lh .mx-seg')).toBeVisible();
+    expect(await page.locator('.mx-lh .mx-seg').evaluate((s) => [s.scrollWidth - s.clientWidth, s.getBoundingClientRect().right > innerWidth]), `${path} ${width}`).toEqual([0, false]);
+  }
+});

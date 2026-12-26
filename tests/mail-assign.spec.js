@@ -31,6 +31,8 @@ const start = async (page, mails, { hash = '#/mail/q-0', path = '/admin.html', c
 const pid = async (page, ref) => (await db(page)).projects.find((p) => p.ref === ref).id;
 // What is checked here is the finished conversation itself, so it stays open ("Stay on it from now on"); going on to the
 // next one, which is how it starts, has its own tests in mail-side.spec.js.
+// On a phone the rarer actions stand behind "More" in the bar at the bottom (round 4).
+const more = async (page) => { if (page.viewportSize().width < 768) await page.locator('.mx-acts .mx-more > summary').click(); };
 test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('bp-mail-after', 'stay'); }); });
 
 test('strip: a reference in the subject is offered in one click, says why, files the whole conversation and undoes it', async ({ page }) => {
@@ -128,7 +130,7 @@ test('strip: "Take it" in one click, a colleague in two, undone; who looks after
 test('strip: the next stage is one click and one confirmation; the client is not told unless ticked', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
   await expect(chip(page, 'stage')).toContainText('Technical review');
-  await page.locator('[data-mc-next]').click();
+  await more(page); await page.locator('[data-mc-next]').click();
   const d = page.locator('dialog.qd-stage');
   await expect(d.locator('#qs-stage')).toHaveValue('clarification'); await expect(d.locator('[name="visible"]')).not.toBeChecked();
   await expect(d.locator('[data-stage-preview]')).toContainText('Only the team sees this change');
@@ -202,7 +204,7 @@ test('strip: two lines on a 1280 laptop, inside the screen at 320, in Polish', a
   await page.setViewportSize(size);
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed', path: '/pl/admin.html' });
   await expect(page.locator('[data-mc-take]')).toHaveText('Biorę');
-  if (size.width === 1280) expect((await page.locator('[data-mc-strip]').boundingBox()).height).toBeLessThanOrEqual(80);
+  if (size.width === 1280) expect((await page.locator('[data-mc-strip]').boundingBox()).height).toBeLessThanOrEqual(info.project.use.hasTouch ? 96 : 80); // two lines; 44 px each for a finger
   for (const k of ['project', 'person', 'stage', 'state']) {
     await chip(page, k).click();
     const m = await page.locator(`[data-mc="${k}"] > .mc-m`).boundingBox();

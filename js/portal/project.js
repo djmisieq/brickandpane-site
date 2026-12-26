@@ -10,7 +10,7 @@ import { route, pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, 
 import { projectQuotes, newQuoteFor } from './quotes.js';
 import { loadCosts, costsPanel, bindCosts } from './costs.js';
 import { loadMail, mailPanel, bindMail, waitingThreads, waitingNow, portalHref, portalLate, portalKind } from './mail.js';
-import { loadTasks, tasksBox, bindTasks, taskLate, taskTitle } from './tasks.js';
+import { loadTasks, tasksBox, bindTasks, taskLate, taskTitle, taskNote } from './tasks.js';
 import { SOURCES } from './dashboard.js';
 import { answerBox, agreedLine, decisionTitle } from './decide.js';
 import { loadProjectCompanies, projectCompaniesBox, bindProjectCompanies, ROLES as CO_ROLES, PERSON_ROLES } from './companies.js';
@@ -178,7 +178,7 @@ function feed(d, ctx) {
   (d.payments || []).forEach((x) => { if (x.paid_at) push(x.paid_at, 'money', '£', `${esc(tr('Payment received'))}: ${esc(tr(x.label))} · ${esc(fmtMoney(x.amount))}`, '', '', false); });
   (tasks || []).forEach((t) => {
     push(t.created_at, 'task', '☐', `${esc(tr('Task'))}: ${esc(taskTitle(t))}`, esc([who(t.assignee_id), t.due_on ? tr('by {date}', { date: fmtDay(t.due_on) }) : '', t.template_id ? tr('from the stage playbook') : ''].filter(Boolean).join(' · ')), who(t.created_by));
-    if (t.done_at) push(t.done_at, 'task', '☑', `${esc(tr('Done'))}: ${esc(taskTitle(t))}`, t.note ? esc(t.note) : '', who(t.done_by));
+    if (t.done_at) push(t.done_at, 'task', '☑', `${esc(tr('Done'))}: ${esc(taskTitle(t))}`, esc(taskNote(t)), who(t.done_by));
   });
   (mail || []).forEach((m) => push(m.sent_at, 'mail', m.direction === 'out' ? '↗' : '↙', `<a href="#/mail/${esc(m.id)}" class="feed-mail-a">${esc(m.subject || tr('(no subject)'))}</a>`, esc(m.direction === 'out' ? `${tr('To')} ${(m.to_addrs || []).join(', ')}` : `${m.from_name || ''} <${m.from_addr}>`), '', true, `data-feed-mail="${esc(m.id)}"`));
   (costs?.costs || []).forEach((c) => push(c.created_at, 'money', '£', `${esc(tr(c.status === 'requested' ? 'Supplier asked' : 'Supplier quote'))}: ${esc(c.supplier)}`, c.status === 'requested' ? '' : esc(fmtMoney(c.net_gbp ?? c.amount)), '', true));
@@ -318,8 +318,8 @@ export async function projectView(app, id, ctx) {
   const portalNow = queue.portal.find((x) => x.project_id === id);
   const notices = await untoldFor(id).catch(() => null);
   const untold = notices || []; // in the portal, and no email about it yet (0092)
-  const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.late, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
-    .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for our answer since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
+  const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.hot, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
+    .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for us since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
   const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
   const watching = watchIds.includes(user.id);

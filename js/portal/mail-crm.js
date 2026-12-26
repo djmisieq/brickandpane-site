@@ -10,6 +10,7 @@ import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
 import { stageDialog } from './crm-quick.js';
 import { theirs, domain, ruleHtml, ruleWarning, saveRule } from './mail-rules.js';
+import { wordFor } from './mail-follow.js';
 export { theirs, domain } from './mail-rules.js';
 
 // ---------- which project is it about ----------
@@ -122,7 +123,7 @@ export function strip(t, o) {
     : guess ? `<button type="button" class="mc-btn mc-guess" data-mc-file="${esc(guess.p.id)}" title="${esc(`${guess.p.ref} · ${guess.p.name}: ${guess.why.join(', ')}`)} (F)">${MI.pin}<span><b>${esc(tr('File on {ref}', { ref: guess.p.ref }))}</b> <span class="mc-name">${esc(guess.p.name)}</span></span><i>${esc(guess.why[0])}</i></button>`
       : o.canStart && !ps.length ? `<button type="button" class="btn btn-sm mc-start" data-mx-project>${tr('Start a project')}</button>` : '';
   const person = chip('person', who ? face(who) : MI.person, `<span class="mc-l">${tr('Answered by')}</span> ${who ? esc(first(who)) : tr('Nobody yet')}`, { cls: who ? '' : ' is-open-q', label: `data-mx-owner ${who ? 'data-mx-key="t"' : ''} title="${esc(tr('Who answers this email'))}${who ? ' (T)' : ''}" aria-label="${esc(`${tr('Answered by')}: ${who ? who.full_name || who.email : tr('Nobody yet')}`)}"`,
-    menu: `<p class="mc-h">${tr('Who answers this email')}</p>${[...o.team].sort((a, b) => (b.id === o.me?.id) - (a.id === o.me?.id)).map((u) => `<button type="button" class="mc-i" data-mc-who="${esc(u.id)}" aria-pressed="${u.id === t.assignee}">${face(u)}<span>${esc(u.full_name || u.email)}${u.id === o.me?.id ? ` (${tr('me')})` : ''}</span>${u.id === t.assignee ? ICON.check : ''}</button>`).join('')}${who ? `<button type="button" class="mc-i" data-mc-who="">${MI.hide}<span>${tr('Nobody')}</span></button>` : ''}
+    menu: `<p class="mc-h">${tr('Who answers this email')}</p>${[...o.team].sort((a, b) => (b.id === o.me?.id) - (a.id === o.me?.id)).map((u) => `<button type="button" class="mc-i" data-mc-who="${esc(u.id)}" aria-pressed="${u.id === t.assignee}">${face(u)}<span>${esc(u.full_name || u.email)}${u.id === o.me?.id ? ` (${tr('me')})` : ''}</span>${u.id === t.assignee ? ICON.check : ''}</button>`).join('')}${who ? `<button type="button" class="mc-i" data-mc-who="">${MI.hide}<span>${tr('Nobody')}</span></button>` : ''}<button type="button" class="mc-i" data-mf-do="give" title="${esc(tr('Give it to a colleague, with a word if you like'))} (H)">${MI.pen}<span>${tr('With a word for them…')}</span></button>
       ${p ? `<div class="mc-own"><p><strong>${esc(owners.length ? tr('Looks after the project: {name}', { name: owners.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet'))}</strong><span class="hint">${tr('Answering an email does not change that.')}</span></p>${owners.length || !store.setMyProjectOwnership ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-mc-own>${tr('Look after the project')}</button>`}</div>` : ''}` });
   const take = who || !o.me ? '' : `<button type="button" class="mc-btn mc-take" data-mc-take data-mx-key="t" title="${esc(tr('I answer this email'))} (T)">${tr('Take it')}</button>`;
   const tone = t.snoozed || !t.ball ? '' : t.closed ? ' is-ok' : t.ball !== 'us' ? '' : t.hot ? ' is-late' : t.stale ? '' : ' is-us'; // the colours of the list (mail-frame.js RULE)
@@ -188,12 +189,14 @@ export function bindStrip(root, t, o) {
   $('[data-mc-file]', box)?.addEventListener('click', (e) => { const to = o.projects.find((x) => x.id === e.currentTarget.dataset.mcFile); if (to) file(to); });
   o.file = file; // the panel beside the conversation files by the same rules (mail-side.js)
   // Who answers.
-  const answers = (id) => {
+  const answers = (id, word = '') => {
+    const same = (id || null) === (t.assignee || null); let told = null;
     const before = new Map(); t.ms.forEach((m) => { const k = m.assignee_id || ''; before.set(k, [...(before.get(k) || []), m.id]); });
-    if ((id || null) === (t.assignee || null)) return;
-    act('person', () => store.setMailAssignee(t.ms.map((m) => m.id), id || null), id ? tr(id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody answers this email yet.'),
-      async () => { for (const [k, ids] of before) await store.setMailAssignee(ids, k || null); });
+    if (same && !word) return;
+    act('person', async () => { if (!same) await store.setMailAssignee(t.ms.map((m) => m.id), id || null); if (word) told = await wordFor(t, word, id); }, id ? tr(word ? '{name} answers this email and has your note.' : id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody answers this email yet.'),
+      async () => { if (told) await store.deleteTask(told); if (!same) for (const [k, ids] of before) await store.setMailAssignee(ids, k || null); });
   };
+  o.give = answers; // the sheet with a word for them (mail-follow.js)
   $('[data-mc-take]', box)?.addEventListener('click', () => answers(o.me.id));
   $$('[data-mc-who]', box).forEach((b) => b.addEventListener('click', () => answers(b.dataset.mcWho)));
   $('[data-mc-own]', box)?.addEventListener('click', () => act('person', () => store.setMyProjectOwnership(p.id, true), tr('You look after {ref} now.', { ref: p.ref }), () => store.setMyProjectOwnership(p.id, false)));

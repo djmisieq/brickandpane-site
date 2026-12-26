@@ -9,12 +9,13 @@ import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
 import { mailView, mailCounts, waitingNow, waitingThreads, knowContacts, byTurn, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
 import { untoldText } from './tell.js';
-import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle } from './tasks.js';
+import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle, mailOf, plainNote } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
 import { replyBox, bindEnquiryReply } from './enquiry-reply.js';
 import { linker, bindLinkers, picked, linkerBusy } from './linker.js';
 import { projectView, WAITING, BOOKING_KINDS } from './project.js';
 import { ICON } from './icons.js';
+import { menuFor, foldButton } from './menu-fold.js';
 import { stageDialog, newDialog, palette, bindKeys, rememberRecent } from './crm-quick.js';
 import { automationsView } from './automations.js';
 import { gridBusy, gridCSV } from './grid.js';
@@ -136,6 +137,7 @@ async function drawInto(app, fromStore) {
   if (!route().name) history.replaceState(history.state, '', '#/mail');
   const r = route();
   if (!fromStore) rememberRecent(location.hash);
+  menuFor(r.name, user.id);
   await sideNav(r);
   // The quote builder keeps its own state: live updates of projects must not redraw it while someone types.
   if (fromStore && r.name === 'quotes') return;
@@ -265,7 +267,7 @@ async function board(asList, app = page) {
   });
   // The stage knows only whose move the stage is; an email or a portal message we owe an answer to is said on the card.
   waitingNow().then(({ threads, portal }) => {
-    const since = new Map(); [...threads.flatMap((t) => t.projects.map((id) => [id, t.since, t.late])), ...portal.map((x) => [x.project_id, x.at, portalLate(x)])].forEach(([id, at, late]) => { const o = since.get(id); since.set(id, { at: !o || at < o.at ? at : o.at, late: late || !!o?.late }); });
+    const since = new Map(); [...threads.flatMap((t) => t.projects.map((id) => [id, t.since, t.hot])), ...portal.map((x) => [x.project_id, x.at, portalLate(x)])].forEach(([id, at, late]) => { const o = since.get(id); since.set(id, { at: !o || at < o.at ? at : o.at, late: late || !!o?.late }); });
     $$('.kcard[data-pid]', app).forEach((c) => { const w = since.get(c.dataset.pid); if (w && !$('.kcard-mail', c)) $('.kcard-foot', c)?.insertAdjacentHTML('beforebegin', `<span class="kcard-mail${w.late ? ' is-late' : ''}">${esc(tr('Email waiting since {date}', { date: fmtDay(w.at) }))}</span>`); });
   }).catch(() => {});
   // UX audit U1: a card dragged to another column opens the stage dialog (the client hears only when ticked).
@@ -330,8 +332,8 @@ async function today(app = page) {
   const overdue = mine.filter(isOverdue).sort(oldest((p) => p.due_at));
   const soon = mine.filter((p) => !isOverdue(p) && p.due_at && stage(p.stage).court === 'us' && new Date(p.due_at) - Date.now() < 3 * DAY).sort(oldest((p) => p.due_at));
   // The same queue as Email (0078): everybody waiting for our answer, on a project or not, and what came through the
-  // portal (0086). "Mine": given to me, or on a project I look after.
-  const ours = (pids, who) => !todayMine || who === user.id || pids.some((id) => looksAfter(pOf(id), user.id));
+  // portal (0086). "Mine": given to me, or to nobody on a project I look after.
+  const ours = (pids, who) => !todayMine || (who ? who === user.id : pids.some((id) => looksAfter(pOf(id), user.id)));
   const answer = [...portal.filter((x) => pOf(x.project_id) && ours([x.project_id])).map((x) => ({ x, at: x.at })).sort(oldest((a) => a.at)), ...waitingThreads(mail).filter((t) => ours(t.projects, t.assignee)).sort(byTurn).map((t) => ({ t, at: t.since }))];
   // What clients got in the portal and no email about (0092), a line per project.
   const tell = [...new Set(untoldAll.map((x) => x.project_id))].filter((id) => pOf(id) && ours([id])).map((id) => { const of = untoldAll.filter((x) => x.project_id === id); return { p: pOf(id), of, at: of[0].at }; }).sort(oldest((x) => x.at));
@@ -347,14 +349,14 @@ async function today(app = page) {
   const days = (iso) => (daysSince(iso) < 1 ? esc(ago(iso)) : tr('{n} d', { n: daysSince(iso) }));
   const row = ({ href, title, sub, age, late }) => `<li><a class="today-row${late ? ' is-late' : ''}" href="${href}"><span class="today-t">${title}</span><span class="today-s">${sub}</span><span class="today-age">${age}</span></a></li>`;
   const SECTIONS = [
-    ['answer', 'Waiting for our answer', answer, ({ t, x, at }) => {
+    ['answer', 'Waiting for us', answer, ({ t, x, at }) => {
       const ps = (t ? t.projects : [x.project_id]).map(pOf).filter(Boolean), where = ps.length > 1 ? esc(tr('Fits {n} projects', { n: ps.length })) : ps[0] ? pname(ps[0]) : esc(tr('Not on a project'));
       return t ? row({ href: `#/mail/${esc(t.id)}`, title: esc(`${t.party}: ${t.subject || tr('(no subject)')}`), sub: `${where}${t.reason === 'supplier_silent' ? ` · ${esc(tr('the supplier is silent'))}` : t.reason === 'client_silent' ? ` · ${esc(tr('no answer from the client'))}` : ''}`, age: days(at), late: t.hot })
         : row({ href: esc(portalHref(x)), title: esc(`${x.who}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 90)}`), sub: `${where} · ${esc(portalKind(x))}`, age: days(at), late: portalLate(x) });
-    }, 'Nobody is waiting for our answer.'],
+    }, 'Nobody is waiting for us.'],
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
     ['tell', 'The client has had no email about this', tell, ({ p, of, at }) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: esc(`${untoldText(of[of.length - 1])}${of.length > 1 ? ` (+${of.length - 1})` : ''}`), age: days(at) }), 'Clients know everything that is in their portal.'],
-    ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General')), age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
+    ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: mailOf(t) ? `#/mail/${esc(mailOf(t))}` : p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: `${p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General'))}${mailOf(t) ? ` · ${esc(tr('from an email'))}` : ''}`, age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
     ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
     ['quotes', 'Quotes sent, no answer: chase', chase, (x) => {
       const lapse = x.validUntil ? Math.floor((new Date(`${x.validUntil}T23:59:59`) - Date.now()) / DAY) : null; // whole days left after today
@@ -433,7 +435,7 @@ async function sideNav(r) {
   }
   // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.
   const request = ++navRequest;
-  const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.failed) li.insertAdjacentHTML('beforeend', `<span class="seg-count is-late" role="alert" title="${esc(tr('The portal queue could not be loaded.'))}"><span aria-hidden="true">!</span><span class="visually-hidden">${esc(tr('The portal queue could not be loaded.'))}</span></span>`); else if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
+  const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.failed) li.insertAdjacentHTML('beforeend', `<span class="seg-count is-late" role="alert" title="${esc(tr('The portal queue could not be loaded.'))}"><span aria-hidden="true">!</span><span class="visually-hidden">${esc(tr('The portal queue could not be loaded.'))}</span></span>`); else if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for us: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
   waitingNow().then(({ threads, portal, incomplete }) => {
     if (request !== navRequest) return;
     navWaits = { failed: incomplete, n: threads.length + portal.length, late: threads.some((t) => t.hot) || portal.some(portalLate) };
@@ -456,6 +458,7 @@ async function sideNav(r) {
   const extras = $$('.side-list > li:not(.is-main):not(.side-more-li)', side);
   extras[0]?.before($('.side-more-li', side));
   $('[data-more]', side).setAttribute('aria-controls', extras.map((li, i) => (li.id = `side-extra-${i}`)).join(' '));
+  foldButton(side);
   badge();
 }
 
@@ -493,7 +496,7 @@ async function searchView(raw, app = page) {
     ${sec('Quotes', qs, (x) => li(`#/quotes/${esc(x.id)}`, esc(x.reference), esc([x.customer, x.site].filter(Boolean).join(' · '))))}
     ${sec('Emails and their files', deep.filter((h) => h.kind === 'mail' || h.kind === 'attachment'), (h) => li(`#/mail/${esc(h.id)}`, `${h.kind === 'attachment' ? '📎 ' : ''}${esc(h.title || tr('(no subject)'))}`, esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 140))))}
     ${sec('Documents', deep.filter((h) => h.kind === 'document'), (h) => li(`#/p/${esc(h.project_id)}?tab=documents`, esc(h.title), esc(projName(h.project_id))))}
-    ${sec('Notes, messages, tasks and openings', deep.filter((h) => ['message', 'task', 'opening'].includes(h.kind)), (h) => li(h.project_id ? `#/p/${esc(h.project_id)}` : '#/my', esc(tr(h.title || h.kind)), esc([projName(h.project_id), String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '))))}` : `<p class="hint">${tr('Type a name, a reference, an email or a postcode in the search box above.')}</p>`}
+    ${sec('Notes, messages, tasks and openings', deep.filter((h) => ['message', 'task', 'opening'].includes(h.kind)), (h) => li(h.project_id ? `#/p/${esc(h.project_id)}` : '#/my', esc(tr(h.title || h.kind)), esc([projName(h.project_id), plainNote(h.snippet).replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '))))}` : `<p class="hint">${tr('Type a name, a reference, an email or a postcode in the search box above.')}</p>`}
   </div>`;
   $('[data-retry-search]', app)?.addEventListener('click', () => render(), { once: true });
 }
@@ -524,7 +527,7 @@ function bindSearch(typed) {
       close();
       pop = document.createElement('ul'); pop.className = 'gs-pop'; pop.id = 'gs-pop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', tr('Results'));
       pop.innerHTML = hits.length
-        ? hits.map((h) => `<li role="option"><a href="${esc(hrefOf(h))}"><span class="gs-k">${esc(tr(KINDS[h.kind] || h.kind))}</span><span class="gs-t">${esc(h.title || tr('(no subject)'))}</span><span class="gs-s">${esc(String(h.snippet || '').replace(/\s+/g, ' ').slice(0, 90))}</span></a></li>`).join('') + `<li role="option"><a class="gs-all" href="#/search/${encodeURIComponent(v)}">${esc(tr('All results for “{q}”', { q: v }))}</a></li>`
+        ? hits.map((h) => `<li role="option"><a href="${esc(hrefOf(h))}"><span class="gs-k">${esc(tr(KINDS[h.kind] || h.kind))}</span><span class="gs-t">${esc(h.title || tr('(no subject)'))}</span><span class="gs-s">${esc(plainNote(h.snippet).replace(/\s+/g, ' ').slice(0, 90))}</span></a></li>`).join('') + `<li role="option"><a class="gs-all" href="#/search/${encodeURIComponent(v)}">${esc(tr('All results for “{q}”', { q: v }))}</a></li>`
         : `<li class="gs-none">${esc(tr('Nothing found. Press Enter to search everywhere.'))}</li>`;
       f.append(pop); f.q.setAttribute('aria-expanded', 'true');
       pop.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });

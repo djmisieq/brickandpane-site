@@ -226,6 +226,8 @@ export function openSort() {
     <div class="sm-prog"><p class="sm-count"></p><div class="sm-bar" aria-hidden="true"><i></i></div></div>
     <div class="sm-scroll"><div class="sm-card"></div></div>
     <div class="sm-foot"><p class="sm-said" role="status"></p><div class="sm-row">${[['undo', 'U', MI.undo, 'Undo'], ['back', 'K', MI.back, 'Previous'], ['skip', 'J', '', 'Skip']].map(([k, l, ic, w]) => `<button type="button" class="btn btn-sm btn-ghost" data-sm="${k}">${ic}<span>${tr(w)}</span>${key(l)}</button>`).join('')}</div></div>`);
+  // Back on a phone, or a link: the window belongs to Email and does not stay over another page.
+  const left = () => { if (!/^#\/mail(?![\w-])/.test(location.hash)) d.close(); }; addEventListener('hashchange', left); d.addEventListener('close', () => removeEventListener('hashchange', left));
   bindClose(d);
   d.classList.toggle('is-quiet', keysOff()); // the letters are switched off: they are not shown either
   const me = S;

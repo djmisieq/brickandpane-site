@@ -10,6 +10,7 @@ import { linker, bindLinkers } from './linker.js';
 import { dialog, head, bindClose, keysOff } from './crm-quick.js';
 import { whereNow, goesTo } from './mail-crm.js';
 import { markSender, matchFor, OURS } from './mail-rules.js';
+import { handOver, wordFor } from './mail-follow.js';
 
 let ctx = null; // the list on the screen: { app, shown, me, team, again }
 let rules = null; // what may be done with a conversation, from mail.js: { canDone, toClose, canSpam }
@@ -108,18 +109,22 @@ export async function takeBack(list) {
   try { await pool(list, async (f) => { try { await f(); } catch (err) { console.warn('undo', err?.message || err); left.push(f); } }); } finally { jobs -= 1; }
   return left;
 }
-async function act(kind, list, arg = null, { single = false } = {}) {
+// after(arg): once it went through, before the list is drawn again; undone(): once it was taken back.
+async function act(kind, list, arg = null, { single = false, after = null, undone = null, word = '' } = {}) {
   const a = ACTS[kind], ts = list.filter((t) => !doing.has(t.id)), fit = ts.filter((t) => a.can(t, arg)), out = ts.length - fit.length;
   if (!ts.length) return;
   if (!fit.length) { toast(tr('Nothing changed: {why}.', { why: tr(a.why) })); return; }
   const at = ctx.shown.findIndex((t) => fit.includes(t));
   steps += fit.length; fit.forEach((t) => doing.add(t.id)); const work = perform(kind, fit, arg); paint();
   const { undo, bad, why } = await work;
+  // A word with it (one conversation only): a task for the colleague, taken back together with the rest.
+  let told = false;
+  if (word && !bad.length) try { const id = await wordFor(fit[0], word, arg); told = true; undo.push(() => store.deleteTask(id)); } catch (err) { toast(`${tr('Your note was not saved. Try again.')} ${tr(err.message)}`, { tone: 'error' }); await settle(fit, at); return; }
   // What failed stays ticked, so trying again is one click. A single row leaves my ticks alone.
   if (bad.length && !single) { chosen.clear(); bad.forEach((t) => chosen.add(t.id)); }
-  const ok = fit.length - bad.length;
-  toast([ok && a.said(ok, arg), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
-    { tone: bad.length ? 'error' : 'ok', undo: undo.length ? () => back(undo) : null });
+  const ok = fit.length - bad.length; if (ok) after?.(arg);
+  toast([ok && (told ? tr('{name} answers this email and has your note.', { name: nameOf(arg) }) : a.said(ok, arg)), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
+    { tone: bad.length ? 'error' : 'ok', undo: undo.length ? async () => { await back(undo); undone?.(); } : null });
   await settle(fit, at);
 }
 async function back(list) {
@@ -133,7 +138,7 @@ async function settle(ts, at) {
   try { if (!jobs) { step = 0; steps = 0; if (here()) await ctx.again(); } } finally { ts.forEach((t) => doing.delete(t.id)); }
   if (!here()) return;
   paint();
-  if (at >= 0 && document.activeElement === document.body && matchMedia('(hover:hover)').matches) { const rows = $$('.mx-row', ctx.app); rows[Math.min(at, rows.length - 1)]?.focus({ preventScroll: true }); }
+  if (at >= 0 && document.activeElement === document.body) { const rows = $$('.mx-row', ctx.app); rows[Math.min(at, rows.length - 1)]?.focus({ preventScroll: true }); }
 }
 const here = () => !!ctx?.app.isConnected && !!$('[data-mx]', ctx.app);
 
@@ -161,18 +166,15 @@ function choose(kind, ts, from, o) {
     $('form', d).addEventListener('submit', (e) => { e.preventDefault(); go(new Date(`${e.target.on.value}T08:00`)); });
     $('.mxp-o', d).focus();
   } else if (kind === 'owner') {
-    const people = [...ctx.team].sort((a, b) => (b.id === ctx.me?.id) - (a.id === ctx.me?.id));
-    const d = sheet(tr('Who answers'), `${people.map((u) => option('data-mxp-who', u.id, MI.person, `${u.full_name || u.email}${u.id === ctx.me?.id ? ` (${tr('me')})` : ''}`)).join('')}${option('data-mxp-who', '', MI.hide, tr('Nobody yet'))}`, from);
-    $$('[data-mxp-who]', d).forEach((b) => b.addEventListener('click', () => { d.close(); act('owner', ts, b.dataset.mxpWho || null, o); }));
-    $('.mxp-o', d).focus();
+    handOver(from, { team: ctx.team, me: ctx.me, one: ts.length === 1, now: ts.length === 1 ? ts[0].assignee : null }, (id, word) => act('owner', ts, id || null, { ...o, word }));
   } else {
     const only = ts.length === 1 ? ts[0].projects : [];
     pickProject(from, (p) => act('project', ts, p, o), only.length === 1 ? only : []);
   }
 }
 // done({ id, ref }) as soon as one is picked: there is Undo, so no second button to press.
-export function pickProject(from, done, exclude = []) {
-  const d = sheet(tr('File on project'), linker({ id: 'mxp-project', label: tr('Project number, name or client'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…'), exclude }), from, true);
+export function pickProject(from, done, exclude = [], title = tr('File on project')) {
+  const d = sheet(title, linker({ id: 'mxp-project', label: tr('Project number, name or client'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…'), exclude }), from, true);
   bindLinkers(d);
   d.addEventListener('linker:pick', (e) => { const { id, label } = e.detail; d.close(); done({ id, ref: label.split(' · ')[0] }); });
   // The list of projects is open from the start here, so one Escape leaves (the picker itself would only close the list).
@@ -188,8 +190,11 @@ function more(ts, from) {
 }
 const go = (kind, ts, from, o) => (kind === 'more' ? more(ts, from) : ['later', 'owner', 'project'].includes(kind) ? choose(kind, ts, from, o) : act(kind.split(':')[0], ts, kind.split(':')[1] || null, o));
 
+// One conversation, from the bar under it or a slide of its row (mail-phone.js).
+export const actOn = (kind, t, from, o) => go(kind, [t], from, { single: true, ...o });
+
 // ---------- what is on the screen ----------
-const BAR = [['suggested', 'File where suggested', MI.pin], ['done', 'No reply needed', MI.done], ['later', 'Put off…', ICON.clock], ['owner', 'Assign…', MI.person], ['project', 'Project…', MI.pin], ['read', 'Mark as read', ICON.eye], ['spam', 'Spam', MI.spam], ['more', 'More', ICON.more]];
+const BAR = [['suggested', 'File where suggested', MI.pin], ['done', 'No reply needed', MI.done], ['later', 'Put off…', ICON.clock], ['owner', 'Who answers…', MI.person], ['project', 'Project…', MI.pin], ['read', 'Mark as read', ICON.eye], ['spam', 'Spam', MI.spam], ['more', 'More', ICON.more]];
 export const bulkBar = () => `<div class="mx-bulk" role="group" aria-label="${esc(tr('Selected conversations'))}" data-mx-bulkbar hidden>
     <strong class="mx-bulk-n" data-mx-bulk-n></strong><button type="button" class="icon-btn mx-bulk-x" data-mx-bulk-clear aria-label="${esc(tr('Clear the selection'))}" title="${esc(tr('Clear the selection'))} (Esc)">${MI.close}</button>
     <div class="mx-bulk-a">${BAR.map(([k, l, ic]) => `<button type="button" class="btn btn-sm btn-ghost" data-mx-bulk="${k}" ${k === 'more' ? 'aria-haspopup="dialog"' : ''}>${ic}<span>${tr(l)}</span></button>`).join('')}</div>
@@ -199,11 +204,17 @@ export const bulkHead = (n, filters, view) => `<div class="mx-lh">${n ? `<label 
     ${view}${n ? '<button type="button" class="btn btn-sm btn-ghost mx-lh-pick" data-mx-pick></button><span class="visually-hidden" role="status" data-mx-said></span>' : ''}</div>`;
 // On a row: the tick in place of the initials, the quick actions over the date (a computer) or "⋯" (a touch screen).
 // They join the Tab order only on the row that has the focus: 58 rows must not mean 300 stops.
-const quick = (t, me) => [rules.canDone(t) && ['done', 'No reply needed', MI.done], ACTS.later.can(t) && ['later', 'Put off…', ICON.clock], !t.spam && me && t.assignee !== me && ['me', 'Assign to me', MI.person], !t.spam && ['project', t.projects.length ? 'Move to project' : 'Pin to project', MI.pin]].filter(Boolean);
-export const bulkRow = (t, me) => {
-  const about = [t.people.join(', '), t.subject || tr('(no subject)')].join(': ');
+const quick = (t, me) => [rules.canDone(t) && ['done', 'No reply needed', MI.done], ACTS.later.can(t) && ['later', 'Put off…', ICON.clock], !t.spam && me && (t.assignee === me ? ['owner', 'Who answers…', MI.person] : ['me', 'Take it', MI.person]), !t.spam && ['project', t.projects.length ? 'Move to project' : 'Pin to project', MI.pin]].filter(Boolean);
+const aboutOf = (t) => [t.people.join(', '), t.subject || tr('(no subject)')].join(': ');
+// The buttons of a row are made when the pointer or the keyboard comes to it: in 180 rows they were a third of the page.
+function fill(li) {
+  const box = li && $('.mx-quick', li), t = box && !box.childElementCount && ctx.shown.find((x) => x.id === li.dataset.li); if (!t) return;
+  box.innerHTML = quick(t, ctx.me?.id).map(([k, l, ic]) => `<button type="button" class="mx-q" tabindex="-1" data-mx-quick="${k}" aria-label="${esc(`${tr(l)} ${aboutOf(t)}`)}" title="${esc(tr(l))}">${ic}</button>`).join('');
+}
+export const bulkRow = (t) => {
+  const about = aboutOf(t);
   return `<span class="mx-ck"><input type="checkbox" tabindex="-1" data-mx-ck aria-label="${esc(tr('Select {about}', { about }))}"><span aria-hidden="true">${ICON.check}</span></span>
-    <span class="mx-quick">${quick(t, me).map(([k, l, ic]) => `<button type="button" class="mx-q" tabindex="-1" data-mx-quick="${k}" aria-label="${esc(`${tr(l)} ${about}`)}" title="${esc(tr(l))}">${ic}</button>`).join('')}</span>
+    <span class="mx-quick"></span>
     <button type="button" class="mx-q mx-rm" tabindex="-1" data-mx-rowmenu aria-haspopup="dialog" aria-label="${esc(tr('Actions for {about}', { about }))}">${ICON.more}</button>`;
 };
 function paint() {
@@ -285,11 +296,13 @@ export function bulkBind(c) {
   }, true);
   // The row with the keyboard on it shows its buttons and lets Tab into them.
   const keys = (el) => {
-    const on = el?.closest('.mx-li');
+    const on = el?.closest('.mx-li'); fill(on);
     $$('.mx-li [tabindex="0"]', list).forEach((x) => { if (!on?.contains(x)) x.tabIndex = -1; });
     $$('.mx-li.is-keys', list).forEach((x) => { if (x !== on) x.classList.remove('is-keys'); });
     if (on) { $$('[tabindex="-1"]', on).forEach((x) => { x.tabIndex = 0; }); on.classList.toggle('is-keys', el.matches(':focus-visible')); }
   };
+  list.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') fill(e.target.closest('.mx-li')); });
+  fill($('.mx-li:hover', list)); // the list was drawn again under a pointer that did not move
   list.addEventListener('focusin', (e) => keys(e.target));
   list.addEventListener('focusout', (e) => { if (e.relatedTarget && !list.contains(e.relatedTarget)) keys(null); });
   if (list.contains(document.activeElement)) keys(document.activeElement);
@@ -300,13 +313,13 @@ export function bulkBind(c) {
     // Shift with an arrow takes the next row in too; mail.js moves the focus.
     if (e.shiftKey && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const lis = $$('.mx-li', app), next = lis[lis.indexOf(li) + (e.key === 'ArrowDown' ? 1 : -1)]; [li, next].filter(Boolean).forEach((x) => chosen.add(x.dataset.li)); anchor ??= li.dataset.li; paint(); }
   }, true);
-  if (held?.li) $(`.mx-li[data-li="${CSS.escape(held.li)}"]`, app)?.classList.add('is-keys'); // a hidden button takes no focus
+  if (held?.li) { const li = $(`.mx-li[data-li="${CSS.escape(held.li)}"]`, app); fill(li); li?.classList.add('is-keys'); } // a hidden button takes no focus
   if (held) { const root = held.li ? $(`.mx-li[data-li="${CSS.escape(held.li)}"]`, app) : app, el = root && $(held.q, root); (el || (held.li && root && $('.mx-row', root)))?.focus({ preventScroll: true }); held = null; }
 }
 // On a touch screen nothing hovers: the same actions, and the way into ticking, behind "⋯".
 function rowMenu(t, from) {
-  const items = [...quick(t, ctx.me?.id), t.unread && ['read', 'Mark as read', ICON.eye], rules.canSpam(t) && ['spam', 'Spam', MI.spam], ...REST.filter(([k]) => (k === 'hide' || k === 'archive') && fits(k, t)), ['pick', 'Select', ICON.check], sameSender([t]).length && ['same', 'Select everything from this sender', ICON.check]].filter(Boolean);
-  const d = sheet(t.subject || tr('(no subject)'), items.map(([k, l, ic]) => option('data-mxp-do', k, ic, tr(l))).join(''), from);
+  const items = [...quick(t, ctx.me?.id), !t.spam && t.assignee !== ctx.me?.id && ['owner', 'Who answers…', MI.person], t.unread && ['read', 'Mark as read', ICON.eye], rules.canSpam(t) && ['spam', 'Spam', MI.spam], ...REST.filter(([k]) => (k === 'hide' || k === 'archive') && fits(k, t)), ['pick', 'Select', ICON.check], sameSender([t]).length && ['same', 'Select everything from this sender', ICON.check]].filter(Boolean);
+  const d = sheet(t.subject || tr('(no subject)'), `${items.map(([k, l, ic]) => option('data-mxp-do', k, ic, tr(l))).join('')}<p class="hint mp-hint">${tr('Quicker: slide the row right when no reply is needed, left to put it off.')}</p>`, from);
   $$('[data-mxp-do]', d).forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.mxpDo; d.close();
     if (k === 'pick') { picking = true; set(t.id, true); } else if (k === 'same') { picking = true; takeSame([t]); } else if (k === 'me') act('owner', [t], ctx.me?.id, { single: true }); else go(k, [t], from, { single: true });
@@ -318,5 +331,12 @@ document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]') || document.body.classList.contains('mx-compose-open') || e.target.closest?.('input:not([type=checkbox]), textarea, select')) return;
   if ([...chosen].some((id) => doing.has(id))) return;
   e.preventDefault(); clear();
+});
+// T and H on the row the keyboard is on, or on everything ticked (crm-quick.js mailKey).
+document.addEventListener('mx:key', ({ detail: { k, id } }) => {
+  if (!here()) return;
+  const ts = ctx.shown.filter((t) => (id ? t.id === id : chosen.has(t.id))), from = id ? $(`.mx-li[data-li="${CSS.escape(id)}"] .mx-row`, ctx.app) : $('[data-mx-bulk="owner"]', ctx.app);
+  if (!ts.length || ts.some((t) => doing.has(t.id))) return;
+  if (k === 't') { if (ctx.me) act('owner', ts, ctx.me.id, { single: !!id }); } else choose('owner', ts, from, { single: !!id });
 });
 addEventListener('hashchange', () => { if (!/^#\/mail(?![\w-])/.test(location.hash)) { chosen.clear(); picking = false; anchor = null; } });

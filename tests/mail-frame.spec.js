@@ -44,6 +44,7 @@ test('mail frame: on a computer the page stands still, the list and the conversa
   const list = page.locator('.mx-list'), read = page.locator('.mx-read'), top = (l) => l.evaluate((e) => Math.round(e.scrollTop));
   await row(page, 'Survey date').click();
   await expect(page.locator('#mx-subj')).toHaveText('Survey date');
+  if (await page.locator('[data-mx-early]').count()) await page.locator('[data-mx-early]').click(); // round 4: read emails stand behind one line
   expect(await read.evaluate((e) => e.scrollHeight > e.clientHeight + 200)).toBe(true);
   expect(await page.locator('.mx-text').first().evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1); // no third scrollbar
   await list.evaluate((e) => { e.scrollTop = 500; }); await read.evaluate((e) => { e.scrollTop = 300; });
@@ -202,7 +203,7 @@ test('mail frame: Zimbra is a quiet dot, and a red band only in trouble', async 
   const pop = page.locator('[data-sync-details] > ul'), b = await pop.boundingBox();
   await expect(pop).toContainText('contact@brickandpane.co.uk');
   expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize().width);
-  await page.locator(isMobile ? '.mx-h1' : '#mx-q').click({ position: { x: 12, y: 12 } }); // anywhere else
+  if (isMobile) await page.mouse.click(4, 400); else await page.locator('#mx-q').click({ position: { x: 12, y: 12 } }); // anywhere else
   await expect(pop).toBeHidden();
   await db(page, "s.mailHealth = [{ address: 'contact@brickandpane.co.uk', last_ok_at: new Date(Date.now() - 40 * 60e3).toISOString(), failing: true }]");
   await page.reload();

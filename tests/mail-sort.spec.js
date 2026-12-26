@@ -344,3 +344,9 @@ for (const [what, path, dark] of [['English, light', '/admin.html', false], ['Po
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test('mail sort: going to another page closes the window', async ({ page }) => {
+  await start(page); await open(page);
+  await page.evaluate(() => { location.hash = '#/today'; });
+  await expect(page.locator('dialog.sm')).toHaveCount(0); await expect(page.locator('.today')).toBeVisible();
+});

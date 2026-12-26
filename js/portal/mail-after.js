@@ -7,7 +7,7 @@ import { STAGES, ALL_STAGES, stageLabel, addWorkingDays, esc, fmtDay, $, $$, toa
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { stagePreview, stageDue, moveStage } from './crm-quick.js';
-import { nextWorkday } from './tasks.js';
+import { nextWorkday, withMail } from './tasks.js';
 
 const day = (iso) => String(iso || '').slice(0, 10), tomorrow = () => day(addWorkingDays(new Date(), 1));
 // Closing and putting on hold ask why and until when: that stays with the stage itself (S), not in passing.
@@ -64,7 +64,7 @@ export function planOf(root, d, project) {
   return plan.remind || plan.form || plan.task ? plan : null;
 }
 // The email has gone. Each thing by itself: one that fails is named and does not stop the others.
-export async function runAfter(plan, { tid, messageId, note, pid }) {
+export async function runAfter(plan, { tid, messageId, note, pid, mail }) {
   const did = [], failed = [], back = [], go = async (what, run) => { try { await run(); } catch (err) { console.warn('after sending', err?.message || err); failed.push(`${what}: ${tr(err?.message) || tr('Something went wrong. Please try again.')}`); } };
   if (plan.form) await go(tr('Stage'), async () => {
     // The email may have moved it already (a quotation went, 0083): read again.
@@ -76,9 +76,9 @@ export async function runAfter(plan, { tid, messageId, note, pid }) {
     did.push(tr('stage: {stage}', { stage: stageLabel(to, 'staff') })); back.push(async () => { await store.setStage(id, was, { visible: false, due_at: due }); await store.updateInternal(id, { waiting_on: waits }); const extra = (await store.listTasks({ projectId: id, open: true })).filter((x) => x.template_id && !had.has(x.id)); /* read last: going back starts the old stage's own */ for (const x of extra) await store.deleteTask(x.id); });
   });
   if (plan.task) await go(tr('Task'), async () => {
-    const me = await store.getUser().catch(() => null), ids = async () => (await store.listTasks({ projectId: pid || null, open: true })).filter((x) => x.title === plan.task.title).map((x) => x.id), was = await ids();
-    await store.addTask({ ...plan.task, note, project_id: pid || null, assignee_id: me?.id || null });
-    did.push(tr('task added')); back.push(async () => { for (const id of (await ids()).filter((x) => !was.includes(x))) await store.deleteTask(id); });
+    const me = await store.getUser().catch(() => null);
+    const id = await store.addTask({ ...plan.task, note: mail ? withMail(note, mail) : note, project_id: pid || null, assignee_id: me?.id || null });
+    did.push(tr('task added')); back.push(() => store.deleteTask(id));
   });
   if (plan.remind) await go(tr('Reminder'), async () => {
     // A new email has no conversation until it is filed: found by its number.
