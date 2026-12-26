@@ -9,16 +9,14 @@ import { fold } from './linker.js';
 import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
 import { stageDialog } from './crm-quick.js';
+import { theirs, domain, ruleHtml, ruleWarning, saveRule } from './mail-rules.js';
+export { theirs, domain } from './mail-rules.js';
 
 // ---------- which project is it about ----------
-const OURS = /@brickandpane\.co\.uk$/i, DONE = ['completed', 'closed'];
-// Addresses half the country has: the same domain says nothing about the company.
-const FREE = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|btinternet|btopenworld|sky|talktalk|virginmedia|ntlworld|blueyonder|proton|protonmail|gmx|wp|o2|onet|op|interia|poczta|mail)\./i;
+const DONE = ['completed', 'closed'];
 // Words every other project has in its name: they name no site.
 const COMMON = new Set('house home flat floor road street lane avenue drive close court gardens garden room place square rear front side corner loft kitchen extension london project window windows door doors slider sliders sliding bifold bifolds glazing glass frame frames roof lantern rooflight rooflights steel office offices building school project test demo with from west east north south upper lower ground first second third three four five seven eight site job quote quotation enquiry replacement refurbishment conversion renovation'.split(' '));
 const own = (m) => m.manual_project || m.project_id || null;
-export const theirs = (m) => (m.direction === 'out' ? [...(m.to_addrs || []), ...(m.cc_addrs || [])] : [m.from_addr]).map((a) => String(a || '').toLowerCase()).filter((a) => a && !OURS.test(a));
-export const domain = (a) => { const d = a.split('@')[1] || ''; return FREE.test(d) ? '' : d; };
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Who writes about which project, from the emails already on the screen: address, company domain and name → projects.
@@ -37,29 +35,44 @@ function index(list) {
 }
 const siteWords = (p) => [...new Set(fold(`${p.name} ${p.location || ''}`).split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !COMMON.has(w)))];
 const POSTCODE = /\b[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}\b/i;
+// What each project is looked for by; once per list of projects, however many conversations are asked about.
+const sites = new WeakMap();
+function sitesOf(projects) {
+  if (sites.has(projects)) return sites.get(projects);
+  const often = new Map(), all = projects.filter((p) => !p.archived_at).map((p) => ({ p, ref: fold(p.ref), words: siteWords(p), code: (String(p.location || '').match(POSTCODE) || [])[0] }));
+  all.forEach((x) => x.words.forEach((w) => often.set(w, (often.get(w) || 0) + 1)));
+  all.forEach((x) => { x.words = x.words.filter((w) => often.get(w) <= 3); });
+  sites.set(projects, all);
+  return all;
+}
 // The projects this conversation may belong to, the best first, each with the reasons in words.
 export function candidates(t, { projects, list, contacts }) {
   const ix = index(list);
   const addrs = [...new Set(t.ms.flatMap(theirs))], domains = [...new Set(addrs.map(domain).filter(Boolean))], names = [...new Set(t.ms.filter((m) => m.direction === 'in' && !m.internal).map((m) => fold(m.from_name).trim()).filter((n) => n.includes(' ')))];
   const subject = fold(t.ms.map((m) => m.subject).join(' ')), text = fold(t.ms.map((m) => m.body_text).join(' ')), flat = (s) => s.replace(/\s+/g, '');
-  const live = projects.filter((p) => !p.archived_at), often = new Map();
-  live.forEach((p) => siteWords(p).forEach((w) => often.set(w, (often.get(w) || 0) + 1)));
-  const has = (hay, w) => new RegExp(`(^|[^\\p{L}\\d])${escRe(w)}(?![\\p{L}\\d])`, 'u').test(hay);
-  return live.map((p) => {
+  const has = (hay, w) => hay.includes(w) && new RegExp(`(^|[^\\p{L}\\d])${escRe(w)}(?![\\p{L}\\d])`, 'u').test(hay);
+  const letters = flat(subject + text), many = t.kind === 'supplier'; // who writes about many projects is no proof of one
+  return sitesOf(projects).map(({ p, ref, words, code }) => {
     const why = [], add = (n, say) => why.push({ n, say });
-    const ref = fold(p.ref), words = siteWords(p).filter((w) => often.get(w) <= 3), code = (String(p.location || '').match(POSTCODE) || [])[0];
     if (ref && has(subject, ref)) add(100, tr('reference in the subject')); else if (ref && has(text, ref)) add(60, tr('reference in the text'));
-    if (words.some((w) => has(subject, w))) add(45, tr('names the site')); else if (code && flat(subject + text).includes(flat(fold(code)))) add(45, tr('the site’s postcode')); else if (words.filter((w) => has(text, w)).length > 1) add(25, tr('names the site'));
+    if (words.some((w) => has(subject, w))) add(45, tr('names the site')); else if (code && letters.includes(flat(fold(code)))) add(45, tr('the site’s postcode')); else if (words.filter((w) => has(text, w)).length > 1) add(25, tr('names the site'));
     const client = p.owner && p.owner.role !== 'staff' ? p.owner : null;
     if (t.projects.includes(p.id) || (client?.email && addrs.includes(client.email.toLowerCase()))) add(40, tr(client?.email && addrs.includes(client.email.toLowerCase()) ? 'the project’s client' : 'address or site name on the project'));
-    else if (addrs.some((a) => ix.addr.get(a)?.has(p.id))) add(50, tr('an earlier email with them is there'));
+    else if (addrs.some((a) => ix.addr.get(a)?.has(p.id))) add(many ? 20 : 50, tr('an earlier email with them is there'));
     else if (names.some((n) => ix.name.get(n)?.has(p.id) || fold(client?.full_name).trim() === n)) add(35, tr('the same name is on the project'));
     else { const d = domains.find((x) => ix.domain.get(x)?.has(p.id) || contacts.some((c) => c.project_id === p.id && c.match.endsWith(`@${x}`))); if (d) add(30, tr('the same company: @{domain}', { domain: d })); }
     return { p, why: why.sort((a, b) => b.n - a.n).map((x) => x.say), score: why.reduce((n, x) => n + x.n, 0) * (DONE.includes(p.stage) ? 0.6 : 1) };
   }).filter((x) => x.score >= 15).sort((a, b) => b.score - a.score || String(b.p.updated_at).localeCompare(String(a.p.updated_at)));
 }
 // One clear answer is offered on the strip itself; two equal ones are for the picker.
-const best = (cs) => (cs[0]?.score >= 40 && cs[0].score >= (cs[1]?.score || 0) + 20 ? cs[0] : null);
+export const best = (cs) => (cs[0]?.score >= 40 && cs[0].score >= (cs[1]?.score || 0) + 20 ? cs[0] : null);
+// The same for a whole list at once: t.sug is the project offered on the row and in the pile (mail-sort.js). When every
+// email of a person that says something says the same project, the others of theirs are offered it too.
+export function suggestAll(ts, o) {
+  const by = new Map(), who = (t) => (t.kind !== 'supplier' && t.sender ? t.sender.from_addr.toLowerCase() : '');
+  ts.forEach((t) => { t.sug = t.projects.length ? null : best(candidates(t, o)); if (t.sug && who(t)) by.set(who(t), (by.get(who(t)) || new Map()).set(t.sug.p.id, t.sug.p)); });
+  ts.forEach((t) => { const one = !t.sug && !t.projects.length && by.get(who(t)); if (one?.size === 1) t.sug = { p: [...one.values()][0], why: [tr('another email of theirs is about it')], score: 40 }; });
+}
 
 // ---------- the strip ----------
 const initials = (n) => esc(String(n || '').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?');
@@ -88,9 +101,12 @@ function short(t, reason) {
 const day = (n) => esc(fmtDay(addWorkingDays(new Date(), n))), tomorrow = () => addWorkingDays(new Date(), 1).slice(0, 10);
 const dates = (what, label, btns, hint = '') => `<fieldset class="mc-days"><legend>${label}</legend>${btns.map(([n, l]) => `<button type="button" class="mc-day" data-mx-${what}="${n}">${l}</button>`).join('')}<label class="mc-on"><span>${tr('Or on')}</span><input type="date" data-mx-${what}-on min="${tomorrow()}"></label>${hint}</fieldset>`;
 
+// Who a rule made here would be about: whoever writes in the conversation, else whom we wrote to.
+const senders = (t) => { const got = [...new Set(t.ms.filter((m) => m.direction === 'in').flatMap(theirs))]; return got.length ? got : [...new Set(t.ms.flatMap(theirs))]; };
 // o: { projects, team, me, list, contacts, say, reason, canStart, canClose, flagged } (flagged: the spam band above says the state)
 export function strip(t, o) {
   const ps = t.projects.map((id) => o.projects.find((x) => x.id === id)).filter(Boolean), p = ps.length === 1 ? ps[0] : null, pinned = new Set(t.ms.map(own).filter(Boolean));
+  const rule = store.updateMailContact ? ruleHtml('mc-rule', senders(t), typed.tid === t.id ? typed.rule : '') : '';
   const guess = p ? null : best(candidates(t, o)), nx = p && nextStage(p), who = o.team.find((u) => u.id === t.assignee), owners = p ? ownersOf(p, o.team) : [];
   const project = chip('project', p ? `<span class="mc-dot st-${stageTone(p.stage)}" aria-hidden="true"></span>` : MI.pin,
     p ? `<b>${esc(p.ref)}</b> <span class="mc-name">${esc(p.name)}</span>` : ps.length ? esc(tr(pinned.size > 1 ? 'On {n} projects' : 'Fits {n} projects', { n: ps.length })) : tr('Not on a project'),
@@ -98,12 +114,12 @@ export function strip(t, o) {
       menu: `${p ? facts(p, o.team) : ps.length ? `<p class="mc-links"><span>${tr('Open project')}:</span>${ps.map((x) => `<a href="#/p/${esc(x.id)}" title="${esc(x.name)}">${esc(x.ref)}</a>`).join('')}</p>` : ''}
         <label class="visually-hidden" for="mc-q">${tr('Find a project')}</label>
         <input id="mc-q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="mc-list" autocomplete="off" maxlength="200" placeholder="${esc(tr('Number, name, client or address…'))}" data-mc-q>
-        <ul id="mc-list" class="mc-list" role="listbox" aria-label="${esc(tr('Projects'))}"></ul>${t.ms.length > 1 ? `<p class="hint">${esc(tr('The whole conversation goes there: {n} emails.', { n: t.ms.length }))}</p>` : ''}` });
+        <ul id="mc-list" class="mc-list" role="listbox" aria-label="${esc(tr('Projects'))}"></ul>${t.ms.length > 1 ? `<p class="hint">${esc(tr('The whole conversation goes there: {n} emails.', { n: t.ms.length }))}</p>` : ''}${rule ? `<div class="mr">${rule}<p class="mr-w" data-mr-warn role="status"></p></div>` : ''}` });
   const beside = p ? `<a class="mc-btn mc-open" href="#/p/${esc(p.id)}" aria-label="${esc(tr('Open project {ref}', { ref: p.ref }))}" title="${esc(tr('Open project'))}">${ICON.board}</a>
       ${chip('stage', '', esc(stageLabel(p.stage, 'staff')), { attrs: '', label: `data-mx-key="s" title="${esc(tr('Stage'))} (S)" aria-label="${esc(`${tr('Stage')}: ${stageLabel(p.stage, 'staff')}`)}"`,
     menu: `<p class="mc-h">${tr('Move to stage')}</p>${ALL_STAGES.map((s) => (s.id === p.stage ? `<p class="mc-now" aria-current="step">${MI.done}<span>${esc(stageLabel(s.id, 'staff'))}</span></p>` : `<button type="button" class="mc-i" data-mc-stage="${esc(s.id)}"><span class="mc-dot st-${stageTone(s.id)}" aria-hidden="true"></span><span>${esc(stageLabel(s.id, 'staff'))}${s === nx ? ` ${tr('(next)')}` : ''}</span></button>`)).join('')}` })}
       ${nx ? `<button type="button" class="mc-btn mc-next" data-mc-next="${esc(nx.id)}" title="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}" aria-label="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}"><span class="mc-nx" aria-hidden="true">${tr('Next')}</span><span class="mc-nx-l" aria-hidden="true">${esc(stageLabel(nx.id, 'staff'))}</span>${ICON.arrow}</button>` : ''}`
-    : guess ? `<button type="button" class="mc-btn mc-guess" data-mc-file="${esc(guess.p.id)}" title="${esc(`${guess.p.ref} · ${guess.p.name}: ${guess.why.join(', ')}`)}">${MI.pin}<span><b>${esc(tr('File on {ref}', { ref: guess.p.ref }))}</b> <span class="mc-name">${esc(guess.p.name)}</span></span><i>${esc(guess.why[0])}</i></button>`
+    : guess ? `<button type="button" class="mc-btn mc-guess" data-mc-file="${esc(guess.p.id)}" title="${esc(`${guess.p.ref} · ${guess.p.name}: ${guess.why.join(', ')}`)} (F)">${MI.pin}<span><b>${esc(tr('File on {ref}', { ref: guess.p.ref }))}</b> <span class="mc-name">${esc(guess.p.name)}</span></span><i>${esc(guess.why[0])}</i></button>`
       : o.canStart && !ps.length ? `<button type="button" class="btn btn-sm mc-start" data-mx-project>${tr('Start a project')}</button>` : '';
   const person = chip('person', who ? face(who) : MI.person, `<span class="mc-l">${tr('Answered by')}</span> ${who ? esc(first(who)) : tr('Nobody yet')}`, { cls: who ? '' : ' is-open-q', label: `data-mx-owner ${who ? 'data-mx-key="t"' : ''} title="${esc(tr('Who answers this email'))}${who ? ' (T)' : ''}" aria-label="${esc(`${tr('Answered by')}: ${who ? who.full_name || who.email : tr('Nobody yet')}`)}"`,
     menu: `<p class="mc-h">${tr('Who answers this email')}</p>${[...o.team].sort((a, b) => (b.id === o.me?.id) - (a.id === o.me?.id)).map((u) => `<button type="button" class="mc-i" data-mc-who="${esc(u.id)}" aria-pressed="${u.id === t.assignee}">${face(u)}<span>${esc(u.full_name || u.email)}${u.id === o.me?.id ? ` (${tr('me')})` : ''}</span>${u.id === t.assignee ? ICON.check : ''}</button>`).join('')}${who ? `<button type="button" class="mc-i" data-mc-who="">${MI.hide}<span>${tr('Nobody')}</span></button>` : ''}
@@ -125,7 +141,7 @@ export function strip(t, o) {
 }
 
 // ---------- what a click does ----------
-let typed = { tid: '', q: '' }; // what was being typed in the picker, when a new email redraws the screen under it
+let typed = { tid: '', q: '', rule: '' }; // what was being typed in the picker, when a new email redraws the screen under it
 let back = null; // where the keyboard returns when an action redraws the conversation
 export const returnTo = (tid, key) => { back = { tid, key, till: Date.now() + 2500 }; };
 const shut = (d, focus = true) => { if (!d) return; d.open = false; if (focus) d.querySelector('summary').focus({ preventScroll: true }); };
@@ -134,11 +150,16 @@ document.addEventListener('focusin', (e) => $$('.mc-c[open]').forEach((d) => { i
 document.addEventListener('keydown', (e) => {
   const d = e.target.closest?.('.mc-c[open], .mx-more[open]'); if (!d || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(d); return; }
-  if (!['ArrowDown', 'ArrowUp'].includes(e.key) || e.target.matches('input')) return;
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key) || e.target.matches('input, select')) return;
   const all = $$('summary, button, a[href], input', d).filter((x) => x.getClientRects().length), to = all[all.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
   if (to) { e.preventDefault(); to.focus(); }
 });
 
+// Where the emails of these conversations are now, for the way back, and the same rows with a project (or taken off it).
+export const whereNow = (ts) => ts.flatMap((t) => t.ms).map((m) => ({ id: m.id, project_id: own(m), auto_off: !!m.auto_off }));
+export const goesTo = (ts, to) => whereNow(ts).map((r) => ({ id: r.id, project_id: to?.id || null, auto_off: !to }));
+// What a sender is, when a rule is the first thing the CRM learns about them.
+export const ruleKind = (t) => ({ supplier: 'supplier', client: 'client', new: 'client' }[t.kind] || 'other');
 const failed = (err) => toast(tr(err.message), { tone: 'error' });
 // The same person or project as before, email by email: a conversation can hold both.
 const undoOf = (run) => () => Promise.resolve().then(run).then(() => toast(tr('Undone.'), { tone: 'ok' })).catch(failed);
@@ -152,11 +173,18 @@ export function bindStrip(root, t, o) {
   let busy = false;
   const act = async (key, go, said, undo) => {
     if (busy) return; busy = true; returnTo(t.id, key);
-    try { await go(); toast(said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
+    try { await go(); toast(typeof said === 'function' ? said() : said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
   };
   // The project: the whole conversation, with the way back to where each email was.
-  const was = t.ms.map((m) => ({ id: m.id, project_id: own(m), auto_off: !!m.auto_off }));
-  const file = (to) => act('project', () => store.fileMail(t.ms.map((m) => ({ id: m.id, project_id: to?.id || null, auto_off: !to }))), to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), () => store.fileMail(was));
+  // With a rule, also whatever the same sender writes from now on (mail-rules.js); Undo takes both back.
+  const file = (to, rule = '') => {
+    const was = whereNow([t]); let noRule = null;
+    return act('project', async () => {
+      await store.fileMail(goesTo([t], to));
+      if (to && rule) noRule = await saveRule(rule, to.id, { kind: ruleKind(t), name: t.party }).catch((err) => { console.warn('rule', err?.message || err); return null; });
+    }, () => [to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), to && rule && (noRule ? tr('From now on email from {who} goes there by itself.', { who: rule }) : tr('The rule could not be saved. Try again.'))].filter(Boolean).join(' '),
+    async () => { await noRule?.(); await store.fileMail(was); });
+  };
   $('[data-mc-file]', box)?.addEventListener('click', (e) => { const to = o.projects.find((x) => x.id === e.currentTarget.dataset.mcFile); if (to) file(to); });
   o.file = file; // the panel beside the conversation files by the same rules (mail-side.js)
   // Who answers.
@@ -180,7 +208,7 @@ export function bindStrip(root, t, o) {
     d.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.value) shut(d); }, true);
     d.addEventListener('toggle', (e) => {
       if (e.target !== d) return;
-      if (!d.open) { if (d.dataset.mc === 'project') typed = { tid: '', q: '' }; return; }
+      if (!d.open) { if (d.dataset.mc === 'project') typed = { tid: '', q: '', rule: '' }; return; }
       // It ends where the window ends, and scrolls inside.
       const menu = $('.mc-m', d), phone = matchMedia('(max-width:767px)').matches; menu.style.maxHeight = phone ? '' : `${Math.min(560, Math.max(260, innerHeight - menu.getBoundingClientRect().top - 16))}px`;
       if (d.dataset.mc === 'project') openPicker(d);
@@ -194,9 +222,10 @@ export function bindStrip(root, t, o) {
   });
   // The project picker: suggestions first, then what is typed; the last lines start a project or take it off.
   function openPicker(d) {
-    const q = $('[data-mc-q]', d), list = $('.mc-list', d), cands = candidates(t, o), by = new Map(cands.map((c) => [c.p.id, c])), ix = index(o.list);
+    const q = $('[data-mc-q]', d), list = $('.mc-list', d), cands = candidates(t, o), by = new Map(cands.map((c) => [c.p.id, c])), ix = index(o.list), rule = $('[data-mr]', d);
+    const warn = () => { const p2 = $('[data-mr-warn]', d); if (p2) { const say = ruleWarning(rule.value, items[at]?.x?.id, o); if (p2.textContent !== say) p2.textContent = say; } };
     let items = [], at = -1;
-    const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.setAttribute('aria-selected', String(i === at)); if (i === at) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else if (at < 0) q.removeAttribute('aria-activedescendant'); });
+    const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.setAttribute('aria-selected', String(i === at)); if (i === at) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else if (at < 0) q.removeAttribute('aria-activedescendant'); warn(); });
     const draw = () => {
       const words = fold(q.value).split(/\s+/).filter(Boolean), num = /^\d+$/.test(words.join('')) ? new RegExp(`0*${words.join('')}$`) : null;
       const hay = (x) => fold([x.ref, x.name, x.location, x.owner?.role === 'staff' ? '' : x.owner?.full_name, x.owner?.company, ...(ix.hay.get(x.id) || [])].filter(Boolean).join(' '));
@@ -208,10 +237,11 @@ export function bindStrip(root, t, o) {
       // Nothing is picked for you unless there is a reason: a suggestion, or what you typed (BP-K-39).
       at = found.length && (words.length || items[0].why.length) ? 0 : -1; mark();
     };
-    const pick = (i) => { if (!i) return; shut(d); if (i.start) o.start(); else file(i.x || null); };
+    const pick = (i) => { if (!i) return; const to = rule?.value || ''; shut(d); if (i.start) o.start(); else file(i.x || null, i.x ? to : ''); };
     if (!q.dataset.bound) {
       q.dataset.bound = '1';
-      q.addEventListener('input', () => { typed = { tid: t.id, q: q.value }; draw(); });
+      q.addEventListener('input', () => { typed = { ...typed, tid: t.id, q: q.value }; draw(); });
+      rule?.addEventListener('change', () => { typed = { tid: t.id, q: q.value, rule: rule.value }; warn(); });
       q.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); }
         else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); pick(items[at]); }
@@ -219,7 +249,7 @@ export function bindStrip(root, t, o) {
       list.addEventListener('mousedown', (e) => e.preventDefault()); // the cursor stays in the box
       list.addEventListener('click', (e) => { const li = e.target.closest('[data-n]'); if (li) pick(items[+li.dataset.n]); });
     }
-    q.value = typed.tid === t.id ? typed.q : ''; typed = { tid: t.id, q: q.value };
+    q.value = typed.tid === t.id ? typed.q : ''; typed = { tid: t.id, q: q.value, rule: rule?.value || '' };
     draw(); q.focus({ preventScroll: true });
   }
 }

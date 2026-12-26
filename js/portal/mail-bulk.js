@@ -7,7 +7,9 @@ import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
 import { linker, bindLinkers } from './linker.js';
-import { dialog, head, bindClose } from './crm-quick.js';
+import { dialog, head, bindClose, keysOff } from './crm-quick.js';
+import { whereNow, goesTo } from './mail-crm.js';
+import { markSender, matchFor, OURS } from './mail-rules.js';
 
 let ctx = null; // the list on the screen: { app, shown, me, team, again }
 let rules = null; // what may be done with a conversation, from mail.js: { canDone, toClose, canSpam }
@@ -22,6 +24,9 @@ export const bulkBusy = () => jobs > 0; // the list is drawn once, after the las
 // can: may it be done here (as in the open conversation today); run(ts, arg, did): did() takes the way back of every step
 // that went through, so Undo is right also when the rest failed.
 const each = (ts) => ts.map((t) => [t]);
+const some = (n) => (ts) => Array.from({ length: Math.ceil(ts.length / n) }, (_, i) => ts.slice(i * n, (i + 1) * n)); // one call takes many
+const fileOn = async (ts, p, did) => { const was = whereNow(ts).filter((r) => r.project_id !== p.id), ids = new Set(was.map((r) => r.id)); if (!was.length) return; await store.fileMail(goesTo(ts, p).filter((r) => ids.has(r.id))); did(() => store.fileMail(was)); };
+const outside = (t) => (t.sender ? t.sender.from_addr.toLowerCase() : '');
 const group = (list, key) => [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map()).values()];
 const ACTS = {
   done: {
@@ -48,17 +53,29 @@ const ACTS = {
   // Back means exactly as it was: filed by hand on another project, matched by the address, or unpinned.
   project: {
     can: (t) => !t.spam, why: 'in Spam', said: (n, p) => tr('{n} conversations filed on {ref}.', { n, ref: p.ref }),
-    run: async ([t], p, did) => {
-      for (const m of t.ms) {
-        const was = m.manual_project || m.project_id || null; if (was === p.id) continue;
-        await store.assignMail(m.id, p.id);
-        did(() => (!was && m.auto_off ? store.unpinMail([m.id]) : store.assignMail(m.id, was)));
-      }
-    },
+    units: some(25), run: fileOn,
+  },
+  // Each on the project the CRM offers it (t.sug, mail-crm.js): a person has seen them on the rows, with the reasons.
+  suggested: {
+    can: (t) => !!t.sug && !t.projects.length && !t.spam, why: 'no project is suggested there', said: (n) => tr('{n} conversations filed where the CRM suggested.', { n }),
+    units: (ts) => group(ts, (t) => t.sug.p.id).flatMap(some(25)), run: (ts, _, did) => fileOn(ts, ts[0].sug.p, did),
+  },
+  archive: {
+    can: (t) => !t.archived && !t.spam, why: 'in the archive already, or in Spam', said: (n) => tr('{n} conversations archived in the CRM. Nothing moves in Zimbra.', { n }),
+    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.archived_at).map((m) => m.id)); await store.archiveMail(ids, true); did(() => store.archiveMail(ids, false)); },
+  },
+  hide: {
+    can: (t) => !t.projects.length && !t.dismissed && !t.spam, why: 'on a project, or hidden already', said: (n) => tr('{n} conversations are not for the CRM: hidden from the queues, still in All email.', { n }),
+    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.dismissed).map((m) => m.id)); await store.dismissMail(ids, true); did(() => store.dismissMail(ids, false)); },
+  },
+  // Who the sender is: a supplier with the whole company, the others by the address.
+  kind: {
+    can: (t) => !!outside(t) && !OURS.test(outside(t)), why: 'nobody from outside wrote there', said: (n, k) => tr({ supplier: 'Marked as suppliers: the senders of {n} conversations.', client: 'Marked as clients: the senders of {n} conversations.', other: 'Marked as other contacts: the senders of {n} conversations.' }[k], { n }),
+    units: (ts, k) => group(ts, (t) => matchFor(outside(t), k)), run: async ([t], k, did) => { did(await markSender(outside(t), k, t.sender.from_name)); },
   },
   read: {
     can: (t) => t.unread, why: 'read already', quiet: true, said: (n) => tr('{n} conversations marked as read.', { n }),
-    units: (ts) => Array.from({ length: Math.ceil(ts.length / 25) }, (_, i) => ts.slice(i * 25, (i + 1) * 25)), // one call takes many
+    units: some(25),
     run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => m.unread).map((m) => m.id)); await store.markMailRead(ids, true); did(() => store.markMailRead(ids, false)); },
   },
   // Spam goes by the sender: two conversations of one sender are one step.
@@ -72,32 +89,47 @@ const nameOf = (id) => ctx.team.find((u) => u.id === id)?.full_name || '';
 
 // Four at a time: quick, and the server is not flooded.
 const pool = (list, go) => { let next = 0; return Promise.all(Array.from({ length: Math.min(4, list.length) }, async () => { while (next < list.length) await go(list[next++]); })); };
+// The work itself, without a word on the screen: for the bar and the rows, and for the pile (mail-sort.js).
+export const fits = (kind, t, arg = null) => ACTS[kind].can(t, arg);
+export async function perform(kind, fit, arg = null) {
+  const a = ACTS[kind], undo = [], bad = [], why = new Set();
+  jobs += 1;
+  try {
+    await pool((a.units || each)(fit, arg), async (u) => {
+      try { await a.run(u, arg, (f) => undo.push(f)); } catch (err) { bad.push(...u); why.add(tr(err.message)); }
+      step += u.length; paint();
+    });
+  } finally { jobs -= 1; }
+  return { undo, bad, why: [...why].join(' ').replace(/\.$/, '') };
+}
+// Runs the ways back; returns those that failed.
+export async function takeBack(list) {
+  const left = []; jobs += 1;
+  try { await pool(list, async (f) => { try { await f(); } catch (err) { console.warn('undo', err?.message || err); left.push(f); } }); } finally { jobs -= 1; }
+  return left;
+}
 async function act(kind, list, arg = null, { single = false } = {}) {
   const a = ACTS[kind], ts = list.filter((t) => !doing.has(t.id)), fit = ts.filter((t) => a.can(t, arg)), out = ts.length - fit.length;
   if (!ts.length) return;
   if (!fit.length) { toast(tr('Nothing changed: {why}.', { why: tr(a.why) })); return; }
-  const undo = [], bad = [], why = new Set(), at = ctx.shown.findIndex((t) => fit.includes(t));
-  jobs += 1; steps += fit.length; fit.forEach((t) => doing.add(t.id)); paint();
-  await pool((a.units || each)(fit), async (u) => {
-    try { await a.run(u, arg, (f) => undo.push(f)); } catch (err) { bad.push(...u); why.add(tr(err.message)); }
-    step += u.length; paint();
-  });
+  const at = ctx.shown.findIndex((t) => fit.includes(t));
+  steps += fit.length; fit.forEach((t) => doing.add(t.id)); const work = perform(kind, fit, arg); paint();
+  const { undo, bad, why } = await work;
   // What failed stays ticked, so trying again is one click. A single row leaves my ticks alone.
   if (bad.length && !single) { chosen.clear(); bad.forEach((t) => chosen.add(t.id)); }
   const ok = fit.length - bad.length;
-  toast([ok && a.said(ok, arg), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why: [...why].join(' ').replace(/\.$/, '') }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
+  toast([ok && a.said(ok, arg), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
     { tone: bad.length ? 'error' : 'ok', undo: undo.length ? () => back(undo) : null });
   await settle(fit, at);
 }
 async function back(list) {
-  const left = []; jobs += 1; toast(tr('Undoing…'));
-  await pool(list, async (f) => { try { await f(); } catch (err) { console.warn('undo', err?.message || err); left.push(f); } });
+  toast(tr('Undoing…'));
+  const left = await takeBack(list);
   toast(left.length ? tr('Not everything could be undone: {n} of {all} changes stayed.', { n: left.length, all: list.length }) : tr('Undone: everything is as it was.'), { tone: left.length ? 'error' : 'ok', undo: left.length ? () => back(left) : null });
   await settle([], -1);
 }
 // The list is read again after the last job; until then its rows stay locked, so nothing is decided on old facts.
 async function settle(ts, at) {
-  jobs -= 1;
   try { if (!jobs) { step = 0; steps = 0; if (here()) await ctx.again(); } } finally { ts.forEach((t) => doing.delete(t.id)); }
   if (!here()) return;
   paint();
@@ -107,7 +139,7 @@ const here = () => !!ctx?.app.isConnected && !!$('[data-mx]', ctx.app);
 
 // ---------- choosing a day, a person, a project ----------
 // Beside what was clicked on a computer, from the bottom edge on a phone (as every dialog of the CRM).
-function sheet(title, html, from, wide = false) {
+export function sheet(title, html, from, wide = false) {
   const d = dialog(`mxp${wide ? ' is-wide' : ''}`, `${head(esc(title))}<div class="qd-body mxp-b">${html}</div>`), r = from?.getBoundingClientRect();
   bindClose(d);
   if (r?.width && !matchMedia('(max-width:767px)').matches) {
@@ -135,22 +167,33 @@ function choose(kind, ts, from, o) {
     $('.mxp-o', d).focus();
   } else {
     const only = ts.length === 1 ? ts[0].projects : [];
-    const d = sheet(tr('File on project'), linker({ id: 'mxp-project', label: tr('Project number, name or client'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…'), exclude: only.length === 1 ? only : [] }), from, true);
-    bindLinkers(d);
-    // A pick files at once: there is Undo, so no second button to press.
-    d.addEventListener('linker:pick', (e) => { const { id, label } = e.detail; d.close(); act('project', ts, { id, ref: label.split(' · ')[0] }, o); });
-    // The list of projects is open from the start here, so one Escape leaves (the picker itself would only close the list).
-    d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); d.close(); } }, true);
-    $('[data-linker-input]', d).focus();
+    pickProject(from, (p) => act('project', ts, p, o), only.length === 1 ? only : []);
   }
 }
-const go = (kind, ts, from, o) => (['later', 'owner', 'project'].includes(kind) ? choose(kind, ts, from, o) : act(kind, ts, null, o));
+// done({ id, ref }) as soon as one is picked: there is Undo, so no second button to press.
+export function pickProject(from, done, exclude = []) {
+  const d = sheet(tr('File on project'), linker({ id: 'mxp-project', label: tr('Project number, name or client'), kinds: ['project'], name: 'project', placeholder: tr('Type a reference, a name or a site…'), exclude }), from, true);
+  bindLinkers(d);
+  d.addEventListener('linker:pick', (e) => { const { id, label } = e.detail; d.close(); done({ id, ref: label.split(' · ')[0] }); });
+  // The list of projects is open from the start here, so one Escape leaves (the picker itself would only close the list).
+  d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); d.close(); } }, true);
+  $('[data-linker-input]', d).focus();
+}
+// What is needed less often: behind "More" on the bar, in the menu of a row on a phone.
+const REST = [['archive', 'Archive', MI.done], ['hide', 'Not for the CRM', MI.hide], ['kind:supplier', 'The sender is a supplier', ICON.companies], ['kind:client', 'The sender is a client', MI.person], ['kind:other', 'The sender is another contact', MI.person]];
+function more(ts, from) {
+  const d = sheet(tr('Selected: {n}', { n: ts.length }), REST.map(([k, l, ic]) => option('data-mxp-do', k, ic, tr(l))).join(''), from);
+  $$('[data-mxp-do]', d).forEach((b) => b.addEventListener('click', () => { d.close(); go(b.dataset.mxpDo, ts, from); }));
+  $('.mxp-o', d).focus();
+}
+const go = (kind, ts, from, o) => (kind === 'more' ? more(ts, from) : ['later', 'owner', 'project'].includes(kind) ? choose(kind, ts, from, o) : act(kind.split(':')[0], ts, kind.split(':')[1] || null, o));
 
 // ---------- what is on the screen ----------
-const BAR = [['done', 'No reply needed', MI.done], ['later', 'Put off…', ICON.clock], ['owner', 'Assign…', MI.person], ['project', 'Project…', MI.pin], ['read', 'Mark as read', ICON.eye], ['spam', 'Spam', MI.spam]];
+const BAR = [['suggested', 'File where suggested', MI.pin], ['done', 'No reply needed', MI.done], ['later', 'Put off…', ICON.clock], ['owner', 'Assign…', MI.person], ['project', 'Project…', MI.pin], ['read', 'Mark as read', ICON.eye], ['spam', 'Spam', MI.spam], ['more', 'More', ICON.more]];
 export const bulkBar = () => `<div class="mx-bulk" role="group" aria-label="${esc(tr('Selected conversations'))}" data-mx-bulkbar hidden>
     <strong class="mx-bulk-n" data-mx-bulk-n></strong><button type="button" class="icon-btn mx-bulk-x" data-mx-bulk-clear aria-label="${esc(tr('Clear the selection'))}" title="${esc(tr('Clear the selection'))} (Esc)">${MI.close}</button>
-    <div class="mx-bulk-a">${BAR.map(([k, l, ic]) => `<button type="button" class="btn btn-sm btn-ghost" data-mx-bulk="${k}">${ic}<span>${tr(l)}</span></button>`).join('')}</div></div>`;
+    <div class="mx-bulk-a">${BAR.map(([k, l, ic]) => `<button type="button" class="btn btn-sm btn-ghost" data-mx-bulk="${k}" ${k === 'more' ? 'aria-haspopup="dialog"' : ''}>${ic}<span>${tr(l)}</span></button>`).join('')}</div>
+    <button type="button" class="mx-bulk-same" data-mx-bulk-same hidden></button></div>`;
 // filters: what narrows this queue, or how many there are; view: the menu with the groups (mail-frame.js).
 export const bulkHead = (n, filters, view) => `<div class="mx-lh">${n ? `<label class="mx-lh-all" title="${esc(tr('Select all'))} (Ctrl A)"><input type="checkbox" data-mx-all><span>${tr('Select all')}</span></label>` : ''}<div class="mx-lh-f">${filters || `<span class="mx-lh-n">${n ? esc(tr('{n} conversations', { n })) : ''}</span>`}</div>
     ${view}${n ? '<button type="button" class="btn btn-sm btn-ghost mx-lh-pick" data-mx-pick></button><span class="visually-hidden" role="status" data-mx-said></span>' : ''}</div>`;
@@ -172,6 +215,9 @@ function paint() {
   bar.hidden = !n; bar.setAttribute('aria-busy', String(busy));
   $('[data-mx-bulk-n]', bar).textContent = busy ? tr('Working: {i} of {n}…', { i: step, n: steps }) : tr('Selected: {n}', { n });
   $$('button', bar).forEach((b) => { b.disabled = busy; });
+  const ticked = shown.filter((t) => chosen.has(t.id)), theirs = sameSender(ticked), same = $('[data-mx-bulk-same]', bar), offered = ticked.filter((t) => fits('suggested', t)).length;
+  $('[data-mx-bulk="suggested"]', bar).hidden = !offered; if (offered) $('[data-mx-bulk="suggested"] span', bar).textContent = tr('File where suggested ({n})', { n: offered });
+  same.hidden = !theirs.length; if (theirs.length) same.textContent = tr(new Set(ticked.map(outside)).size > 1 ? 'Add {n} more from these senders' : 'Add {n} more from this sender', { n: theirs.length });
   if (!all) return;
   all.checked = n > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length;
   // A group: all of it, a part, none; a folded one shows here that some of it is ticked.
@@ -180,6 +226,9 @@ function paint() {
   pick.textContent = tr(picking ? 'Cancel' : 'Select'); pick.setAttribute('aria-pressed', String(picking));
   if (said.textContent !== text) said.textContent = text;
 }
+// The rest of what the senders of these conversations wrote, on the list in front of me.
+const sameSender = (ts) => { const who = new Set(ts.map(outside).filter(Boolean)); return who.size ? ctx.shown.filter((t) => !chosen.has(t.id) && who.has(outside(t))) : []; };
+const takeSame = (ts) => { ts.forEach((t) => chosen.add(t.id)); sameSender(ts).forEach((t) => chosen.add(t.id)); paint(); };
 const groupOf = (b) => ctx.groups.find((g) => g.key === b.dataset.mxGck)?.items || [];
 function clear() { chosen.clear(); picking = false; anchor = null; paint(); }
 const set = (id, on) => { if (on) chosen.add(id); else chosen.delete(id); anchor = id; paint(); };
@@ -206,6 +255,7 @@ export function bulkBind(c) {
   ctx = c;
   const { app } = c, list = $('.mx-rows', app), one = (id) => c.shown.filter((t) => t.id === id), picked = () => c.shown.filter((t) => chosen.has(t.id));
   $$('[data-mx-bulk]', app).forEach((b) => b.addEventListener('click', () => go(b.dataset.mxBulk, picked(), b)));
+  $('[data-mx-bulk-same]', app).addEventListener('click', (e) => { takeSame(picked()); if (e.currentTarget.hidden) $('[data-mx-bulk-clear]', app).focus({ preventScroll: true }); });
   $('[data-mx-bulk-clear]', app).addEventListener('click', () => { clear(); $('.mx-row', app)?.focus({ preventScroll: true }); });
   paint();
   if (!list) return;
@@ -224,6 +274,7 @@ export function bulkBind(c) {
     } else if (b) {
       if (e.detail > 1) return; // the second half of a double click would hit the next conversation, just moved up here
       if (b.hasAttribute('data-mx-rowmenu')) rowMenu(one(id)[0], b);
+      else if (b.dataset.mxQuick === 'suggested') act('suggested', one(id), null, { single: true });
       else if (b.dataset.mxQuick === 'me') act('owner', one(id), c.me?.id, { single: true });
       else go(b.dataset.mxQuick, one(id), b, { single: true });
     } else if (picking || e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -245,6 +296,7 @@ export function bulkBind(c) {
   list.addEventListener('keydown', (e) => {
     const li = e.target.closest('.mx-li'); if (!li) return;
     if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); c.shown.forEach((t) => chosen.add(t.id)); paint(); }
+    if (e.key === 'X' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !keysOff()) { e.preventDefault(); e.stopPropagation(); anchor = li.dataset.li; takeSame(one(li.dataset.li)); }
     // Shift with an arrow takes the next row in too; mail.js moves the focus.
     if (e.shiftKey && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const lis = $$('.mx-li', app), next = lis[lis.indexOf(li) + (e.key === 'ArrowDown' ? 1 : -1)]; [li, next].filter(Boolean).forEach((x) => chosen.add(x.dataset.li)); anchor ??= li.dataset.li; paint(); }
   }, true);
@@ -253,11 +305,11 @@ export function bulkBind(c) {
 }
 // On a touch screen nothing hovers: the same actions, and the way into ticking, behind "⋯".
 function rowMenu(t, from) {
-  const items = [...quick(t, ctx.me?.id), t.unread && ['read', 'Mark as read', ICON.eye], rules.canSpam(t) && ['spam', 'Spam', MI.spam], ['pick', 'Select', ICON.check]].filter(Boolean);
+  const items = [...quick(t, ctx.me?.id), t.unread && ['read', 'Mark as read', ICON.eye], rules.canSpam(t) && ['spam', 'Spam', MI.spam], ...REST.filter(([k]) => (k === 'hide' || k === 'archive') && fits(k, t)), ['pick', 'Select', ICON.check], sameSender([t]).length && ['same', 'Select everything from this sender', ICON.check]].filter(Boolean);
   const d = sheet(t.subject || tr('(no subject)'), items.map(([k, l, ic]) => option('data-mxp-do', k, ic, tr(l))).join(''), from);
   $$('[data-mxp-do]', d).forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.mxpDo; d.close();
-    if (k === 'pick') { picking = true; set(t.id, true); } else if (k === 'me') act('owner', [t], ctx.me?.id, { single: true }); else go(k, [t], from, { single: true });
+    if (k === 'pick') { picking = true; set(t.id, true); } else if (k === 'same') { picking = true; takeSame([t]); } else if (k === 'me') act('owner', [t], ctx.me?.id, { single: true }); else go(k, [t], from, { single: true });
   }));
   $('.mxp-o', d).focus();
 }
