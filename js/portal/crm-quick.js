@@ -347,6 +347,9 @@ export function bindKeys(getUser) {
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable="true"], [role=grid]') || document.querySelector('dialog[open]');
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) palette(getUser()); return; }
+    // Ctrl Z presses the Undo that is on the screen, as in the window for sorting (mail-sort.js).
+    const undo = !typing && !e.altKey && !e.shiftKey && !e.repeat && e.key.toLowerCase() === ((e.ctrlKey || e.metaKey) ? 'z' : 'u') && document.querySelector('.toast.is-on .toast-btn:not(.toast-x)');
+    if (undo && (e.ctrlKey || e.metaKey || !keysOff())) { e.preventDefault(); undo.click(); return; }
     if (typing || e.altKey || e.ctrlKey || e.metaKey) return;
     // "?" works even with the letters off, so the list (and the switch to turn them back on) is never out of reach (BP-R4-07).
     if (e.key === '?') { e.preventDefault(); keysHelp(); return; }
@@ -394,8 +397,14 @@ function mailKey(e) {
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['Ctrl Enter', 'Email: check the answer, then send it'], ['Esc', 'Email: back to the text, then close (the draft stays)'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['F', 'Email: file where suggested'], ['X', 'Email: select the conversation'], ['Shift X', 'Email: select everything from this sender'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['H', 'Email: give it to a colleague'], ['D', 'Email: a task from it'], ['B', 'Email: put it in the calendar'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
-  const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
+  const groups = [
+    ['Email: answer', [['R', 'Reply'], ['A', 'Reply all'], ['Ctrl Enter', 'Check the answer, then send it'], ['Esc', 'Back to the text, then close (the draft stays)']]],
+    ['Email: decide', [['E', 'No reply needed'], ['W', 'Put off, remind, history'], ['T', 'I answer it'], ['H', 'Give it to a colleague'], ['F', 'File where suggested'], ['P', 'File on project'], ['S', 'Stage of the project'], ['D', 'Task from this email'], ['B', 'Put it in the calendar'], ['I', 'Show or hide the details']]],
+    ['Email: move and select', [['J  K', 'Next, previous'], ['X', 'Select the conversation'], ['Shift click', 'Select a range'], ['Shift X', 'Select everything from this sender'], ['Ctrl A', 'Select the whole list'], ['Esc', 'Clear the selection']]],
+    ['Everywhere', [['Ctrl Z  U', 'Undo'], ['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['?', 'This list']]],
+    ['Go to', [['G I', 'Email'], ['G T', 'Today'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G C', 'Calendar'], ['G M', 'My work'], ['G E', 'Enquiries'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard']]],
+  ];
+  const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<div class="keys">${groups.map(([h, rows]) => `<section><h3>${tr(h)}</h3><dl>${rows.map(([k, l]) => `<div><dt>${k.split('  ').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')}</dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl></section>`).join('')}</div>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });
   bindClose(d);

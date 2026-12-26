@@ -3088,3 +3088,65 @@ body.crm .mx-addr i{font-style:normal}
   body.crm .mx-acts>.mx-more{flex:0 0 44px}
   body.crm .mx-acts>.mx-more>summary{min-width:44px}
 }
+
+/* Email as one product (round 5, 26.12.2026): one line about the next email, one primary button, colour only where it
+   says something, and what decides an answer always in sight. */
+body.crm .mx-msgs{align-content:start}
+body.crm .mx-me{background:var(--track);color:var(--ink)}
+body.crm .mc-take{border-color:var(--ctrl-line);color:var(--ink)}
+body.crm .mc-start{border-color:var(--accent);color:var(--accent)}
+body.crm .mc{display:flex;flex-wrap:wrap}
+body.crm .ms .ms-s .next-move.is-none{background:none;padding:0;color:var(--ink-2)}
+body.crm .ms .next-move.is-none .next-l{color:inherit}
+body.crm .mx-row-tags>.mx-pill:not(.is-bad,.is-wait,.is-draft){flex:0 1 auto;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis}
+body.crm .mx-settings form>.btn{justify-self:start}
+body.crm .ms .next-move.is-none .linkish{color:var(--accent)}
+body.crm .ms-stage .ms-a .ico{order:1;width:16px;height:16px}
+body.crm .mx-one .linkish{display:inline-flex;align-items:center;gap:6px;min-height:28px;font-size:.8125rem}
+body.crm .mx-one .ico{width:16px;height:16px}
+body.crm .mf-shut{margin:0 0 6px;padding:8px 10px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.8125rem;font-weight:600;line-height:1.4}
+/* Stage and a task after sending: seldom, so behind one line. */
+body.crm .ma-also>summary{display:inline-flex;align-items:center;min-height:32px;font-size:.8125rem;font-weight:600;color:var(--ink-2);cursor:pointer}
+body.crm .ma-also>summary:hover{color:var(--ink)}
+body.crm .ma-also>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* The shortcuts, in groups. */
+body.crm .qd-keys{width:min(820px,calc(100vw - 24px));max-width:none}
+body.crm .qd-keys .keys{display:block;columns:2 260px;column-gap:28px;padding:4px 20px 0}
+body.crm .qd-keys .keys section{break-inside:avoid;margin:0 0 16px}
+body.crm .qd-keys .keys h3{margin:0 0 6px;font-size:.8125rem;font-weight:700;color:var(--ink-2)}
+body.crm .qd-keys .keys dl{display:grid;gap:4px;margin:0}
+body.crm .qd-keys .keys dl div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;align-items:baseline;font-size:.875rem}
+body.crm .qd-keys>.consent{margin:8px 20px 18px}
+@media (pointer:coarse){body.crm .ma-also>summary,body.crm .mx-one .linkish{min-height:44px}}
+@media (min-width:768px){
+  /* The stage moves on from the panel, or with S; on a phone from More. */
+  body.crm .mc-next{display:none}
+  body.crm .mx-acts>.mc-done{margin:0}
+  body.crm .mn{flex-wrap:nowrap;padding:2px 20px}
+  body.crm .mn p{flex:1}
+  body.crm .mn p span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.crm .mn-a{flex:none;flex-wrap:nowrap;max-width:60%}
+  body.crm .mn-b{white-space:nowrap}
+  /* Whose move it is stands over Send, however long the email is. */
+  body.crm .mx-review .ma:not(:has(.ma-also[open])){position:sticky;bottom:0;margin-bottom:0;padding-bottom:6px;background:var(--card)}
+}
+/* A narrow pane: the lesser actions are pictures with a name, so the bar keeps to one line. */
+@media (min-width:1100px) and (max-width:1535px){
+  body.crm .has-side .mx-acts>[data-mx-act]:not([data-mx-act=reply]) span{display:none}
+  body.crm .has-side .mx-acts>[data-mx-act]:not([data-mx-act=reply]) .ico{display:block}
+}
+@media (min-width:1100px) and (max-width:1365px){
+  body.crm .has-side .mx-acts{gap:4px}
+  :lang(pl) body.crm .has-side .mx-acts>:is(.btn,.mc-done){padding-inline:7px}
+  :lang(pl) body.crm .mx-bulk .btn .ico{display:none}
+}
+/* The note "Draft saved" takes no room before it is there, so the project is readable in the head of an answer. */
+body.crm .is-docked .mx-c-saved:not(.is-on){display:none}
+@media (min-width:768px){body.crm .ma-move{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}}
+/* The narrowest laptop: a queue named in two lines keeps air round it, and the three views fit whole. */
+body.crm .is-tight .mx-queues .mx-toggle{min-height:34px;padding-block:3px;line-height:1.2}
+@media (min-width:1100px) and (max-width:1365px){body.crm .mx-body.has-side .mx-lh .mx-seg button{padding:0 3px;font-size:.71875rem}}
+/* A low laptop screen: the check before sending takes the pane, so the letter itself is read there and not hidden under the decision. */
+@media (min-width:768px) and (max-height:800px){
+  body.crm .is-docked .mx-review{max-height:calc(100dvh - 140px)}
+}

@@ -22,10 +22,12 @@ test('team inbox: a new email is unread until I open it; I can mark it unread ag
   await expect(row).not.toHaveClass(/is-unread/);
   await page.reload();
   await expect(page.locator('.mx-row', { hasText: 'Offer for frames' })).not.toHaveClass(/is-unread/);
-  await expect(page.locator('.mx-msg-meta').last()).toContainText('read by Tom Reid');
+  await expect(page.locator('.mx-msg-meta').last()).not.toContainText('read by'); // that I read it I know; a colleague is named (below)
   // Read for me only: the store keeps it per person.
   const reads = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).mailReads['mail-3'], KEY);
   expect(reads).toEqual(['u-tom']);
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mailReads['mail-3'].push('u-kate'); localStorage.setItem(k, JSON.stringify(s)); }, KEY); await page.reload();
+  await expect(page.locator('.mx-msg-meta').last()).toContainText('read by Kate Nowak'); await expect(page.locator('.mx-msg-meta').last()).not.toContainText('Tom');
   await page.locator('.mx-more summary').click();
   await page.locator('[data-mx-unread]').click();
   await expect(page.locator('.toast').last()).toContainText('Marked as unread');

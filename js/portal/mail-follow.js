@@ -11,9 +11,10 @@ import { MI } from './mail-compose.js';
 import { BOOKING_KINDS } from './project.js';
 import { taskTitle, taskLate, taskNote, tickTask, nextWorkday, isoDay, mailOf, isWord, withMail } from './tasks.js';
 import { sheet, pickProject } from './mail-bulk.js';
+import { undoing } from './mail-next.js';
 
 const failed = (err) => toast(tr(err.message), { tone: 'error' });
-export const undoOf = (run) => () => Promise.resolve().then(run).then(() => toast(tr('Undone.'), { tone: 'ok' })).catch(failed);
+export const undoOf = (run) => undoing()(run);
 const bare = (s) => String(s || '').replace(/^\s*((re|fwd?|odp|pd)\s*:\s*)+/i, '').trim();
 // The email a task is about: the last one that came in, else our own last.
 const mainOf = (t) => [...t.ms].reverse().find((m) => m.direction === 'in') || t.last;
@@ -28,10 +29,12 @@ const projectField = (ps, none) => (ps.length > 1 ? `<label for="mf-project">${t
 // The word is a task for them with the email on it, for today: it stands over the email and in their My work.
 export const wordFor = (t, text, to) => store.addTask({ title: tr('Answer {who}', { who: titleOf(t) }).slice(0, 300), note: withMail(text, mainOf(t).id, true), due_on: isoDay(0), assignee_id: to, project_id: t.projects.length === 1 ? t.projects[0] : null });
 // one: a single conversation, so a word can go with it. done(id, note) is called with '' for nobody.
-export function handOver(from, { team, me, one, now }, done) {
+// closed: how many of them a colleague could not open (my own mailbox, no project): said before, not found out after.
+export const closedSay = (n, of) => (!n ? '' : `<p class="mf-shut">${esc(of > 1 ? tr('{n} of these are only in your own mailbox and on no project: a colleague cannot open them. File them on a project first.', { n }) : tr('Only in your own mailbox and on no project: a colleague cannot open it. File it on a project first.'))}</p>`);
+export function handOver(from, { team, me, one, now, closed = 0, of = 1 }, done) {
   const list = [...team].sort((a, b) => (a.id === me?.id) - (b.id === me?.id)), word = one && !!store.addTask;
   const face = (u) => `<button type="button" class="mxp-o" data-mxp-who="${esc(u.id)}" ${u.id === now ? 'aria-current="true"' : ''}>${MI.person}<span>${esc(u.full_name || u.email)}${u.id === me?.id ? ` (${tr('me')})` : ''}</span>${u.id === now ? ICON.check : ''}</button>`;
-  const d = sheet(tr('Who answers'), `${word ? `<div class="mf-word"><label for="mf-word">${tr('A word for them (optional)')}</label><input id="mf-word" maxlength="1000" autocomplete="off" enterkeyhint="next"><p class="hint">${tr('They find it over the email and in My work, as a task for today.')}</p></div>` : ''}
+  const d = sheet(tr('Who answers'), `${closedSay(closed, of)}${word ? `<div class="mf-word"><label for="mf-word">${tr('A word for them (optional)')}</label><input id="mf-word" maxlength="1000" autocomplete="off" enterkeyhint="next"><p class="hint">${tr('They find it over the email and in My work, as a task for today.')}</p></div>` : ''}
     ${list.map(face).join('')}<button type="button" class="mxp-o" data-mxp-who="">${MI.hide}<span>${tr('Nobody yet')}</span></button>`, from, word);
   const say = $('#mf-word', d), btns = $$('[data-mxp-who]', d);
   btns.forEach((b) => b.addEventListener('click', () => { const text = say?.value.trim() || ''; d.close(); done(b.dataset.mxpWho, b.dataset.mxpWho ? text : ''); }));
@@ -161,8 +164,8 @@ function draw() {
 }
 export const followLine = '<div class="mf" data-mf hidden></div>';
 // The same on a wide screen in the bar and everywhere under "More".
-const buttons = () => [['give', 'Who answers…', MI.person, 'H'], ['task', 'Task', ICON.my, 'D'], ['book', 'Calendar', ICON.calendar, 'B']];
-export const followButtons = (cls) => buttons().filter(([k]) => cls === 'linkish' || k !== 'give').map(([k, l, ic, key]) => `<button type="button" class="${cls}" data-mf-do="${k}" aria-haspopup="dialog" title="${esc(tr({ give: 'Give it to a colleague, with a word if you like', task: 'Task from this email', book: 'Put it in the calendar' }[k]))} (${key})">${ic}<span>${tr(l)}</span></button>`).join('');
+const buttons = () => [['task', 'Task', ICON.my, 'D'], ['book', 'Calendar', ICON.calendar, 'B']];
+export const followButtons = (cls) => buttons().map(([k, l, ic, key]) => `<button type="button" class="${cls}" data-mf-do="${k}" aria-haspopup="dialog" title="${esc(tr({ task: 'Task from this email', book: 'Put it in the calendar' }[k]))} (${key})">${ic}<span>${tr(l)}</span></button>`).join('');
 
 // o: { projects, team, me, supplier, give(id, note) }
 export function bindFollow(root, t, o) {
@@ -173,7 +176,7 @@ export function bindFollow(root, t, o) {
     const at = b.getClientRects().length && !b.closest('.mx-more') ? b : $('.mx-more > summary', root);
     b.closest('details')?.removeAttribute('open'); at?.focus({ preventScroll: true }); // the dialog gives the keyboard back to it
     if (b.dataset.mfDo === 'task') taskSheet(at, t, o); else if (b.dataset.mfDo === 'book') bookSheet(at, t, o);
-    else handOver(from(), { team: o.team, me: o.me, one: true, now: t.assignee }, o.give);
+    else handOver(from(), { team: o.team, me: o.me, one: true, now: t.assignee, closed: +!!o.onlyMine }, o.give);
   }));
   box.addEventListener('change', async (e) => { if (!e.target.matches('[data-task-done]')) return; focus = e.target.closest('[data-task]').dataset.task; e.target.disabled = true; await tickTask(e.target); e.target.disabled = false; });
   // A redraw of the screen under the keyboard: it comes back to the same task.

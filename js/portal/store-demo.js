@@ -742,7 +742,7 @@ export const store = {
   },
   async markFullReply(id, on = true) { const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { (s.mailLog ||= []).unshift({ tid: demoStates(s).get(id).thread_id, at: now(), actor: u.full_name, kind: 'full_reply', data: { on } }); m.full_reply = on; } save(s); },
   async mailThreadLog(tid) { const s = load(); needStaff(s); return (s.mailLog || []).filter((x) => x.tid === tid); },
-  async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
+  async mailAccounts() { const s = load(), u = needStaff(s), box = (address, mode, personal) => ({ address, mode, last_run_at: now(), last_error: null, personal, mine: personal && u.email.toLowerCase() === address, shared: !personal || !!s.mailShared }); return [box('contact@brickandpane.co.uk', 'all', false), box('kate@brickandpane.co.uk', 'known', true)]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; m.auto_off = false; save(s); } },
   // As in the live store: [{ id, project_id, auto_off }], also the way back for an undo.
   async fileMail(rows) {
