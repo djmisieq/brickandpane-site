@@ -14,6 +14,8 @@ const ok = ({ data, error }) => {
   if (error) throw new Error(OFFLINE.test(error.message) ? 'We can’t reach the portal right now. Check your connection and try again.' : error.message);
   return data;
 };
+// A change to a row that somebody has removed meanwhile changes nothing, and the server says nothing about it: said here.
+const there = (rows) => { if (!rows?.length) throw new Error('It is not there any more: somebody has removed it. Nothing was changed.'); };
 // Whole tables read once and shared (BP-R4-54: people and companies were read four times for one project page).
 // The live channel forgets them when they change; a minute at most otherwise.
 const memo = new Map();
@@ -46,32 +48,38 @@ const subscribe = () => {
 };
 // A safety net under the live channel (BP-R4-43/44): every 15 s, and on coming back to the tab, a cheap look at the
 // bell; when it changed, the page redraws. A missed live event costs at most 15 s, not a reload.
-let noteSig = null, noteTimer = null;
+let noteSig = null, noteTimer = null, awayAt = 0;
+const opened = Date.now();
 const noteCheck = async () => {
   if (document.hidden || !listeners.size) return;
   try {
     const { data: { session } } = await sb.auth.getSession(); const uid = session?.user?.id; if (!uid) return;
     // The newest email too: one from a stranger rings no bell (a client's account simply gets no row).
     const [{ data, count }, { data: mail }] = await Promise.all([
-      sb.from('notifications').select('id, read_at', { count: 'exact' }).eq('user_id', uid).is('read_at', null).order('created_at', { ascending: false }).limit(1),
-      sb.from('mail_messages').select('id').order('created_at', { ascending: false }).limit(1),
+      sb.from('notifications').select('id, read_at, created_at', { count: 'exact' }).eq('user_id', uid).is('read_at', null).order('created_at', { ascending: false }).limit(1),
+      sb.from('mail_messages').select('id, created_at').order('created_at', { ascending: false }).limit(1),
     ]);
     const sig = `${count}|${data?.[0]?.id || ''}|${mail?.[0]?.id || ''}`;
-    if (noteSig !== null && sig !== noteSig) emit();
+    // The first look comes after the screen has been read: only what is newer than that is news.
+    if (noteSig !== null ? sig !== noteSig : [data?.[0], mail?.[0]].some((x) => Date.parse(x?.created_at) > opened)) emit();
     noteSig = sig;
   } catch { /* offline: the banner says so */ }
 };
 const watchNotes = () => {
   if (noteTimer) return;
-  noteTimer = setInterval(noteCheck, 15000); noteCheck();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { noteSig = noteSig === null ? null : `${noteSig}~`; noteCheck(); } });
+  noteTimer = setInterval(noteCheck, 15000); setTimeout(noteCheck, 5000); // not among the questions of the first screen
+  // Back in the tab: after a real break everything is read again (a sleeping phone hears nothing), after a glance elsewhere only when the bell changed.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { awayAt = Date.now(); return; } if (noteSig !== null && Date.now() - awayAt > 60e3) noteSig = `${noteSig}~`; noteCheck(); });
 };
 // UX audit 27.11.2026: the signed-in user comes from the local session (no request per redraw); the first read of
 // a page load still asks the server once, so a revoked session is noticed. Data access is checked by RLS either way.
 let checked = false, meCache = null, meAsked = null;
+// "We could not ask" is not "signed out": without a connection an old key cannot be renewed, and the library then answers
+// with nobody. Taken for a sign-out, that sent people to the sign-in page in the middle of a letter (26.12.2026).
+const asked = (error) => { if (error && (error.name === 'AuthRetryableFetchError' || OFFLINE.test(error.message))) ok({ error: { message: 'Failed to fetch' } }); };
 const authUser = async () => {
-  if (!checked) { checked = true; return sb.auth.getUser(); }
-  const { data: { session } } = await sb.auth.getSession();
+  if (!checked) { const r = await sb.auth.getUser(); asked(r.error); checked = true; return r; }
+  const { data: { session }, error } = await sb.auth.getSession(); if (!session) asked(error);
   return { data: { user: session?.user ?? null } };
 };
 // Only another person, or nobody, is news to the screen. The library also speaks when the page starts, when it renews the
@@ -283,7 +291,7 @@ export const store = {
   },
   async setTaskDone(id, done) {
     const me = (await authUser()).data.user?.id ?? null;
-    ok(await sb.from('tasks').update({ done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }).eq('id', id)); emit();
+    there(ok(await sb.from('tasks').update({ done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }).eq('id', id).select('id'))); emit();
   },
   // The owner's dashboard: every figure from one function (migration 0043, staff only).
   async ownerDashboard(days = 90) { return ok(await sb.rpc('owner_dashboard', { days })); },
@@ -319,7 +327,7 @@ export const store = {
   async deleteTask(id) { ok(await sb.from('tasks').delete().eq('id', id)); emit(); },
   // Projects audit 26.11.2026 (migrations 0049/0050): moving things between projects, people on a project, the log,
   // an enquiry joining a project, merging duplicates, bookings and the stage playbook.
-  async updateTask(id, patch) { const allowed = {}; ['title', 'note', 'due_on', 'assignee_id', 'project_id', 'request_id'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; }); ok(await sb.from('tasks').update(allowed).eq('id', id)); emit(); },
+  async updateTask(id, patch) { const allowed = {}; ['title', 'note', 'due_on', 'assignee_id', 'project_id', 'request_id'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; }); there(ok(await sb.from('tasks').update(allowed).eq('id', id).select('id'))); emit(); },
   async moveCost(id, pid) { ok(await sb.from('supplier_quotes').update({ project_id: pid }).eq('id', id)); emit(); },
   // On site (0058): one checklist item at a time; handover records (staff only).
   async tickChecklist(id, item, done) { const out = ok(await sb.rpc('tick_checklist', { task: id, item, done })); emit(); return out; },
@@ -357,7 +365,7 @@ export const store = {
   },
   async saveBooking({ id = null, ...b }) {
     const row = { kind: b.kind, starts_on: b.starts_on, ends_on: b.ends_on || b.starts_on, crew_company_id: b.crew_company_id || null, staff_id: b.staff_id || null, note: b.note || '' };
-    const made = id ? (ok(await sb.from('project_bookings').update(row).eq('id', id)), id) : ok(await sb.from('project_bookings').insert({ ...row, project_id: b.project_id }).select('id').single())?.id;
+    const made = id ? (there(ok(await sb.from('project_bookings').update(row).eq('id', id).select('id'))), id) : ok(await sb.from('project_bookings').insert({ ...row, project_id: b.project_id }).select('id').single())?.id;
     emit(); return made; // for Undo
   },
   async deleteBooking(id) { ok(await sb.from('project_bookings').delete().eq('id', id)); emit(); },
@@ -409,9 +417,9 @@ export const store = {
     ok(await sb.rpc('mark_mail_read', { ids: list, on_off: !!on }));
     if (!quiet) emit();
   },
-  async setMailAssignee(ids, assigneeId) {
-    const list = [].concat(ids).filter(Boolean);
-    if (list.length) ok(await sb.from('mail_messages').update({ assignee_id: assigneeId || null }).in('id', list));
+  // free: only the emails nobody answers yet, so a colleague who took them a second ago keeps them.
+  async setMailAssignee(ids, assigneeId, { free = false } = {}) {
+    for (const some of hundreds([].concat(ids).filter(Boolean))) { const q = sb.from('mail_messages').update({ assignee_id: assigneeId || null }).in('id', some); ok(await (free ? q.is('assignee_id', null) : q)); }
     emit();
   },
   async mailReplying(threadKey, on = true) {
@@ -467,7 +475,13 @@ export const store = {
   // warning when the copy in the mailbox's Sent folder could not be saved (the mail is sent anyway).
   async sendMail(payload) {
     const { data, error } = await sb.functions.invoke('mail-send', { body: payload });
-    if (error) { let msg = error.message; try { msg = (await error.context?.json())?.error || msg; } catch { /* plain */ } throw new Error(msg); }
+    if (error) {
+      let msg = ''; try { msg = (await error.context?.json())?.error || ''; } catch { /* no words of ours in it */ }
+      if (msg) throw new Error(msg);
+      // No answer (the connection dropped, a gateway gave up): it may have gone. The same press keeps its number (0085), so
+      // pressing Send again never makes a second email.
+      throw Object.assign(new Error('No answer came back, so this email may have gone already. Press Send again: the same email never goes twice. If you change it first, check the Sent folder in Zimbra.'), { lost: true });
+    }
     if (data?.error) throw Object.assign(new Error(data.error), { unclear: !!data.unclear });
     if (!data?.conflict) emit();
     return data; // { conflict }: somebody else is on this email, nothing was sent (0084)
@@ -515,7 +529,7 @@ export const store = {
   // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
   async unpinMail(ids) { ok(await sb.from('mail_messages').update({ project_id: null, auto_off: true }).in('id', [].concat(ids))); emit(); },
   async archiveMail(ids, on = true) { const at = on ? new Date().toISOString() : null; for (const some of hundreds([].concat(ids))) ok(await sb.from('mail_messages').update({ archived_at: at }).in('id', some)); emit(); },
-  async mailSettings() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle(); return data || { signature: '', templates: [] }; },
+  async mailSettings() { const { data: { user } } = await authUser(); const data = ok(await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle()); /* a failure is not an empty signature: saved, it would wipe the real one */ return data || { signature: '', templates: [] }; },
   async saveMailSettings({ signature = '', templates = [] }) { const { data: { user } } = await authUser(); ok(await sb.from('mail_settings').upsert({ user_id: user.id, signature, templates, updated_at: new Date().toISOString() })); },
   // Every email being written (0090): { id, data, version, writer, updated_at }; the one draft of 0069 is among them.
   async listMailDrafts() { return ok(await sb.rpc('mail_drafts_mine')) || []; },
@@ -530,7 +544,7 @@ export const store = {
   async listSpamSenders() { const { data, error } = await sb.rpc('mail_spam_list'); return error ? [] : data || []; },
   async listMailContacts() { return ok(await sb.from('mail_contacts').select('*').order('match')); },
   async addMailContact({ match, kind, label, project_id }) { const row = ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id }).select('id').single()); emit(); return row?.id; },
-  async updateMailContact(id, patch) { ok(await sb.from('mail_contacts').update(patch).eq('id', id)); emit(); }, // kind, label, project_id: the address itself stays
+  async updateMailContact(id, patch) { there(ok(await sb.from('mail_contacts').update(patch).eq('id', id).select('id'))); emit(); }, // kind, label, project_id: the address itself stays
   async deleteMailContact(id) { ok(await sb.from('mail_contacts').delete().eq('id', id)); emit(); },
   async listMailKeywords(pid) { return ok(await sb.from('mail_keywords').select('id, keyword').eq('project_id', pid).order('keyword')); },
   async addMailKeyword(pid, keyword) { ok(await sb.from('mail_keywords').insert({ project_id: pid, keyword })); emit(); },
@@ -595,14 +609,16 @@ export const store = {
   async listProjects() {
     const me = await this.getUser();
     // In pages, as companies and people are (audit 28.11.2026: past 1000 projects the list was cut without a word).
-    const rows = await every(() => sb.from('projects')
+    // The three questions go together: one after another they held the first screen of Email (26.12.2026).
+    const staff = me?.role === 'staff';
+    const [rows, internal, owners] = await Promise.all([every(() => sb.from('projects')
       .select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`)
-      .order('updated_at', { ascending: false }).order('id'));
-    if (me?.role === 'staff') {
-      const internal = await every(() => sb.from('project_internal').select('*').order('project_id'));
+      .order('updated_at', { ascending: false }).order('id')),
+    staff ? every(() => sb.from('project_internal').select('*').order('project_id')) : [],
+    // Both owners (0076). Without the migration the list works as before, with the account manager alone.
+    staff ? every(() => sb.from('project_owners').select(`project_id, staff:profiles(${PROFILE})`).order('assigned_at').order('project_id').order('staff_id')).catch(() => []) : []]);
+    if (staff) {
       const map = Object.fromEntries(internal.map((i) => [i.project_id, i]));
-      // Both owners (0076). Without the migration the list works as before, with the account manager alone.
-      const owners = await every(() => sb.from('project_owners').select(`project_id, staff:profiles(${PROFILE})`).order('assigned_at').order('project_id').order('staff_id')).catch(() => []);
       const shared = new Map();
       owners.forEach((o) => { if (o.staff) shared.set(o.project_id, [...(shared.get(o.project_id) || []), o.staff]); });
       rows.forEach((r) => { r.internal = map[r.id]; r.owners = shared.get(r.id) || []; });

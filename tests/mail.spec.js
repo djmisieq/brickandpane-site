@@ -91,7 +91,7 @@ test('mail client: queue, mailbox, folder and search narrow the list', async ({ 
   await expect(rows).toHaveCount(1); // the thread with Anna ends with our reply
   await rows.filter({ hasText: 'Offer for frames' }).click();
   await page.locator('[data-mx-handled]').click();
-  await expect(page.locator('.toast').last()).toContainText('no reply needed');
+  await expect(page.locator('.toast').last()).toContainText('No reply needed. A new email brings it back.');
   // It was the last one: the list is back by itself, on a phone too (mail-next.js).
   await expect(page.locator('#mx-subj')).toHaveCount(0);
   await expect(page.locator('.mx-none')).toContainText('Nobody is waiting for us.');

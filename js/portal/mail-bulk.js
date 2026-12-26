@@ -26,12 +26,15 @@ export const bulkBusy = () => jobs > 0; // the list is drawn once, after the las
 // that went through, so Undo is right also when the rest failed.
 const each = (ts) => ts.map((t) => [t]);
 const some = (n) => (ts) => Array.from({ length: Math.ceil(ts.length / n) }, (_, i) => ts.slice(i * n, (i + 1) * n)); // one call takes many
-const fileOn = async (ts, p, did) => { const was = whereNow(ts).filter((r) => r.project_id !== p.id), ids = new Set(was.map((r) => r.id)); if (!was.length) return; await store.fileMail(goesTo(ts, p).filter((r) => ids.has(r.id))); did(() => store.fileMail(was)); };
+// The server takes a hundred emails in one request. Each hundred has its own way back at once: when the second one fails,
+// Undo still covers the first (it was changed, and nothing on the screen said so).
+const parts = async (list, go) => { for (const x of some(100)(list)) await go(x); };
+const fileOn = (ts, p, did) => { const to = new Map(goesTo(ts, p).map((r) => [r.id, r])); return parts(whereNow(ts).filter((r) => r.project_id !== p.id), async (was) => { await store.fileMail(was.map((r) => to.get(r.id))); did(() => store.fileMail(was)); }); };
 const outside = (t) => (t.sender ? t.sender.from_addr.toLowerCase() : '');
 const group = (list, key) => [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map()).values()];
 const ACTS = {
   done: {
-    can: (t) => rules.canDone(t), why: 'nobody is waiting for an answer there', said: (n) => tr('{n} conversations closed: no reply needed.', { n }),
+    can: (t) => rules.canDone(t), why: 'nobody is waiting for an answer there', said: (n) => tr('{n} conversations: no reply needed.', { n }),
     run: async ([t], _, did) => { for (const m of rules.toClose(t)) { await store.markMailHandled(m.id, true); did(() => store.markMailHandled(m.id, false)); } },
   },
   later: {
@@ -63,11 +66,11 @@ const ACTS = {
   },
   archive: {
     can: (t) => !t.archived && !t.spam, why: 'in the archive already, or in Spam', said: (n) => tr('{n} conversations archived in the CRM. Nothing moves in Zimbra.', { n }),
-    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.archived_at).map((m) => m.id)); await store.archiveMail(ids, true); did(() => store.archiveMail(ids, false)); },
+    units: some(25), run: (ts, _, did) => parts(ts.flatMap((t) => t.ms.filter((m) => !m.archived_at).map((m) => m.id)), async (ids) => { await store.archiveMail(ids, true); did(() => store.archiveMail(ids, false)); }),
   },
   hide: {
     can: (t) => !t.projects.length && !t.dismissed && !t.spam, why: 'on a project, or hidden already', said: (n) => tr('{n} conversations are not for the CRM: hidden from the queues, still in All email.', { n }),
-    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.dismissed).map((m) => m.id)); await store.dismissMail(ids, true); did(() => store.dismissMail(ids, false)); },
+    units: some(25), run: (ts, _, did) => parts(ts.flatMap((t) => t.ms.filter((m) => !m.dismissed).map((m) => m.id)), async (ids) => { await store.dismissMail(ids, true); did(() => store.dismissMail(ids, false)); }),
   },
   // Who the sender is: a supplier with the whole company, the others by the address.
   kind: {
@@ -130,7 +133,7 @@ async function act(kind, list, arg = null, { single = false, after = null, undon
 async function back(list) {
   toast(tr('Undoing…'));
   const left = await takeBack(list);
-  toast(left.length ? tr('Not everything could be undone: {n} of {all} changes stayed.', { n: left.length, all: list.length }) : tr('Undone: everything is as it was.'), { tone: left.length ? 'error' : 'ok', undo: left.length ? () => back(left) : null });
+  toast(left.length ? tr('Not everything could be undone: {n} of {all} changes stayed.', { n: left.length, all: list.length }) : tr('Undone.'), { tone: left.length ? 'error' : 'ok', undo: left.length ? () => back(left) : null });
   await settle([], -1);
 }
 // The list is read again after the last job; until then its rows stay locked, so nothing is decided on old facts.
@@ -166,7 +169,7 @@ function choose(kind, ts, from, o) {
     $('form', d).addEventListener('submit', (e) => { e.preventDefault(); go(new Date(`${e.target.on.value}T08:00`)); });
     $('.mxp-o', d).focus();
   } else if (kind === 'owner') {
-    handOver(from, { team: ctx.team, me: ctx.me, one: ts.length === 1, now: ts.length === 1 ? ts[0].assignee : null }, (id, word) => act('owner', ts, id || null, { ...o, word }));
+    handOver(from, { team: ctx.team, me: ctx.me, one: ts.length === 1, closed: ts.filter(rules.onlyMine).length, of: ts.length, now: ts.length === 1 ? ts[0].assignee : null }, (id, word) => act('owner', ts, id || null, { ...o, word }));
   } else {
     const only = ts.length === 1 ? ts[0].projects : [];
     pickProject(from, (p) => act('project', ts, p, o), only.length === 1 ? only : []);
@@ -204,7 +207,7 @@ export const bulkHead = (n, filters, view) => `<div class="mx-lh">${n ? `<label 
     ${view}${n ? '<button type="button" class="btn btn-sm btn-ghost mx-lh-pick" data-mx-pick></button><span class="visually-hidden" role="status" data-mx-said></span>' : ''}</div>`;
 // On a row: the tick in place of the initials, the quick actions over the date (a computer) or "⋯" (a touch screen).
 // They join the Tab order only on the row that has the focus: 58 rows must not mean 300 stops.
-const quick = (t, me) => [rules.canDone(t) && ['done', 'No reply needed', MI.done], ACTS.later.can(t) && ['later', 'Put off…', ICON.clock], !t.spam && me && (t.assignee === me ? ['owner', 'Who answers…', MI.person] : ['me', 'Take it', MI.person]), !t.spam && ['project', t.projects.length ? 'Move to project' : 'Pin to project', MI.pin]].filter(Boolean);
+const quick = (t, me) => [rules.canDone(t) && ['done', 'No reply needed', MI.done], ACTS.later.can(t) && ['later', 'Put off…', ICON.clock], !t.spam && me && (t.assignee === me ? ['owner', 'Who answers…', MI.person] : ['me', 'Take it', MI.person]), !t.spam && ['project', t.projects.length ? 'Move to project' : 'File on project', MI.pin]].filter(Boolean);
 const aboutOf = (t) => [t.people.join(', '), t.subject || tr('(no subject)')].join(': ');
 // The buttons of a row are made when the pointer or the keyboard comes to it: in 180 rows they were a third of the page.
 function fill(li) {

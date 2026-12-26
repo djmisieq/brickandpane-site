@@ -338,7 +338,7 @@ export const store = {
     save(s); return t.id;
   },
   async updateTask(id, patch) {
-    const s = load(); needStaff(s); const t = (s.tasks || []).find((x) => x.id === id); if (!t) return;
+    const s = load(); needStaff(s); const t = (s.tasks || []).find((x) => x.id === id); if (!t) throw new Error('It is not there any more: somebody has removed it. Nothing was changed.');
     const before = { ...t };
     ['title', 'note', 'due_on', 'assignee_id', 'project_id', 'request_id'].forEach((k) => { if (k in patch) t[k] = patch[k]; });
     if (t.project_id !== before.project_id) { log(s, t.project_id, 'task', id, 'project_id', before.project_id, t.project_id); if (before.project_id && t.project_id) log(s, before.project_id, 'task', id, 'project_id', before.project_id, t.project_id); }
@@ -356,7 +356,7 @@ export const store = {
     const row = { id: uid(), project_id: pid, checks: rec.checks || [], snags: rec.snags || [], notes: rec.notes || '', signed_name: rec.signed_name || '', signature: rec.signature || null, signed_on: rec.signed_on || null, document_id: null, created_by: me, created_at: now() };
     s.handovers.push(row); log(s, pid, 'handover', row.id, 'added', null, [row.signed_name, row.signed_on].join(' · ')); save(s); return row;
   },
-  async setTaskDone(id, done) { const s = load(); needStaff(s); const t = (s.tasks || []).find((x) => x.id === id); if (t) { t.done_at = done ? now() : null; t.done_by = done ? (needStaff(s).id) : null; save(s); } },
+  async setTaskDone(id, done) { const s = load(); needStaff(s); const t = (s.tasks || []).find((x) => x.id === id); if (t) { t.done_at = done ? now() : null; t.done_by = done ? (needStaff(s).id) : null; save(s); } else throw new Error('It is not there any more: somebody has removed it. Nothing was changed.'); },
   // The owner's dashboard in demo mode: the same figures as owner_dashboard (migration 0043), from this browser's data.
   // The server search of the live CRM (0057), over the demo's notes, messages, openings and tasks.
   async search(q) {
@@ -514,6 +514,7 @@ export const store = {
     const row = { kind: b.kind || 'install', starts_on: b.starts_on, ends_on: b.ends_on || b.starts_on, crew_company_id: b.crew_company_id || null, staff_id: b.staff_id || null, note: b.note || '' };
     if (!row.starts_on || row.ends_on < row.starts_on) throw new Error('The end date cannot be before the start.');
     const old = id && s.bookings.find((x) => x.id === id); let made = id;
+    if (id && !old) throw new Error('It is not there any more: somebody has removed it. Nothing was changed.');
     if (old) { Object.assign(old, row, { updated_at: now() }); log(s, old.project_id, 'booking', id, 'starts_on', null, row.starts_on); }
     else { const nb = { id: uid(), project_id: b.project_id, ...row, created_by: sessionId(), created_at: now() }; s.bookings.push(nb); made = nb.id; log(s, b.project_id, 'booking', nb.id, 'added', null, `${row.kind} · ${row.starts_on}`); }
     save(s); return made;
@@ -741,7 +742,7 @@ export const store = {
   },
   async markFullReply(id, on = true) { const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { (s.mailLog ||= []).unshift({ tid: demoStates(s).get(id).thread_id, at: now(), actor: u.full_name, kind: 'full_reply', data: { on } }); m.full_reply = on; } save(s); },
   async mailThreadLog(tid) { const s = load(); needStaff(s); return (s.mailLog || []).filter((x) => x.tid === tid); },
-  async mailAccounts() { return [{ address: 'contact@brickandpane.co.uk', mode: 'all', last_run_at: now(), last_error: null }, { address: 'kate@brickandpane.co.uk', mode: 'known', last_run_at: now(), last_error: null }]; },
+  async mailAccounts() { const s = load(), u = needStaff(s), box = (address, mode, personal) => ({ address, mode, last_run_at: now(), last_error: null, personal, mine: personal && u.email.toLowerCase() === address, shared: !personal || !!s.mailShared }); return [box('contact@brickandpane.co.uk', 'all', false), box('kate@brickandpane.co.uk', 'known', true)]; },
   async assignMail(id, project_id) { const s = load(); needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id); if (m) { if (m.project_id !== project_id) { log(s, project_id, 'mail', id, 'project_id', m.project_id, project_id); if (m.project_id) log(s, m.project_id, 'mail', id, 'project_id', m.project_id, project_id); } m.project_id = project_id; m.auto_off = false; save(s); } },
   // As in the live store: [{ id, project_id, auto_off }], also the way back for an undo.
   async fileMail(rows) {
@@ -750,7 +751,7 @@ export const store = {
     save(s);
   },
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
-  async setMailAssignee(ids, assigneeId) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
+  async setMailAssignee(ids, assigneeId, { free = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null) && !(free && m.assignee_id)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
   async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
   async listMailReplying() { const s = load(); const u = needStaff(s); const since = Date.now() - 3 * 60e3; return (s.mailReplying || []).filter((r) => Date.parse(r.at) >= since && r.user_id !== u.id).map((r) => ({ ...r, name: s.users.find((x) => x.id === r.user_id)?.full_name || '' })); },
   onReplying(cb) { const on = (e) => { if (e.key === KEY) cb(); }; addEventListener('storage', on); return () => removeEventListener('storage', on); },
@@ -820,7 +821,7 @@ export const store = {
   async listSpamSenders() { const s = load(); needStaff(s); demoMail(s); return Object.entries(s.mailSpam || {}).map(([a, v]) => ({ addr: a, ...v, n: s.mail.filter((m) => m.spam_at && m.from_addr.toLowerCase() === a).length })).sort((x, y) => y.since.localeCompare(x.since)); },
   async listMailContacts() { const s = load(); needStaff(s); demoMail(s); return [...s.mailContacts]; },
   async addMailContact(c) { const s = load(); needStaff(s); demoMail(s); if (s.mailContacts.some((x) => x.match === c.match)) throw new Error('That contact is already there.'); const row = { id: uid(), ...c, created_at: now() }; s.mailContacts.push(row); save(s); return row.id; },
-  async updateMailContact(id, patch) { const s = load(); needStaff(s); const c = (s.mailContacts || []).find((x) => x.id === id); if (c) { Object.assign(c, patch); save(s); } },
+  async updateMailContact(id, patch) { const s = load(); needStaff(s); const c = (s.mailContacts || []).find((x) => x.id === id); if (c) { Object.assign(c, patch); save(s); } else throw new Error('It is not there any more: somebody has removed it. Nothing was changed.'); },
   async deleteMailContact(id) { const s = load(); needStaff(s); s.mailContacts = (s.mailContacts || []).filter((x) => x.id !== id); save(s); },
   async listMailKeywords(pid) { const s = load(); needStaff(s); return (s.mailKeywords || []).filter((k) => k.project_id === pid); },
   async addMailKeyword(pid, keyword) { const s = load(); needStaff(s); s.mailKeywords ||= []; if (s.mailKeywords.some((k) => k.project_id === pid && k.keyword.toLowerCase() === keyword.toLowerCase())) throw new Error('That keyword is already there.'); s.mailKeywords.push({ id: uid(), project_id: pid, keyword }); save(s); },

@@ -34,7 +34,7 @@ export function afterHtml(d, { asks, files, waits, project, taskTitle }) {
       <div class="ma-more" ${a.stage ? '' : 'hidden'}><label for="ma-due">${tr('Next update by')}</label><input type="date" id="ma-due" name="due" value="${esc(a.due || day(p.due_at))}"><label class="consent"><input type="checkbox" name="visible" ${a.visible ? 'checked' : ''}> <span>${tr('Visible to client in the portal')}</span></label><input type="hidden" name="note" value=""><p class="hint" data-stage-preview></p><p class="hint" data-stage-tasks></p></div></form>` : '';
   const task = `<div class="ma-i ma-task"><label><input type="checkbox" id="ma-task" ${a.task ? 'checked' : ''}><span>${tr('Add a task')}</span></label>
       <div class="ma-more" ${a.task ? '' : 'hidden'}><label class="visually-hidden" for="ma-title">${tr('What needs doing')}</label><input id="ma-title" maxlength="300" autocomplete="off" value="${esc(a.title || taskTitle)}"><label for="ma-by">${tr('By')}</label><input type="date" id="ma-by" value="${esc(a.by || nextWorkday())}"></div></div>`;
-  return `<section class="ma" data-ma aria-labelledby="ma-h"><h3 id="ma-h">${tr('After sending')}</h3>${move}<div class="ma-row">${remind}${stage}${task}</div></section>`;
+  return `<section class="ma" data-ma aria-labelledby="ma-h"><h3 id="ma-h">${tr('After sending')}</h3>${move}<div class="ma-row">${remind}<details class="ma-also" ${a.stage || a.task ? 'open' : ''}><summary>${tr(p ? 'Stage or a task…' : 'A task…')}</summary>${stage}${task}</details></div></section>`;
 }
 
 export function bindAfter(root, d, { project, save }) {
@@ -49,7 +49,7 @@ export function bindAfter(root, d, { project, save }) {
   f.addEventListener('submit', (e) => e.preventDefault());
   // What the client sees and which tasks start, by the helpers of the stage dialog: the same words, the same rules.
   let got = null;
-  const facts = () => (got ||= Promise.all([store.listTasks ? store.listTasks({ projectId: project.id }) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.getUser()]).then(([tasks, staff, user]) => ({ tasks, staff, user })));
+  const facts = () => (got ||= Promise.all([store.listTasks ? store.listTasks({ projectId: project.id }) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.getUser()]).then(([tasks, staff, user]) => ({ tasks, staff, user })).catch((err) => { got = null; throw err; }));
   const show = () => { $('.ma-more', f).hidden = !f.stage.value; if (f.stage.value) facts().then((x) => stagePreview(project, f, x)).catch(() => {}); };
   f.addEventListener('change', (e) => { if (e.target === f.stage) stageDue(f); Object.assign(a, { stage: f.stage.value, due: f.stage.value ? f.due.value : '', visible: f.visible.checked }); show(); save(); });
   if (f.stage.value) show();

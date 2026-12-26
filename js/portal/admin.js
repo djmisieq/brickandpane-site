@@ -7,7 +7,7 @@ const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral
 import { tr } from './i18n.js';
 import { route, renderAppBar } from './ui.js';
 import { quotesView, sentQuotes, findQuotes } from './quotes.js';
-import { mailView, mailCounts, waitingNow, waitingThreads, knowContacts, byTurn, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
+import { mailView, mailAhead, mailCounts, waitingNow, waitingThreads, knowContacts, byTurn, portalHref, portalLate, portalKind, mailDownHtml, mailFailedHtml } from './mail.js';
 import { untoldText } from './tell.js';
 import { loadTasks, tasksBox, bindTasks, taskDue, taskLate, taskTitle, mailOf, plainNote } from './tasks.js';
 import { dashboardView, SOURCES } from './dashboard.js';
@@ -110,8 +110,10 @@ async function draw(fromStore) {
     if (app === page) render.title = document.title; else if (render.title) document.title = render.title;
   }
 }
+const sorry = (app, e) => { const gone = /not found|coerce|uuid/i.test(String(e?.message || '')); app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e?.message) || tr('Something went wrong. Please try again.'))} ${gone ? `<a class="btn btn-sm btn-ghost" href="#/board">${tr('Back to projects')}</a>` : `<button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button>`}</p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); };
 async function drawInto(app, fromStore) {
-  user = await store.getUser();
+  // No connection is not a sign-out: a live redraw leaves the screen as it is, a new screen says why it is empty.
+  try { user = await store.getUser(); } catch (e) { if (!fromStore) sorry(app, e); return; }
   if (!user) {
     // Preserve CRM actions, filters and project tabs when a session expires.
     const dest = /^#\/[\w/-]*(?:\?[\w-]+=[\w.-]*(?:&[\w-]+=[\w.-]*)*)?$/.test(location.hash) ? location.hash : '';
@@ -124,6 +126,8 @@ async function drawInto(app, fromStore) {
   const focused = document.activeElement?.id;
   // The app bar is drawn again on every update: what someone is typing in its search must survive that.
   const gq = $('#crm-gq', bar), typed = gq ? { v: gq.value, focus: document.activeElement === gq, at: gq.selectionStart } : null;
+  // Email is the first screen: its questions go out together with the bell's, not after them (26.12.2026).
+  if (/^$|^mail$/.test(route().name)) mailAhead();
   await renderAppBar(bar, user, 'admin', () => {
     bindSearch(fromStore ? typed : null);
     // UX audit U1: "+ New" and the palette button sit in the app bar on every view.
@@ -166,10 +170,11 @@ async function drawInto(app, fromStore) {
     else if (r.name === 'automations') await automationsView(app);
     else if (r.name === 'inbox') await inboxView(app);
     else if (r.name === 'timeline') await timelineView(app);
-    else if (r.name === 'mail') await mailView(app, viewSwitch('mail', await listRequests()));
+    else if (r.name === 'mail') await mailView(app, '');
     else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list', app);
     else await today(app); // an address the CRM does not know
-  } catch (e) { const gone = /not found|coerce|uuid/i.test(String(e?.message || '')); app.innerHTML = `<div class="container-wide section-tight"><p class="callout tone-danger" role="alert">${esc(tr(e?.message) || tr('Something went wrong. Please try again.'))} ${gone ? `<a class="btn btn-sm btn-ghost" href="#/board">${tr('Back to projects')}</a>` : `<button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button>`}</p></div>`; $('[data-retry]', app)?.addEventListener('click', () => render()); }
+  } catch (e) { sorry(app, e); }
+  if (r.name === 'mail') newEnquiries();
   if (app !== page) return;
   Object.entries(keep).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (dirty.has(id) || (!el.value && el.tagName !== 'SELECT'))) { el.value = v; if (dirty.has(id)) el.dataset.dirty = '1'; } });
   // A box someone ticked (e.g. tell the client) stays ticked through a live redraw.
@@ -419,7 +424,15 @@ const NAV = [
   ['enquiries', '#/enquiries', 'Enquiries', 0], ['site', '#/site', 'On site', 0], ['companies', '#/companies', 'Companies', 0], ['quotes', '#/quotes', 'Quotes', 0], ['purchases', '#/purchases', 'Purchases', 0], ['owner', '#/owner', 'Dashboard', 0], ['automations', '#/automations', 'Automations', 0],
 ];
 const NAV_OF = { list: 'board', p: 'board', company: 'companies', people: 'companies', playbook: 'automations', timeline: 'calendar', handover: 'site' };
-let side = null, navWaits = null, navRequest = 0;
+let side = null, navWaits = null, navRequest = 0, navFresh = 0;
+// New enquiries, on Enquiries and on More: the menu does not wait for them (the first screen of Email stood behind this
+// question); drawn from the last count and corrected when the new one is in.
+const freshMarks = () => {
+  const li = $('.side-list a[href="#/enquiries"]', side), more = $('[data-more]', side); if (!li) return;
+  $('.seg-count', li)?.remove(); $('.side-dot', more)?.remove();
+  if (navFresh) { li.insertAdjacentHTML('beforeend', `<span class="seg-count">${navFresh}</span>`); more.insertAdjacentHTML('beforeend', '<span class="side-dot" aria-hidden="true"></span>'); }
+};
+const newEnquiries = () => listRequests(true).then((l) => { navFresh = l.filter((x) => x.status === 'new').length; if (side) freshMarks(); }).catch(() => {});
 async function sideNav(r) {
   if (!side) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
@@ -447,21 +460,21 @@ async function sideNav(r) {
     navWaits = { failed: true };
     badge();
   });
-  const fresh = (await listRequests()).filter((x) => x.status === 'new').length;
+  if (r.name !== 'mail') newEnquiries(); // on Email once the emails are there
   r = route(); // where they are now, not where they were when this began
   const on = NAV_OF[r.name] ?? r.name;
   const lang = document.querySelector('.site-header .lang-switch')?.outerHTML || '';
   const brand = document.querySelector('.site-header .brand-mark')?.outerHTML || '';
   side.innerHTML = `<a class="side-brand" href="#/mail">${brand}<span>${tr('Brick & Pane CRM')}</span></a>
-    <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span>${id === 'enquiries' && fresh ? `<span class="seg-count">${fresh}</span>` : ''}</a></li>`).join('')}
-      <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span>${fresh ? '<span class="side-dot" aria-hidden="true"></span>' : ''}</button></li></ul>
+    <ul class="side-list">${NAV.map(([id, href, label, main]) => `<li class="${main ? 'is-main' : ''}"><a href="${on === 'board' && id === 'board' && r.name === 'list' ? '#/list' : href}" class="${on === id ? 'is-on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id] || ''}<span class="side-t">${tr(label)}</span></a></li>`).join('')}
+      <li class="side-more-li"><button type="button" class="side-more" data-more aria-controls="side-nav" aria-expanded="${side.classList.contains('is-more')}">${ICON.more}<span class="side-t">${tr('More')}</span></button></li></ul>
     <div class="side-foot">${lang}</div>`;
   // Tab from More into the links it reveals, in the same order as the desktop menu.
   const extras = $$('.side-list > li:not(.is-main):not(.side-more-li)', side);
   extras[0]?.before($('.side-more-li', side));
   $('[data-more]', side).setAttribute('aria-controls', extras.map((li, i) => (li.id = `side-extra-${i}`)).join(' '));
   foldButton(side);
-  badge();
+  badge(); freshMarks();
 }
 
 // One search for the whole CRM in the app bar (audit, phase 1): projects, enquiries and quotes at once.

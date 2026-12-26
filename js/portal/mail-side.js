@@ -6,7 +6,7 @@
 // tablet a drawer, on a phone a sheet. The panel's own element moves from one drawing of the screen to the next, so what
 // is typed in it, where it is scrolled to and what has the keyboard survive every refresh.
 import { store } from './store.js';
-import { esc, fmtDate, fmtDay, fmtMoney, fmtGBP, ago, stageBadge, courtLabel, docTitle, decisionLabels, DOC_KINDS, SYSTEMS, $, $$, toast } from './core.js';
+import { esc, fmtDate, fmtDay, fmtMoney, fmtGBP, ago, stageBadge, stageLabel, docTitle, decisionLabels, DOC_KINDS, SYSTEMS, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { invalid } from './flows.js';
@@ -14,12 +14,13 @@ import { money, paidLine, docFileName } from './ui.js';
 import { nextMove, BOOKING_KINDS } from './project.js';
 import { bookSheet, noteOf, titleOf } from './mail-follow.js';
 import { sheet } from './mail-bulk.js';
+import { undoing } from './mail-next.js';
 import { taskTitle, taskLate, tickTask, nextWorkday, isoDay } from './tasks.js';
 import { loadCosts, orderBadge, orderState, sentLine } from './costs.js';
 import { loadProjectCompanies, KINDS as CO_KINDS, PERSON_ROLES } from './companies.js';
 import { MI, OUR, fileBadge, isOffer } from './mail-compose.js';
 import { bindMentions, sheetDrag, stageDialog } from './crm-quick.js';
-import { candidates, theirs, domain, ownersOf } from './mail-crm.js';
+import { best, candidates, theirs, domain, ownersOf, nextStage } from './mail-crm.js';
 
 const KEY = 'bp-mail-side', ROOM = 800; // the conversation needs about 490 px beside a panel of 300
 const LIST = 320, FOLDERS = 192; // the list gives its spare width to the panel
@@ -126,10 +127,10 @@ function drawProject(c, f) {
   const row = o.projects.find((x) => x.id === p.id) || p, owners = ownersOf(row, o.team), closed = ['completed', 'closed'].includes(p.stage), day = today();
   $('#ms-h', c.el).textContent = p.name;
   const fits = t.projects.length > 1 ? t.projects.map((id) => o.projects.find((x) => x.id === id)).filter(Boolean) : [];
-  const court = courtLabel(p.stage, 'staff');
+  const to = nextStage(p);
   put(c, 'head', `${fits.length ? `<div class="ms-pick"><label for="ms-pick">${esc(tr('This conversation fits {n} projects. Shown here:', { n: fits.length }))}</label><select id="ms-pick" data-ms-pick data-k="pick">${fits.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(`${x.ref} · ${x.name}`)}</option>`).join('')}</select></div>` : ''}
     <p class="ms-ref"><a href="#/p/${esc(p.id)}" data-k="project">${esc(p.ref)}</a>${p.location ? ` · ${esc(p.location)}` : ''}</p>
-    <p class="ms-stage">${stageBadge(p.stage, 'staff')}${court ? ` <span class="note">${esc(court)}</span>` : ''} ${change('stage', tr('Change the stage'))}</p>
+    <p class="ms-stage">${stageBadge(p.stage, 'staff')}${to ? btn('next', 'x', ICON.arrow, esc(tr('Next: {who}', { who: stageLabel(to.id, 'staff') }))) : ''}</p>
     ${closed ? '' : nextMove(open || [], d.internal, o.team)}
     <p class="note ms-own">${esc(owners.length ? tr('Looks after the project: {name}', { name: owners.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet'))} ${change('owner', tr('Change who looks after the project'))}</p>`);
 
@@ -198,9 +199,11 @@ function drawSender(c, f) {
     ${per?.job_title ? `<p class="note">${esc(per.job_title)}</p>` : ''}
     <div class="ms-acts">${per?.phone || co?.phone || f.requests[0]?.phone ? tel(per?.phone || co?.phone || f.requests[0].phone) : ''}<span class="ms-addr">${esc(addr)}</span></div>
     ${isNew ? `<p class="note">${esc(dom ? tr('Nobody from @{domain} has written here before.', { domain: dom }) : tr('This address has not written here before.'))}</p>` : ''}`);
-  const guess = o.supplierish(addr);
-  put(c, 'do', `${o.canStart || !contact || !per ? h(tr('Put them where they belong')) : ''}
-    ${o.canStart ? `<div class="ms-acts">${btn('start', 'x', ICON.board, tr('Start a project'), { cls: ' is-main' })}</div>` : ''}${!per ? `<div class="ms-acts">${btn('person', 'x', MI.person, tr(co ? 'Save as a contact at {company}' : 'Save as a contact', { company: esc(co?.name || '') }))}${!co && dom ? btn('company', 'x', ICON.companies, tr('With their company…')) : ''}</div>` : !co && dom ? `<div class="ms-acts">${btn('company', 'x', ICON.companies, tr('Add their company…'))}</div>` : ''}
+  // The strip over the email offers a project to start, or the one that fits; then the other of the two stands here.
+  // A sheet covers that strip, so on a phone the button is here as well.
+  const guess = o.supplierish(addr), start = o.canStart && (mode === 'sheet' || !!best(candidates(c.t, o)));
+  put(c, 'do', `${start || !contact || !per ? h(tr('Put them where they belong')) : ''}
+    ${start ? `<div class="ms-acts">${btn('start', 'x', ICON.board, tr('Start a project'))}</div>` : ''}${!per ? `<div class="ms-acts">${btn('person', 'x', MI.person, tr(co ? 'Save as a contact at {company}' : 'Save as a contact', { company: esc(co?.name || '') }))}${!co && dom ? btn('company', 'x', ICON.companies, tr('With their company…')) : ''}</div>` : !co && dom ? `<div class="ms-acts">${btn('company', 'x', ICON.companies, tr('Add their company…'))}</div>` : ''}
     ${!contact && !guess && store.addMailContact ? `<p class="ms-sub" id="ms-kind">${tr('This is a')}</p><div class="ms-acts" role="group" aria-labelledby="ms-kind">${btn('kind', 'supplier', '', dom ? esc(tr('Supplier: everyone at @{domain}', { domain: dom })) : tr('Supplier'), { data: 'data-kind="supplier"' })}${btn('kind', 'client', '', tr('Client'), { data: 'data-kind="client"' })}${btn('kind', 'other', '', tr('Other'), { data: 'data-kind="other"' })}</div><p class="note">${tr('A supplier’s emails wait for them, not for the client, and start no project.')}</p>` : ''}`);
   put(c, 'projects', ps.length ? `${h(tr('Their projects'))}${some(c, 'projects', ps, 4, (x) => `<li class="ms-pr"><p><a href="#/p/${esc(x.id)}" data-k="p-${esc(x.id)}">${esc(x.ref)}</a> ${esc(x.name)}</p><p>${stageBadge(x.stage, 'staff')}</p>${btn('file', x.id, MI.pin, tr('File here'), { say: `${tr('File here')}: ${x.ref}`, data: `data-pid="${esc(x.id)}"` })}</li>`)}` : '');
   put(c, 'asked', f.requests.length ? `${h(tr('From the website’s form'))}<ul class="ms-l">${f.requests.slice(0, 3).map((r) => `<li class="ms-n"><p><a href="#/enquiries" data-k="r-${esc(r.id)}">${esc(r.ref || tr('Enquiry'))}</a> · ${esc(fmtDate(r.created_at))}</p>${r.message ? `<p class="note">${esc(String(r.message).slice(0, 200))}</p>` : ''}</li>`).join('')}</ul>` : '');
@@ -230,7 +233,7 @@ function build(c) {
 
 // ---------- what a click does ----------
 const failed = (err) => toast(tr(err.message), { tone: 'error' });
-const undo = (run) => () => Promise.resolve().then(run).then(() => toast(tr('Undone.'), { tone: 'ok' })).catch(failed);
+const undo = (run) => undoing()(run);
 function bind(c) {
   const { el } = c;
   el.addEventListener('scroll', () => { if (el.isConnected) c.at = el.scrollTop; }, { passive: true });
@@ -259,7 +262,7 @@ function bind(c) {
         case 'notask': adding(c, false); break;
         case 'open': { const { openViewer } = await import('./viewer.js'), l = facts.d.documents; openViewer(l.map((x) => ({ name: docFileName(x), size: x.size_bytes, load: () => store.documentBlob(x.id) })), Math.max(0, l.indexOf(doc))); break; }
         case 'attach': away(); await o.reply(c.pid, doc); break;
-        case 'stage': { const p = o.projects.find((x) => x.id === c.pid); if (p) stageDialog(p); break; }
+        case 'next': { const p = o.projects.find((x) => x.id === c.pid), to = p && nextStage(p); if (to) stageDialog(p, to.id, { ready: true }); break; }
         case 'owner': owner(c, b); break;
         case 'book': bookSheet(b, t, o, { p: o.projects.find((x) => x.id === c.pid) }); break;
         case 'rebook': { const x = facts.bookings.find((y) => y.id === b.dataset.id); if (x) bookSheet(b, t, o, { p: o.projects.find((y) => y.id === c.pid), b: x }); break; }
@@ -274,8 +277,8 @@ function bind(c) {
         }
         case 'kind': {
           const kind = b.dataset.kind, dom = kind === 'supplier' && domain(c.addr), match = dom ? `@${dom}` : c.addr;
-          await store.addMailContact({ match, kind, label: (facts.company?.name || (dom ? '' : c.name) || '').slice(0, 120), project_id: null });
-          toast(tr(kind === 'supplier' ? 'Marked as a supplier: {who}' : kind === 'client' ? 'Marked as a client: {who}' : 'Marked as other: {who}', { who: match }), { tone: 'ok', undo: undo(async () => { const x = (await store.listMailContacts()).find((y) => y.match === match); if (x) await store.deleteMailContact(x.id); }) });
+          const id = await store.addMailContact({ match, kind, label: (facts.company?.name || (dom ? '' : c.name) || '').slice(0, 120), project_id: null });
+          toast(tr(kind === 'supplier' ? 'Marked as a supplier: {who}' : kind === 'client' ? 'Marked as a client: {who}' : 'Marked as other: {who}', { who: match }), { tone: 'ok', undo: undo(() => store.deleteMailContact(id)) });
           await o.again(); break;
         }
         default:
@@ -294,17 +297,23 @@ function bind(c) {
     } catch (err) { failed(err); } finally { b.disabled = false; }
   });
 }
-// Who looks after the project. With two people on it only the first changes here, and only for a third one: then Undo is exact.
+// Who looks after the project. With two people on it only the first changes here, and only for a third one: then Undo is
+// exact. The second place each person takes and leaves for themselves, as on the project (0076).
 function owner(c, from) {
   const { o } = c, p = o.projects.find((x) => x.id === c.pid); if (!p) return;
   const two = ownersOf(p, o.team).length > 1, was = p.assignee_id || null, can = o.team.filter((u) => u.id !== was && !(two && (p.owners || []).some((x) => x.id === u.id)));
+  const meOn = ownersOf(p, o.team).some((u) => u.id === o.me?.id), self = !o.me || !was || !store.setMyProjectOwnership ? '' : !two && !meOn ? 'on' : two && meOn && was !== o.me.id ? 'off' : '';
   const line = (id, icon, text) => `<button type="button" class="mxp-o" data-own="${esc(id)}">${icon}<span>${esc(text)}</span></button>`;
-  const d = sheet(tr('Who looks after {ref}', { ref: p.ref }), `${two ? `<p class="hint">${esc(tr('In place of {name}. The second person stays.', { name: o.team.find((u) => u.id === was)?.full_name || '' }))}</p>` : ''}${can.map((u) => line(u.id, MI.person, `${u.full_name || u.email}${u.id === o.me?.id ? ` (${tr('me')})` : ''}`)).join('')}${was && !two ? line('', MI.hide, tr('Nobody yet')) : ''}${can.length ? '' : `<p class="hint">${tr('There is nobody else to choose.')}</p>`}`, from);
+  const d = sheet(tr('Who looks after {ref}', { ref: p.ref }), `${two ? `<p class="hint">${esc(tr('In place of {name}. The second person stays.', { name: o.team.find((u) => u.id === was)?.full_name || '' }))}</p>` : ''}${can.map((u) => line(u.id, MI.person, `${u.full_name || u.email}${u.id === o.me?.id ? ` (${tr('me')})` : ''}`)).join('')}${was && !two ? line('', MI.hide, tr('Nobody yet')) : ''}${can.length ? '' : `<p class="hint">${tr('There is nobody else to choose.')}</p>`}${self ? `<button type="button" class="mxp-o" data-own-me="${self === 'on' ? 1 : ''}">${self === 'on' ? ICON.plus : MI.hide}<span>${tr(self === 'on' ? 'I look after it too' : 'I no longer look after it')}</span></button>` : ''}`, from);
+  $('[data-own-me]', d)?.addEventListener('click', async (e) => {
+    const on = !!e.currentTarget.dataset.ownMe; d.close();
+    try { await store.setMyProjectOwnership(p.id, on); toast(tr(on ? 'You look after {ref} now.' : 'You no longer look after {ref}.', { ref: p.ref }), { tone: 'ok', undo: undo(() => store.setMyProjectOwnership(p.id, !on)) }); } catch (err) { failed(err); }
+  });
   $$('[data-own]', d).forEach((b) => b.addEventListener('click', async () => {
     const id = b.dataset.own || null; d.close();
     try { await store.updateProject(p.id, { assignee_id: id }); toast(id ? tr(id === o.me?.id ? 'You look after {ref} now.' : '{name} looks after {ref} now and has been told.', { ref: p.ref, name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody looks after {ref} now.', { ref: p.ref }), { tone: 'ok', undo: undo(() => store.updateProject(p.id, { assignee_id: was })) }); } catch (err) { failed(err); }
   }));
-  ($('[data-own]', d) || $('[data-close]', d)).focus();
+  ($('[data-own], [data-own-me]', d) || $('[data-close]', d)).focus();
 }
 // The writer joins the project: a supplier as their company, anyone else as a person, saved to our contacts when new.
 async function join(c, f) {

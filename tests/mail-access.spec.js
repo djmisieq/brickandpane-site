@@ -30,8 +30,8 @@ test('mail keys: J and K walk the list, E closes and opens the next one, A answe
   await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('Second one');
   await page.keyboard.press('k'); await expect(page.locator('#mx-subj')).toContainText('First one');
   await page.keyboard.press('e'); await expect(page.locator('#mx-subj')).toHaveText('Second one');
-  await expect(page.locator('[data-mn]')).toContainText('“First one”: closed.'); await expect(row(page, 'First one')).toHaveCount(0);
-  await page.keyboard.press('?'); await expect(page.locator('#qd-keys, dialog[open]')).toContainText('Email: no reply needed');
+  await expect(page.locator('[data-mn]')).toContainText('“First one”: no reply needed.'); await expect(row(page, 'First one')).toHaveCount(0);
+  await page.keyboard.press('?'); await expect(page.locator('#qd-keys, dialog[open]')).toContainText('Give it to a colleague');
   await page.keyboard.press('Escape'); await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.keyboard.press('r'); await expect(page.locator('.mx-compose')).toBeVisible();
   // Typing in the message is typing.

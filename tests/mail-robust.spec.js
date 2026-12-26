@@ -1,0 +1,173 @@
+// Email when things go wrong (round 5 of the mail, 26.12.2026): slow answers, a request that fails half way, no connection,
+// two people at once, a double click, a session that ends. Nothing lost, nothing done twice, nothing reported as done when it
+// was not. The live store runs against a server inside the page (fake-live.js); no request leaves the computer.
+import { test, expect } from '@playwright/test';
+import { fakeLive } from './fake-live.js';
+
+const row = (page, n) => page.locator(`.mx-row[data-thread="m${n}"]`);
+const open = async (page, opts, hash = '#/mail') => { await fakeLive(page, opts); await page.goto(`/admin.html${hash}`); await expect(page.locator('[data-mx]')).toBeVisible(); };
+const log = (page, kind, name) => page.evaluate(([k, n]) => window.fake.log.filter((x) => x.kind === k && x.name === n).length, [kind, name]);
+// The server says no (or nothing) to what fits: a kind, a table or function, how many times it still works first.
+const fail = (page, kind, name, { after = 0, how = 'lost', key = '' } = {}) => page.evaluate(([k, n, a, h, c]) => { let i = 0; window.fake.on = (x) => { if (x.kind !== k || (n && x.name !== n) || (c && !(c in (x.values || {})))) return null; i += 1; return i > a ? { error: h === 'lost' ? window.fake.drop : { message: h } } : null; }; }, [kind, name, after, how, key]);
+const calm = (page) => page.evaluate(() => { window.fake.on = null; window.fake.offline = false; });
+
+test('opening Email: each thing is asked once, in three steps, and nothing the first screen does not need', async ({ page }) => {
+  await fakeLive(page, { emails: 450, projects: 30 }); await page.goto('/admin.html#/mail'); await expect(row(page, 0)).toBeVisible();
+  const asked = await page.evaluate(() => window.fake.log.slice(0, window.fake.log.findIndex((x) => x.name === 'contact_requests') + 1 || undefined).map((x) => `${x.kind} ${x.name}`));
+  const need = ['auth getUser', 'select profiles', 'select profiles', 'select notifications', 'rpc mail_list', 'rpc mail_extras', 'rpc portal_waiting', 'select mail_contacts', 'rpc mail_boxes_visible', 'rpc mail_unfetched_list', 'rpc mail_replying_list', 'rpc sync_health', 'rpc my_mail_boxes', 'rpc mail_drafts_mine', 'select projects', 'select project_internal', 'select project_owners'];
+  // (profiles twice: mine, which says what I may see, and the team's names.) The enquiries come after the list, for the menu.
+  expect(asked.filter((x) => x !== 'select contact_requests').sort()).toEqual([...need].sort());
+  await expect.poll(() => log(page, 'select', 'contact_requests')).toBe(1);
+  // The signature and the senders in Spam are read when their panel opens.
+  expect(await log(page, 'select', 'mail_settings')).toBe(0);
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toBeVisible();
+  expect(await log(page, 'select', 'mail_settings')).toBe(1);
+});
+
+test('the bell or the list of projects not answering does not take Email away', async ({ page }) => {
+  await fakeLive(page, {});
+  await page.addInitScript(() => { const i = setInterval(() => { if (!window.fake) return; clearInterval(i); window.fake.on = (x) => (['notifications', 'projects', 'contact_requests'].includes(x.name) ? { error: window.fake.drop } : null); }, 0); });
+  await page.goto('/admin.html#/mail');
+  await expect(row(page, 1)).toBeVisible(); await expect(page.locator('[data-mail-failed]')).toBeVisible(); await expect(page.locator('.side-list')).toBeVisible();
+  await calm(page); await page.locator('[data-mail-retry]').first().click(); await expect(page.locator('[data-mail-failed]')).toHaveCount(0); await expect(row(page, 1)).toBeVisible();
+});
+
+test('a connection lost with an expired key is not a sign-out; a real end of the session is', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.fake.authError = Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError' }); window.fake.say('mail_messages'); });
+  await page.waitForTimeout(800); await expect(row(page, 1)).toBeVisible(); expect(page.url()).toContain('admin.html');
+  await page.evaluate(() => { location.hash = '#/today'; }); await expect(page.locator('[data-retry]')).toBeVisible(); expect(page.url()).toContain('admin.html');
+  await page.evaluate(() => { window.fake.authError = null; location.hash = '#/mail/m1'; }); await expect(page.locator('#mx-subj')).toBeVisible();
+  await page.evaluate(() => window.fake.signOut()); await page.waitForURL(/login\.html\?next=/); expect(decodeURIComponent(page.url())).toContain('admin.html#/mail/m1');
+});
+
+test('a slow answer from before a change never draws over the newer one', async ({ page }) => {
+  await open(page);
+  // The first reading waits; a colleague closes a conversation and the second reading comes back sooner.
+  await page.evaluate(() => { let n = 0; window.fake.on = (x) => (x.name === 'portal_waiting' && ++n === 1 ? new Promise((r) => { window.late = () => r(null); }) : null); window.fake.say('mail_messages'); });
+  await expect.poll(() => page.evaluate(() => !!window.late)).toBe(true); await page.waitForTimeout(200);
+  await page.evaluate(() => { window.fake.tables.mail_messages[2].handled_at = new Date().toISOString(); window.fake.say('mail_messages'); });
+  await expect(row(page, 2)).toHaveCount(0);
+  await page.evaluate(() => { window.back = 0; new MutationObserver(() => { if (document.querySelector('.mx-row[data-thread="m2"]')) window.back += 1; }).observe(document.body, { childList: true, subtree: true }); window.late(); });
+  await page.waitForTimeout(700); expect(await page.evaluate(() => window.back)).toBe(0); await expect(row(page, 2)).toHaveCount(0);
+});
+
+test('a hundred of many emails go through and the next hundred fails: said so, and Undo covers what went', async ({ page }) => {
+  await open(page, { emails: 3 });
+  const r = await page.evaluate(async () => {
+    const { bulkBind, perform, takeBack } = await import('/js/portal/mail-bulk.js'), f = window.fake;
+    f.tables.mail_messages.push(...Array.from({ length: 150 }, (_, i) => ({ ...f.tables.mail_messages[0], id: `x${i}` })));
+    const ms = f.tables.mail_messages.filter((m) => m.id[0] === 'x'), t = { id: 'x', ms, last: ms[0], projects: [], sender: ms[0] }, out = {};
+    for (const [kind, key, arg] of [['archive', 'archived_at'], ['hide', 'dismissed'], ['project', 'project_id', { id: 'p1', ref: 'R' }]]) {
+      let n = 0; f.on = (x) => (x.kind === 'update' && ++n > 1 ? { error: f.drop } : null);
+      const { undo, bad } = await perform(kind, [t], arg), changed = ms.filter((m) => m[key]).length; f.on = null;
+      const left = await takeBack(undo); out[kind] = [bad.length, changed, left.length, ms.filter((m) => m[key]).length];
+    }
+    return out;
+  });
+  expect(r).toEqual({ archive: [1, 100, 0, 0], hide: [1, 100, 0, 0], project: [1, 100, 0, 0] });
+});
+
+test('one of many conversations fails: it stays ticked and named, the others can be undone', async ({ page }) => {
+  await open(page, { emails: 8 }); await page.locator('[data-mx-all]').evaluate((e) => e.click()); // behind Select on a phone
+  await fail(page, 'update', 'mail_messages', { after: 5, key: 'handled_at' });
+  await page.locator('[data-mx-bulk="done"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Not changed: 3' })).toBeVisible(); await expect(page.locator('.mx-li')).toHaveCount(3); await expect(page.locator('.mx-li.is-picked')).toHaveCount(3);
+  await calm(page); await page.locator('.toast-btn', { hasText: 'Undo' }).first().click(); await expect(page.locator('.mx-li')).toHaveCount(8);
+  expect(await page.evaluate(() => window.fake.tables.mail_messages.filter((m) => m.handled_at).length)).toBe(0);
+});
+
+test('a new project is started once, also when the screen is drawn again between two clicks', async ({ page }) => {
+  await open(page, {}, '#/mail/m1');
+  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail_new_project' ? new Promise((r) => setTimeout(() => r({ error: { message: 'Stop here' } }), 1500)) : null); });
+  const go = () => page.evaluate(() => document.querySelector('[data-mx-project]').click());
+  await go(); await page.evaluate(() => window.fake.say('mail_messages')); await page.waitForTimeout(700); await go();
+  await expect(page.locator('.toast').filter({ hasText: 'Stop here' })).toHaveCount(1); await page.waitForTimeout(300); expect(await log(page, 'rpc', 'mail_new_project')).toBe(1);
+});
+
+test('Undo of Archive leaves in the archive what was there before; a reply never takes an email from a colleague', async ({ page }) => {
+  await open(page, {}, '#/mail/m1');
+  const r = await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), t = window.fake.tables.mail_messages;
+    t[3].assignee_id = 'u2'; await store.setMailAssignee(['m3', 'm4'], 'u1', { free: true }); return [t[3].assignee_id, t[4].assignee_id];
+  });
+  expect(r).toEqual(['u2', 'u1']);
+  const before = await page.evaluate(() => { const l = window.fake.log.length; document.querySelector('[data-mx-archive]').click(); return l; });
+  await expect(page.locator('.toast-btn', { hasText: 'Undo' }).first()).toBeVisible();
+  expect(await page.evaluate((l) => window.fake.log.slice(l).filter((x) => x.kind === 'update' && 'archived_at' in x.values).map((x) => x.ids), before)).toEqual([['m1']]);
+});
+
+test('a row somebody has removed is not "saved"', async ({ page }) => {
+  await open(page);
+  const said = await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), out = [];
+    for (const go of [() => store.updateMailContact('gone', { kind: 'client' }), () => store.updateTask('gone', { title: 'x' }), () => store.setTaskDone('gone', true), () => store.saveBooking({ id: 'gone', kind: 'survey', starts_on: '2027-01-04' })]) out.push(await go().then(() => 'saved', (e) => e.message));
+    return out;
+  });
+  said.forEach((s) => expect(s).toContain('somebody has removed it'));
+});
+
+test('a signature that could not be read is never offered as an empty one to save', async ({ page }) => {
+  await open(page); await fail(page, 'select', 'mail_settings', { how: 'timeout' });
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('[data-mx-mine] [role="alert"]')).toBeVisible(); await expect(page.locator('#mm-sig')).toHaveCount(0);
+  await page.evaluate(() => { window.fake.tables.mail_settings = [{ user_id: 'u1', signature: 'Kind regards', templates: [] }]; }); await calm(page);
+  await page.locator('[data-mx-settings-close]').click(); await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toHaveValue('Kind regards');
+});
+
+test('a change that went through is not reported as failed when only the next reading fails', async ({ page }) => {
+  await open(page, {}, '#/mail/m1');
+  await page.evaluate(() => { window.fake.on = (x) => (x.kind === 'select' && x.name === 'projects' ? { error: window.fake.drop } : null); });
+  await page.evaluate(() => document.querySelector('[data-mx-handled]').click());
+  await expect(page.locator('.toast').filter({ hasText: 'No reply needed' })).toBeVisible(); await expect(page.locator('.toast').filter({ hasText: 'reach the portal' })).toHaveCount(0);
+  await expect(page.locator('[data-mail-failed]')).toBeVisible(); await expect(row(page, 2)).toHaveCount(1);
+});
+
+test('no connection while closing a conversation: the error is said, nothing moves, a second try works', async ({ page }) => {
+  await open(page, {}, '#/mail/m1'); await page.evaluate(() => { window.fake.offline = true; });
+  await page.evaluate(() => { const b = document.querySelector('[data-mx-handled]'); b.click(); b.click(); });
+  await expect(page.locator('.toast').filter({ hasText: 'reach the portal' })).toHaveCount(1); await expect(page.locator('#mx-subj')).toContainText('Doors 1');
+  expect(await log(page, 'update', 'mail_messages')).toBe(1);
+  await calm(page); await page.evaluate(() => document.querySelector('[data-mx-handled]').click()); await expect(page.locator('.toast').filter({ hasText: 'No reply needed' })).toBeVisible();
+  expect(await page.evaluate(() => !!window.fake.tables.mail_messages[1].handled_at)).toBe(true);
+});
+
+const reply = async (page, text) => { await page.locator('[data-mx-act="reply"]:visible').first().click(); await page.locator('#mx-c-text').fill(text); };
+const review = async (page) => { await page.locator('[data-mx-review]').click(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); };
+const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send').map((x) => x.args.send_id));
+
+test('the answer to Send never comes back: said so, and sending again is the same email, not a second one', async ({ page }) => {
+  await open(page, {}, '#/mail/m1'); await reply(page, 'Yes, on Monday.'); await review(page);
+  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
+  const go = page.locator('[data-mx-send]');
+  await go.dblclick(); await expect(page.locator('[data-mx-held-note]')).toContainText('may have gone already');
+  await expect(page.locator('.toast').filter({ hasText: /Sent\.|Edge Function/ })).toHaveCount(0); expect(await sends(page)).toHaveLength(1);
+  await calm(page); await go.click(); await expect(page.locator('.toast').filter({ hasText: 'Sent.' })).toBeVisible();
+  const ids = await sends(page); expect(ids).toHaveLength(2); expect(ids[1]).toBe(ids[0]);
+});
+
+test('what is being written outlives a lost connection, a new email, Back and the end of the session', async ({ page }) => {
+  await open(page); await row(page, 1).click(); await reply(page, 'Half a sentence');
+  await page.evaluate(() => { window.fake.offline = true; window.fake.say('mail_messages'); }); await page.waitForTimeout(500);
+  await expect(page.locator('#mx-c-text')).toHaveValue(/^Half a sentence/); await page.locator('#mx-c-text').press('End'); await page.keyboard.type('!');
+  await page.evaluate(() => { window.fake.offline = false; const m = window.fake.tables.mail_messages; m.unshift({ ...m[0], id: 'new1', subject: 'Just in', sent_at: new Date().toISOString() }); window.fake.say('mail_messages'); });
+  await expect(page.locator('.mx-row[data-thread="new1"]')).toHaveCount(1); await expect(page.locator('#mx-c-text')).toHaveValue(/Half a sentence/);
+  await page.goBack(); await page.waitForTimeout(400); expect(page.url()).toContain('admin.html');
+  await page.route('**/login.html*', (r) => r.fulfill({ contentType: 'text/html', body: 'Sign in' }));
+  await page.evaluate(() => window.fake.signOut()); await page.waitForURL(/login\.html/); await page.waitForLoadState();
+  const kept = await page.evaluate(() => Object.values(localStorage).some((v) => v.includes('Half a sentence'))); expect(kept).toBe(true);
+});
+
+test('a small phone: every button of the bar is wide enough, no lone bracket, the name of a group at the very top', async ({ page }, info) => {
+  test.skip(info.project.name === 'desktop', 'The page scrolls and the bar stands at the bottom only below 1100 px');
+  const phone = info.project.name === 'mobile'; if (phone) await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of phone ? ['/admin.html', '/pl/admin.html'] : ['/admin.html']) {
+    if (path === '/admin.html') await fakeLive(page, { emails: 30, filed: 15 });
+    await page.goto(`${path}#/mail`); await expect(row(page, 1)).toBeVisible();
+    await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(200);
+    expect(await page.evaluate(() => { const at = [...document.querySelectorAll('.mx-gh')].map((e) => e.getBoundingClientRect().top); return Math.round(at.filter((y) => y < 100).pop()); })).toBeLessThanOrEqual(0);
+    if (!phone) return;
+    await row(page, 20).click(); await expect(page.locator('#mx-subj')).toBeVisible();
+    const bar = await page.evaluate(() => ({ narrow: [...document.querySelectorAll('.mx-acts > .btn, .mx-acts > .mc-done, .mx-acts > .mx-more > summary')].filter((e) => e.checkVisibility()).map((e) => [e.textContent.trim(), e.getBoundingClientRect()]).filter(([, r]) => r.width < 44 || r.height < 44 || r.right > 320).map(([t, r]) => `${t} ${r.width}`), wide: document.documentElement.scrollWidth, address: document.querySelector('.mx-msg[open] .mx-addr').innerText }));
+    expect(bar).toEqual({ narrow: [], wide: 320, address: 'person20@home.example' });
+  }
+});

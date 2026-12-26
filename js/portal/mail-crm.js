@@ -10,7 +10,8 @@ import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
 import { stageDialog } from './crm-quick.js';
 import { theirs, domain, ruleHtml, ruleWarning, saveRule } from './mail-rules.js';
-import { wordFor } from './mail-follow.js';
+import { wordFor, closedSay } from './mail-follow.js';
+import { undoing } from './mail-next.js';
 export { theirs, domain } from './mail-rules.js';
 
 // ---------- which project is it about ----------
@@ -80,7 +81,7 @@ const initials = (n) => esc(String(n || '').split(/\s+/).filter(Boolean).map((w)
 const face = (u) => `<span class="avatar mc-av av-${avatarTone(u.id)}" aria-hidden="true">${initials(u.full_name)}</span>`;
 const first = (u) => String(u?.full_name || u?.email || '').split(/\s+/)[0];
 const chip = (key, icon, html, { cls = '', attrs = '', menu, label }) => `<details class="mc-c mc-${key}${cls}" data-mc="${key}" ${attrs}><summary class="mc-chip" ${label}>${icon}<span class="mc-v">${html}</span><span class="mc-down" aria-hidden="true"></span></summary><div class="mc-m" role="group">${menu}</div></details>`;
-const nextStage = (p) => { const i = STAGES.findIndex((s) => s.id === p.stage); return i >= 0 ? STAGES[i + 1] || null : null; };
+export const nextStage = (p) => { const i = STAGES.findIndex((s) => s.id === p.stage); return i >= 0 ? STAGES[i + 1] || null : null; };
 export const ownersOf = (p, team) => [...new Set([p.assignee_id, ...(p.owners || []).map((o) => o.id)].filter(Boolean))].map((id) => team.find((u) => u.id === id)).filter(Boolean);
 const facts = (p, team) => {
   const today = new Date().toISOString().slice(0, 10), next = [['Survey', p.survey_at], ['Delivery', p.delivery_at], ['Fitting', p.install_at]].filter(([, d]) => d && String(d).slice(0, 10) >= today).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0], court = courtLabel(p.stage, 'staff'), who = ownersOf(p, team);
@@ -90,11 +91,11 @@ const facts = (p, team) => {
 // "by 17:00" today, "by 28 Dec" later: whole days are what one plans by.
 const until = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : fmtDate(iso); };
 // Whose move and until when, in a few words; the whole sentence is in the menu under it.
-function short(t, reason) {
-  const more = reason ? `<span class="mc-why"> · ${esc(reason)}</span>` : '', by = !t.due ? '' : t.late ? ` · ${tr('Overdue')} ${fmtDate(t.due)}` : ` · ${tr('by {date}', { date: until(t.due) })}`;
+function short(t) {
+  const by = !t.due ? '' : t.late ? ` · ${tr('Overdue')} ${fmtDate(t.due)}` : ` · ${tr('by {date}', { date: until(t.due) })}`;
   if (t.snoozed) return esc(tr('Put off until {date}', { date: fmtDay(t.snoozed) }));
   if (t.closed) return esc(tr('No reply needed'));
-  if (t.ball === 'us') return (t.reason === 'bounced' ? esc(tr('Not delivered: check the address')) : `${tr('Waiting for us')}${esc(by)}${more}`);
+  if (t.ball === 'us') return (t.reason === 'bounced' ? esc(tr('Not delivered: check the address')) : `${tr('Waiting for us')}${esc(by)}`);
   if (t.ball === 'supplier') return `${tr('Waiting for the supplier')}${esc(by)}`;
   if (t.ball === 'client') return `${tr('Waiting for the client')}${esc(t.remind ? ` · ${tr('reminder {date}', { date: fmtDate(t.remind) })}` : t.since ? ` · ${tr('since {date}', { date: fmtDate(t.since) })}` : '')}`;
   return tr('Nobody is waiting');
@@ -111,23 +112,22 @@ export function strip(t, o) {
   const guess = p ? null : best(candidates(t, o)), nx = p && nextStage(p), who = o.team.find((u) => u.id === t.assignee), owners = p ? ownersOf(p, o.team) : [];
   const project = chip('project', p ? `<span class="mc-dot st-${stageTone(p.stage)}" aria-hidden="true"></span>` : MI.pin,
     p ? `<b>${esc(p.ref)}</b> <span class="mc-name">${esc(p.name)}</span>` : ps.length ? esc(tr(pinned.size > 1 ? 'On {n} projects' : 'Fits {n} projects', { n: ps.length })) : tr('Not on a project'),
-    { cls: p ? '' : ' is-open-q', label: `data-mx-pin data-mc-proj title="${esc(tr(ps.length ? 'Move to project' : 'Pin to project'))} (P)"`,
+    { cls: p ? '' : ' is-open-q', label: `data-mx-pin data-mc-proj title="${esc(tr(ps.length ? 'Move to project' : 'File on project'))} (P)"`,
       menu: `${p ? facts(p, o.team) : ps.length ? `<p class="mc-links"><span>${tr('Open project')}:</span>${ps.map((x) => `<a href="#/p/${esc(x.id)}" title="${esc(x.name)}">${esc(x.ref)}</a>`).join('')}</p>` : ''}
         <label class="visually-hidden" for="mc-q">${tr('Find a project')}</label>
         <input id="mc-q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="mc-list" autocomplete="off" maxlength="200" placeholder="${esc(tr('Number, name, client or address…'))}" data-mc-q>
         <ul id="mc-list" class="mc-list" role="listbox" aria-label="${esc(tr('Projects'))}"></ul>${t.ms.length > 1 ? `<p class="hint">${esc(tr('The whole conversation goes there: {n} emails.', { n: t.ms.length }))}</p>` : ''}${rule ? `<div class="mr">${rule}<p class="mr-w" data-mr-warn role="status"></p></div>` : ''}` });
-  const beside = p ? `<a class="mc-btn mc-open" href="#/p/${esc(p.id)}" aria-label="${esc(tr('Open project {ref}', { ref: p.ref }))}" title="${esc(tr('Open project'))}">${ICON.board}</a>
-      ${chip('stage', '', esc(stageLabel(p.stage, 'staff')), { attrs: '', label: `data-mx-key="s" title="${esc(tr('Stage'))} (S)" aria-label="${esc(`${tr('Stage')}: ${stageLabel(p.stage, 'staff')}`)}"`,
+  const beside = p ? `${chip('stage', '', esc(stageLabel(p.stage, 'staff')), { attrs: '', label: `data-mx-key="s" title="${esc(tr('Stage'))} (S)" aria-label="${esc(`${tr('Stage')}: ${stageLabel(p.stage, 'staff')}`)}"`,
     menu: `<p class="mc-h">${tr('Move to stage')}</p>${ALL_STAGES.map((s) => (s.id === p.stage ? `<p class="mc-now" aria-current="step">${MI.done}<span>${esc(stageLabel(s.id, 'staff'))}</span></p>` : `<button type="button" class="mc-i" data-mc-stage="${esc(s.id)}"><span class="mc-dot st-${stageTone(s.id)}" aria-hidden="true"></span><span>${esc(stageLabel(s.id, 'staff'))}${s === nx ? ` ${tr('(next)')}` : ''}</span></button>`)).join('')}` })}
       ${nx ? `<button type="button" class="mc-btn mc-next" data-mc-next="${esc(nx.id)}" title="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}" aria-label="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}"><span class="mc-nx" aria-hidden="true">${tr('Next')}</span><span class="mc-nx-l" aria-hidden="true">${esc(stageLabel(nx.id, 'staff'))}</span>${ICON.arrow}</button>` : ''}`
     : guess ? `<button type="button" class="mc-btn mc-guess" data-mc-file="${esc(guess.p.id)}" title="${esc(`${guess.p.ref} · ${guess.p.name}: ${guess.why.join(', ')}`)} (F)">${MI.pin}<span><b>${esc(tr('File on {ref}', { ref: guess.p.ref }))}</b> <span class="mc-name">${esc(guess.p.name)}</span></span><i>${esc(guess.why[0])}</i></button>`
-      : o.canStart && !ps.length ? `<button type="button" class="btn btn-sm mc-start" data-mx-project>${tr('Start a project')}</button>` : '';
+      : o.canStart && !ps.length ? `<button type="button" class="mc-btn mc-start" data-mx-project>${tr('Start a project')}</button>` : '';
   const person = chip('person', who ? face(who) : MI.person, `<span class="mc-l">${tr('Answered by')}</span> ${who ? esc(first(who)) : tr('Nobody yet')}`, { cls: who ? '' : ' is-open-q', label: `data-mx-owner ${who ? 'data-mx-key="t"' : ''} title="${esc(tr('Who answers this email'))}${who ? ' (T)' : ''}" aria-label="${esc(`${tr('Answered by')}: ${who ? who.full_name || who.email : tr('Nobody yet')}`)}"`,
-    menu: `<p class="mc-h">${tr('Who answers this email')}</p>${[...o.team].sort((a, b) => (b.id === o.me?.id) - (a.id === o.me?.id)).map((u) => `<button type="button" class="mc-i" data-mc-who="${esc(u.id)}" aria-pressed="${u.id === t.assignee}">${face(u)}<span>${esc(u.full_name || u.email)}${u.id === o.me?.id ? ` (${tr('me')})` : ''}</span>${u.id === t.assignee ? ICON.check : ''}</button>`).join('')}${who ? `<button type="button" class="mc-i" data-mc-who="">${MI.hide}<span>${tr('Nobody')}</span></button>` : ''}<button type="button" class="mc-i" data-mf-do="give" title="${esc(tr('Give it to a colleague, with a word if you like'))} (H)">${MI.pen}<span>${tr('With a word for them…')}</span></button>
+    menu: `<p class="mc-h">${tr('Who answers this email')}</p>${closedSay(+!!o.onlyMine, 1)}${[...o.team].sort((a, b) => (b.id === o.me?.id) - (a.id === o.me?.id)).map((u) => `<button type="button" class="mc-i" data-mc-who="${esc(u.id)}" aria-pressed="${u.id === t.assignee}">${face(u)}<span>${esc(u.full_name || u.email)}${u.id === o.me?.id ? ` (${tr('me')})` : ''}</span>${u.id === t.assignee ? ICON.check : ''}</button>`).join('')}${who ? `<button type="button" class="mc-i" data-mc-who="">${MI.hide}<span>${tr('Nobody')}</span></button>` : ''}<button type="button" class="mc-i" data-mf-do="give" title="${esc(tr('Give it to a colleague, with a word if you like'))} (H)">${MI.pen}<span>${tr('With a word for them…')}</span></button>
       ${p ? `<div class="mc-own"><p><strong>${esc(owners.length ? tr('Looks after the project: {name}', { name: owners.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet'))}</strong><span class="hint">${tr('Answering an email does not change that.')}</span></p>${owners.length || !store.setMyProjectOwnership ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-mc-own>${tr('Look after the project')}</button>`}</div>` : ''}` });
   const take = who || !o.me ? '' : `<button type="button" class="mc-btn mc-take" data-mc-take data-mx-key="t" title="${esc(tr('I answer this email'))} (T)">${tr('Take it')}</button>`;
   const tone = t.snoozed || !t.ball ? '' : t.closed ? ' is-ok' : t.ball !== 'us' ? '' : t.hot ? ' is-late' : t.stale ? '' : ' is-us'; // the colours of the list (mail-frame.js RULE)
-  const state = chip('state', t.closed ? MI.done : ICON.clock, short(t, o.reason), { cls: tone, attrs: o.flagged ? '' : 'data-mx-state', label: `data-mx-key="w" title="${esc(o.say || tr('Nobody is waiting'))} (W)"`,
+  const state = chip('state', t.closed ? MI.done : ICON.clock, short(t), { cls: tone, attrs: o.flagged ? '' : 'data-mx-state', label: `data-mx-key="w" title="${esc(o.say || tr('Nobody is waiting'))} (W)"`,
     menu: `<p class="mc-say">${esc(o.say || tr('Nobody is waiting'))}</p>
       ${t.waiting && t.reason === 'promised' ? `<button type="button" class="mc-i" data-mx-full>${MI.done}<span>${tr('That was the full answer')}</span></button>` : ''}
       ${t.tid && t.waiting ? dates('later', tr('Put off until'), [[1, day(1)], [3, day(3)], [5, tr('In a week')]]) : ''}
@@ -162,16 +162,15 @@ export const goesTo = (ts, to) => whereNow(ts).map((r) => ({ id: r.id, project_i
 // What a sender is, when a rule is the first thing the CRM learns about them.
 export const ruleKind = (t) => ({ supplier: 'supplier', client: 'client', new: 'client' }[t.kind] || 'other');
 const failed = (err) => toast(tr(err.message), { tone: 'error' });
-// The same person or project as before, email by email: a conversation can hold both.
-const undoOf = (run) => () => Promise.resolve().then(run).then(() => toast(tr('Undone.'), { tone: 'ok' })).catch(failed);
 
-// o as in strip(), and: again() redraws the screen, start() makes a project from the conversation.
+// o as in strip(), and: again() redraws the screen, start() makes a project from the conversation, open(id) shows a
+// conversation, gave(id): a colleague answers it now, filed(project): it is on one; either may finish it for me.
 export function bindStrip(root, t, o) {
   const box = $('[data-mc-strip]', root); if (!box) return;
   const ps = t.projects.map((id) => o.projects.find((x) => x.id === id)).filter(Boolean), p = ps.length === 1 ? ps[0] : null;
   // A menu opened in the meantime stays open, with the cursor in it: the way back would close it.
   if (back && !$('.mc-c[open]', box) && back.tid === t.id && Date.now() < back.till && (!document.activeElement || document.activeElement === document.body)) $(`[data-mc="${back.key}"] > summary`, box)?.focus({ preventScroll: true });
-  let busy = false;
+  let busy = false; const undoOf = undoing(t.id, o.open);
   const act = async (key, go, said, undo) => {
     if (busy) return; busy = true; returnTo(t.id, key);
     try { await go(); toast(typeof said === 'function' ? said() : said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
@@ -183,6 +182,7 @@ export function bindStrip(root, t, o) {
     return act('project', async () => {
       await store.fileMail(goesTo([t], to));
       if (to && rule) noRule = await saveRule(rule, to.id, { kind: ruleKind(t), name: t.party }).catch((err) => { console.warn('rule', err?.message || err); return null; });
+      if (to) o.filed?.(to);
     }, () => [to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), to && rule && (noRule ? tr('From now on email from {who} goes there by itself.', { who: rule }) : tr('The rule could not be saved. Try again.'))].filter(Boolean).join(' '),
     async () => { await noRule?.(); await store.fileMail(was); });
   };
@@ -193,7 +193,7 @@ export function bindStrip(root, t, o) {
     const same = (id || null) === (t.assignee || null); let told = null;
     const before = new Map(); t.ms.forEach((m) => { const k = m.assignee_id || ''; before.set(k, [...(before.get(k) || []), m.id]); });
     if (same && !word) return;
-    act('person', async () => { if (!same) await store.setMailAssignee(t.ms.map((m) => m.id), id || null); if (word) told = await wordFor(t, word, id); }, id ? tr(word ? '{name} answers this email and has your note.' : id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody answers this email yet.'),
+    act('person', async () => { if (!same) await store.setMailAssignee(t.ms.map((m) => m.id), id || null); if (word) told = await wordFor(t, word, id); if (id && id !== o.me?.id) o.gave?.(id); }, id ? tr(word ? '{name} answers this email and has your note.' : id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody answers this email yet.'),
       async () => { if (told) await store.deleteTask(told); if (!same) for (const [k, ids] of before) await store.setMailAssignee(ids, k || null); });
   };
   o.give = answers; // the sheet with a word for them (mail-follow.js)
@@ -236,7 +236,7 @@ export function bindStrip(root, t, o) {
         .sort((a, b) => (num ? num.test(b.ref) - num.test(a.ref) : 0) || (by.get(b.id)?.score || 0) - (by.get(a.id)?.score || 0) || DONE.includes(a.stage) - DONE.includes(b.stage) || String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, words.length ? 7 : Math.max(5, Math.min(cands.length, 7)));
       items = [...found.map((x) => ({ x, why: by.get(x.id)?.why || [] })), ...(o.canStart ? [{ start: true }] : []), ...(ps.length ? [{ off: true }] : [])];
       list.innerHTML = (found.length ? '' : `<li class="mc-none" role="presentation">${tr('Nothing found.')}</li>`) + items.map((i, n) => `<li role="option" id="mc-o${n}" aria-selected="false" data-n="${n}" class="mc-o${i.x ? '' : ' is-cmd'}">${i.x ? `<span class="mc-o-t"><b>${esc(i.x.ref)}</b> ${esc(i.x.name)}</span><span class="mc-o-s"><span class="mc-dot st-${stageTone(i.x.stage)}" aria-hidden="true"></span>${esc([stageLabel(i.x.stage, 'staff'), i.x.location].filter(Boolean).join(' · '))}</span>${i.why.length ? `<span class="mc-o-w">${esc(i.why.slice(0, 2).join(' · '))}</span>` : ''}`
-        : `<span class="mc-o-t">${i.start ? MI.pen : MI.hide}${tr(i.start ? (ps.length ? 'Start a new project' : 'Start a project') : 'Unpin from the project')}</span>`}</li>`).join('');
+        : `<span class="mc-o-t">${i.start ? MI.pen : MI.hide}${tr(i.start ? (ps.length ? 'Start a new project' : 'Start a project') : 'Take it off the project')}</span>`}</li>`).join('');
       // Nothing is picked for you unless there is a reason: a suggestion, or what you typed (BP-K-39).
       at = found.length && (words.length || items[0].why.length) ? 0 : -1; mark();
     };

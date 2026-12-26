@@ -84,10 +84,15 @@ let boxes = null, all = null; // boxes: the mailboxes I may send from (mine and 
 let boxesP = null; // several parts of the screen ask at the same moment: one question for all of them
 export const loadBoxes = () => (boxesP ||= readBoxes().finally(() => { boxesP = null; }));
 async function readBoxes() {
-  all ||= store.teamAddresses ? await store.teamAddresses().catch(() => []) : store.mailAccounts ? (await store.mailAccounts().catch(() => [])).map((a) => a.address) : [];
-  boxes ||= store.myMailBoxes ? await store.myMailBoxes().catch(() => all) : all;
-  return boxes;
+  if (!store.myMailBoxes) return (boxes = await team());
+  // What could not be asked is asked again next time: an empty From for the rest of the day was the price of one lost request.
+  const mine = boxes || await store.myMailBoxes().catch(() => null); if (mine) boxes = mine;
+  return boxes || team();
 }
+const team = async () => {
+  all ||= store.teamAddresses ? await store.teamAddresses().catch(() => null) : store.mailAccounts ? await store.mailAccounts().then((l) => l.map((a) => a.address)).catch(() => null) : [];
+  return all || [];
+};
 let myEmail = '';
 // Address book (BP-R4-01): the team's mailboxes first (rank 0), then the people on this email's project (rank 1), then
 // everyone else (rank 2: people, companies, who wrote to us). Only rank 0 and 1 are ever highlighted on their own, so
@@ -95,7 +100,7 @@ let myEmail = '';
 let book = null, bookAt = 0;
 async function addressBook() {
   if (book && Date.now() - bookAt < 60e3) return book;
-  await loadBoxes();
+  await Promise.all([loadBoxes(), team()]);
   const [people, cos, mail, staff, contacts] = await Promise.all([
     store.listPeople ? store.listPeople().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listMail ? store.listMail({}).catch(() => []) : [],
     store.listStaff ? store.listStaff().catch(() => []) : [], store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
@@ -247,7 +252,7 @@ export async function compose(opts = {}) {
   const mine = draftFor({ mode, m, pid, threadIds, subject: subj0 });
   if (mine && !fresh && mine.sameWho && m && mode !== 'forward' && !lead && !attach.length) { again = { ...opts, fresh: true }; if (openDraft(mine.d.id, { kind: 'mine', at: mine.d.at })) return; }
   const low = (a) => String(a || '').toLowerCase();
-  const has = (a) => boxes.some((b) => low(b) === low(a));
+  const boxes = await loadBoxes(), has = (a) => boxes.some((b) => low(b) === low(a));
   // Replying: from my own mailbox when it got the email, else the mailbox it came to if I may use it, else contact@.
   const rcpts = m ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].map(low) : [];
   const own = boxes.find((b) => low(b) === myEmail);
@@ -562,7 +567,7 @@ function selectRequestedDocs(docs) {
 function draw() {
   const panel = $('.mx-compose', wrap);
   if (st.step === 'review') { drawReview(panel); return; }
-  const opts = (boxes || []).map((a) => `<option value="${esc(a)}" ${a === st.from ? 'selected' : ''}>${esc(a)}</option>`).join('');
+  const opts = (boxes || all || []).map((a) => `<option value="${esc(a)}" ${a === st.from ? 'selected' : ''}>${esc(a)}</option>`).join('');
   const small = compact(), tail = tailOf(st), rest = st.mode === 'reply' ? (st.others || []).filter((a) => ![...st.to, ...st.cc].some((x) => x.toLowerCase() === a.toLowerCase())) : [];
   const tpl = templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : '';
   const answers = small && !docked() ? answered(tail) : '';
@@ -620,7 +625,7 @@ function answered(tail) {
   return body ? `<details class="mw-src"><summary><span>${esc(body.replace(/\s+/g, ' ').slice(0, 160))}</span></summary><div><p class="note">${esc(who.replace(/:$/, ''))}</p>${esc(body)}</div></details>` : '';
 }
 // The line in the head of a small form: from which mailbox and on which project it goes, unfolded with a click.
-function headSays() { const el = $('[data-mw-says]', wrap); if (el) el.innerHTML = `${esc(st.from || tr('No mailbox connected.'))} · ${st.project_id ? `<b>${esc((st.project_label || tr('Project')).split(' · ')[0])}</b>${esc((st.project_label || '').includes(' · ') ? ` ${st.project_label.split(' · ').slice(1).join(' · ')}` : '')}` : `<span class="mw-nop">${tr('Not on a project')}</span>`}`; }
+function headSays() { const el = $('[data-mw-says]', wrap); if (!el) return; el.title = `${tr('Mailbox, subject and project')}: ${st.from || ''}${st.project_id ? ` · ${st.project_label || ''}` : ''}`; el.innerHTML = `${esc(st.from ? st.from.replace(/@.*/, '@') : tr('No mailbox connected.'))} · ${st.project_id ? `<b>${esc((st.project_label || tr('Project')).split(' · ')[0])}</b>${esc((st.project_label || '').includes(' · ') ? ` ${st.project_label.split(' · ').slice(1).join(' · ')}` : '')}` : `<span class="mw-nop">${tr('Not on a project')}</span>`}`; }
 function unfold(what, onIt = true) {
   ui[what] = onIt; const box = $(what === 'det' ? '#mw-det' : '[data-mx-atts-slot]', wrap), b = $(what === 'det' ? '[data-mw-det]' : '[data-mw-files]', wrap);
   if (!b) return; box.hidden = !onIt; b.setAttribute('aria-expanded', String(onIt));
@@ -1028,10 +1033,10 @@ function drawReview(panel) {
       if (copy) publishCopy(copy);
     } catch (err) {
       unlock(); if (st === d) btn.focus({ preventScroll: true }); // the keyboard (Esc) stays in the email
-      if (err.unclear) { d.send_id = crypto.randomUUID(); d.unclear = err.message; }
+      if (err.unclear) d.send_id = crypto.randomUUID();
+      if (err.unclear || err.lost) d.unclear = err.message; // lost: the same number, so the same email cannot go twice
       if (st !== d) { waits(tr(err.message)); return; }
-      if (err.unclear) { d.touched = true; saveDraft(); }
-      if (!err.unclear) { toast(tr(err.message), { tone: 'error' }); return; }
+      if (err.unclear || err.lost) { d.touched = true; saveDraft(); } else { toast(tr(err.message), { tone: 'error' }); return; }
       // It may have gone: said here and kept on the screen; pressing Send once more is then the person's own decision.
       $('[data-mx-held-note]', panel)?.remove();
       $('.mx-c-body', panel)?.insertAdjacentHTML('afterbegin', `<ul class="mx-warn" role="alert" data-mx-held-note><li>${esc(tr(err.message))}</li></ul>`);

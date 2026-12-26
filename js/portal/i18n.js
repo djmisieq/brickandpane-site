@@ -1687,7 +1687,6 @@ const PL_B_MAIL = {
   'No copy is kept in the mailbox.': 'Kopia nie zostanie w skrzynce.',
   'Edit': 'Edytuj',
   'Send now': 'Wyślij',
-  'Pin to project': 'Przypnij do projektu',
   'Nothing found for “{q}”.': 'Nic nie znaleziono dla „{q}”.',
   'Nothing waiting for an answer.': 'Nic nie czeka na odpowiedź.',
   'This file is kept in Zimbra only.': 'Ten plik jest tylko w Zimbrze.',
@@ -1736,7 +1735,6 @@ const PL_TEAM_MAIL = {
   "Someone else is writing a reply to this email right now. Check with them before you send.": "Ktoś inny pisze teraz odpowiedź na ten mail. Uzgodnij to, zanim wyślesz.",
   "sent from the CRM by {name}": "wysłane z CRM przez: {name}",
   "read by {names}": "przeczytali: {names}",
-  "nobody has read it in the CRM yet": "nikt jeszcze nie przeczytał w CRM",
   "read in Zimbra": "przeczytane w Zimbrze",
   "answered in Zimbra": "odpowiedziano w Zimbrze",
   "This email is no longer in that folder in Zimbra (moved or deleted there). Its attachments may not open.": "Tego maila nie ma już w tym folderze w Zimbrze (przeniesiony albo usunięty). Załączniki mogą się nie otworzyć.",
@@ -1951,7 +1949,6 @@ const PL_MAILTOOLS = {
   "Template {n}": "Szablon {n}",
   "Save {name} in the project’s Documents": "Zapisz {name} w Dokumentach projektu",
   "Save in the project’s Documents": "Zapisz w Dokumentach projektu",
-  "Unpin from the project": "Odepnij od projektu",
   "Back from the archive": "Przywróć z archiwum",
   "Print": "Drukuj",
   "known people and the team": "znane osoby i zespół",
@@ -1996,7 +1993,6 @@ const PL_Q1 = {
   "Message in the portal": "Wiadomość w portalu",
   "Change asked for in the portal": "Prośba o zmianę w portalu",
   "File added in the portal": "Plik dodany w portalu",
-  "Marked: no reply needed.": "Oznaczono: bez odpowiedzi.",
   "Waiting for our answer": "Czekają na naszą odpowiedź",
   "Waiting for our answer: {n}": "Czekają na naszą odpowiedź: {n}",
   "Nobody is waiting for our answer.": "Nikt nie czeka na naszą odpowiedź.",
@@ -2218,10 +2214,6 @@ const PL_R4 = {
 "The email has gone, but the answer did not reach the portal. Write it there under Messages.": "Mail wyszedł, ale odpowiedź nie trafiła do portalu. Napisz ją tam w Wiadomościach.",
 "Nobody this email went to reads this project in the portal.": "Nikt z adresatów tego maila nie czyta tego projektu w portalu.",
 "You are signed in as {email}. If we invited you at another address, sign in with that one: your project is there.": "Jesteś w portalu jako {email}. Jeśli zaproszenie przyszło na inny adres, zaloguj się tamtym: tam jest Twój projekt.",
-"Email: next / previous": "Poczta: następna / poprzednia rozmowa",
-"Email: reply / reply to all": "Poczta: odpowiedz / odpowiedz wszystkim",
-"Email: no reply needed": "Poczta: nie wymaga odpowiedzi",
-"Email: pin to a project": "Poczta: przypnij do projektu",
 "No templates yet. Add them in Email, under Settings.": "Nie ma jeszcze szablonów. Dodasz je w Poczcie, w Ustawieniach.",
 "Keep the name under 200 characters.": "Nazwa może mieć najwyżej 200 znaków.",
 "Letter shortcuts (press ? for the list)": "Skróty literowe (lista pod ?)",
@@ -2343,7 +2335,6 @@ Object.assign(PL, {
   "Waiting for the supplier": "Czeka na dostawcę",
   "Put off": "Odłożone",
   "Queues": "Kolejki",
-  "Nobody’s": "Nieprzypisane",
   "Answer by {date}": "Odpowiedź do {date}",
   "Expected by {date}": "Spodziewane do {date}",
   "Chase by {date}": "Przypomnij do {date}",
@@ -2379,7 +2370,6 @@ Object.assign(PL, {
   "We are not waiting for any client.": "Nie czekamy na żadnego klienta.",
   "We are not waiting for any supplier.": "Nie czekamy na żadnego dostawcę.",
   "Nothing is put off.": "Nic nie jest odłożone.",
-  "Closed: no reply needed. A new email opens it again.": "Zamknięte: nie wymaga odpowiedzi. Nowy mail otworzy to ponownie.",
   "With a file attached it counts as the full answer: then it waits for the client.": "Z załączonym plikiem to pełna odpowiedź: potem wątek czeka na klienta.",
   "This is the full answer": "To jest pełna odpowiedź",
   "Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.": "Bez zaznaczenia to tylko potwierdzenie, a klient zostaje w „Czeka na nas”.",
@@ -2487,7 +2477,6 @@ Object.assign(PL, {
   "Reminder over: the client wrote": "Koniec przypomnienia: klient napisał",
   "Reminder over: we wrote again": "Koniec przypomnienia: napisaliśmy ponownie",
   "no answer from the client": "brak odpowiedzi klienta",
-  "The client has not answered by {date}: write to them again or close it": "Klient nie odpisał do {date}: napisz ponownie albo zamknij",
   "A reminder is for a conversation that waits for the client.": "Przypomnienie działa tylko dla wątku, który czeka na klienta.",
   "Start a project from this email": "Załóż projekt z tego maila",
   "This email has already started a project.": "Z tego maila założono już projekt.",
@@ -2588,7 +2577,6 @@ Object.assign(PL, {
 PL_FORMS['{n} conversations'] = '{n} rozmowa||{n} rozmowy||{n} rozmów';
 Object.assign(EN_FORMS, {
   '{n} conversations': '{n} conversation||{n} conversations',
-  '{n} conversations closed: no reply needed.': '{n} conversation closed: no reply needed.||{n} conversations closed: no reply needed.',
   '{n} conversations put off until {date}.': '{n} conversation put off until {date}.||{n} conversations put off until {date}.',
   '{n} conversations back on the list.': '{n} conversation back on the list.||{n} conversations back on the list.',
   '{n} conversations are yours to answer.': '{n} conversation is yours to answer.||{n} conversations are yours to answer.',
@@ -2599,7 +2587,6 @@ Object.assign(EN_FORMS, {
   '{n} conversations moved to Spam, with every other email from their senders.': '{n} conversation moved to Spam, with every other email from its sender.||{n} conversations moved to Spam, with every other email from their senders.',
 });
 Object.assign(PL, {
-  '{n} conversations closed: no reply needed.': 'Zamknięte bez odpowiedzi: {n}.',
   '{n} conversations put off until {date}.': 'Odłożone do {date}: {n}.',
   '{n} conversations back on the list.': 'Z powrotem na liście: {n}.',
   '{n} conversations are yours to answer.': 'Odpowiadasz teraz na rozmowy: {n}.',
@@ -2617,7 +2604,6 @@ Object.assign(PL, {
   'Not changed: {n} ({why}).': 'Nie zmieniono: {n} ({why}).',
   'They are still selected.': 'Nadal są zaznaczone.',
   'Undoing…': 'Cofam…',
-  'Undone: everything is as it was.': 'Cofnięte: wszystko jest jak wcześniej.',
   'Not everything could be undone: {n} of {all} changes stayed.': 'Nie wszystko udało się cofnąć: zostały zmiany {n} z {all}.',
   'Put off until': 'Odłóż do',
   'OK': 'OK',
@@ -2634,9 +2620,6 @@ Object.assign(PL, {
   'Actions for {about}': 'Działania: {about}',
   'Working: {i} of {n}…': 'Pracuję: {i} z {n}…',
   'Selected: {n}': 'Zaznaczone: {n}',
-  'Email: select the conversation': 'Poczta: zaznacz rozmowę',
-  'Email: select a range': 'Poczta: zaznacz zakres',
-  'Email: clear the selection': 'Poczta: wyczyść zaznaczenie',
 });
 
 // The CRM strip over an open email (mail-crm.js, 26.12.2026).
@@ -2673,9 +2656,6 @@ Object.assign(PL, {
   'Remind me if there is no answer': 'Przypomnij, jeśli brak odpowiedzi',
   'reminder {date}': 'przypomnienie {date}',
   'Not delivered: check the address': 'Nie dotarł: sprawdź adres',
-  'Email: I answer it': 'Poczta: ja odpowiadam',
-  'Email: the project’s stage': 'Poczta: etap projektu',
-  'Email: put off, remind, history': 'Poczta: odłóż, przypomnij, historia',
 });
 // The frame and the list of Email (mail-frame.js, round 2).
 PL_FORMS['{n} urgent'] = '{n} pilna||{n} pilne||{n} pilnych';
@@ -2714,7 +2694,6 @@ Object.assign(PL, {
 // The panel beside an open email (mail-side.js) and the line about the next one (mail-next.js), 26.12.2026.
 Object.assign(PL, {
   'Project and people beside the email': 'Projekt i osoby obok maila',
-  'Email: project and people beside it': 'Poczta: projekt i osoby obok maila',
   'Close the details': 'Zamknij szczegóły',
   'The panel could not be refreshed.': 'Nie udało się odświeżyć panelu.',
   'Show {n} more': 'Pokaż jeszcze {n}',
@@ -2782,8 +2761,6 @@ Object.assign(PL, {
   'Marked as a supplier: {who}': 'Oznaczono jako dostawcę: {who}',
   'Marked as a client: {who}': 'Oznaczono jako klienta: {who}',
   'Marked as other: {who}': 'Oznaczono jako inny kontakt: {who}',
-  'Stay on it from now on': 'Od teraz zostawaj na mailu',
-  'Open the next one by itself': 'Otwieraj następny sam',
   'This is the next one.': 'To jest następny.',
   'That was the last one in this list.': 'To był ostatni na tej liście.',
   'Back to it': 'Wróć do niego',
@@ -2792,7 +2769,6 @@ Object.assign(PL, {
   'The next one opens by itself from now on.': 'Od teraz następny otwiera się sam.',
   'From now on it stays open.': 'Od teraz mail zostaje otwarty.',
   '“{subject}”: sent.': '„{subject}”: wysłano.',
-  '“{subject}”: closed.': '„{subject}”: zamknięto.',
   '“{subject}”: put off until {date}.': '„{subject}”: odłożono do {date}.',
   '“{subject}”: now waiting for the client.': '„{subject}”: teraz czekamy na klienta.',
   '“{subject}”: in Spam.': '„{subject}”: w Spamie.',
@@ -2866,8 +2842,6 @@ Object.assign(PL, {
   'Add {n} more from this sender': 'Dodaj resztę od tego nadawcy ({n})',
   'Add {n} more from these senders': 'Dodaj resztę od tych nadawców ({n})',
   'Select everything from this sender': 'Zaznacz wszystko od tego nadawcy',
-  'Email: file where suggested': 'Mail: przypnij według podpowiedzi',
-  'Email: select everything from this sender': 'Mail: zaznacz wszystko od tego nadawcy',
   'From now on': 'Od teraz',
   'No rule: only what is here': 'Bez reguły: tylko to, co tutaj',
   'Always there: {who}': 'Zawsze tam: {who}',
@@ -2890,7 +2864,6 @@ Object.assign(PL, {
   'Any': 'Dowolnie',
   'With a file': 'Z plikiem',
   'With a suggested project': 'Z podpowiedzianym projektem',
-  'Who writes': 'Kto pisze',
   'Last email': 'Ostatni mail',
   'Older than 30 days': 'Starsze niż 30 dni',
   'Take off the filter: {name}': 'Zdejmij filtr: {name}',
@@ -2981,8 +2954,6 @@ Object.assign(PL, {
   'Undo these (not the email)': 'Cofnij (bez maila)',
   'Undone. The email has gone.': 'Cofnięto. Mail wyszedł.',
   '“{subject}”: sent, still waiting for us.': '„{subject}”: wysłano, nadal czeka na nas.',
-  'Email: check the answer, then send it': 'Poczta: sprawdź odpowiedź, potem wyślij',
-  'Email: back to the text, then close (the draft stays)': 'Poczta: wróć do tekstu, potem zamknij (szkic zostaje)',
   // 10 rounds of the mail, round 4 (A): who answers, tasks and bookings from an email, the panel.
   'Your note was not saved. Try again.': 'Wiadomość dla tej osoby się nie zapisała. Spróbuj ponownie.',
   '{name} answers this email and has your note.': 'Na ten mail odpowiada teraz {name} i ma Twoją wiadomość.',
@@ -3034,9 +3005,6 @@ Object.assign(PL, {
   'Suggested: {why}': 'Proponowany: {why}',
   'Waiting for us: {n}': 'Czeka na nas: {n}',
   'Waiting for us since {date}': 'Czeka na nas od {date}',
-  'Email: give it to a colleague': 'Poczta: przekaż komuś z zespołu',
-  'Email: a task from it': 'Poczta: zadanie z maila',
-  'Email: put it in the calendar': 'Poczta: wpisz do kalendarza',
 });
 
 // Email on a phone and a laptop (round 4): the bar under a conversation, sliding a row, the folded menu.
@@ -3051,4 +3019,58 @@ Object.assign(PL, {
   'Show {n} earlier emails': 'Pokaż wcześniejsze maile: {n}',
   'Show the list ({n})': 'Pokaż listę ({n})',
   'Quicker: slide the row right when no reply is needed, left to put it off.': 'Szybciej: przesuń wiersz w prawo, gdy odpowiedź jest niepotrzebna, w lewo, żeby odłożyć.',
+});
+
+// Email when something goes wrong (round 5): no connection, two people at once, half a job done.
+Object.assign(PL, {
+  'It is not there any more: somebody has removed it. Nothing was changed.': 'Tego już nie ma: ktoś to usunął. Nic nie zostało zmienione.',
+  'Your signature and templates could not be loaded. Close this panel and open it again.': 'Nie udało się wczytać Twojego podpisu i szablonów. Zamknij ten panel i otwórz go ponownie.',
+  'No answer came back, so this email may have gone already. Press Send again: the same email never goes twice. If you change it first, check the Sent folder in Zimbra.': 'Nie przyszła odpowiedź z serwera, więc ten mail mógł już wyjść. Naciśnij wysyłanie jeszcze raz: ten sam mail nigdy nie wychodzi dwa razy. Jeśli chcesz go najpierw zmienić, sprawdź folder Wysłane w Zimbrze.',
+});
+
+// Email as one product (round 5): one word for one thing, the list of shortcuts in groups, who cannot open what.
+Object.assign(EN_FORMS, { '{n} conversations: no reply needed.': '{n} conversation: no reply needed.||{n} conversations: no reply needed.', '{n} of these are only in your own mailbox and on no project: a colleague cannot open them. File them on a project first.': '{n} of these is only in your own mailbox and on no project: a colleague cannot open it. File it on a project first.||{n} of these are only in your own mailbox and on no project: a colleague cannot open them. File them on a project first.' });
+Object.assign(PL, {
+  '{n} conversations: no reply needed.': 'Nie wymaga odpowiedzi, liczba rozmów: {n}.',
+  'No reply needed. A new email brings it back.': 'Nie wymaga odpowiedzi. Nowy mail przywróci tę rozmowę.',
+  'No reply needed. A new message brings it back.': 'Nie wymaga odpowiedzi. Nowa wiadomość przywróci to na listę.',
+  '“{subject}”: no reply needed.': '„{subject}”: nie wymaga odpowiedzi.',
+  '“{subject}”: filed on {ref}.': '„{subject}”: przypięto do {ref}.',
+  '“{subject}”: {name} answers it.': '„{subject}”: odpowiada {name}.',
+  'The client has not answered by {date}: write to them again or choose “No reply needed”': 'Klient nie odpisał do {date}: napisz ponownie albo wybierz „Nie wymaga odpowiedzi”',
+  'Nobody’s': 'Niczyje',
+  'Always stay': 'Zawsze zostawaj',
+  'Always go on': 'Zawsze idź dalej',
+  'From now on stay on a finished email': 'Od teraz zostawaj na załatwionym mailu',
+  'From now on open the next one by itself': 'Od teraz otwieraj następny sam',
+  'Take it off the project': 'Odepnij od projektu',
+  'Kind of sender': 'Rodzaj nadawcy',
+  'Contact removed: {who}.': 'Usunięto kontakt: {who}.',
+  'Only in your own mailbox and on no project: a colleague cannot open it. File it on a project first.': 'Ta rozmowa jest tylko w Twojej skrzynce i bez projektu: nikt inny jej nie otworzy. Najpierw przypnij ją do projektu.',
+  '{n} of these are only in your own mailbox and on no project: a colleague cannot open them. File them on a project first.': 'Tylko w Twojej skrzynce i bez projektu: {n}. Nikt inny tego nie otworzy. Najpierw przypnij je do projektu.',
+  'I look after it too': 'Też prowadzę ten projekt',
+  'I no longer look after it': 'Już nie prowadzę tego projektu',
+  'You no longer look after {ref}.': 'Nie prowadzisz już {ref}.',
+  'Stage or a task…': 'Etap albo zadanie…',
+  'A task…': 'Zadanie…',
+  'Email: answer': 'Poczta: odpowiedź',
+  'Email: decide': 'Poczta: co dalej z mailem',
+  'Email: move and select': 'Poczta: lista i zaznaczanie',
+  'Everywhere': 'Wszędzie',
+  'Check the answer, then send it': 'Sprawdź odpowiedź, potem wyślij',
+  'Back to the text, then close (the draft stays)': 'Wróć do tekstu, potem zamknij (szkic zostaje)',
+  'Put off, remind, history': 'Odłóż, przypomnij, historia',
+  'I answer it': 'Ja odpowiadam',
+  'Give it to a colleague': 'Przekaż komuś z zespołu',
+  'Stage of the project': 'Etap projektu',
+  'Show or hide the details': 'Pokaż albo ukryj szczegóły',
+  'Next, previous': 'Następna, poprzednia rozmowa',
+  'Select the conversation': 'Zaznacz rozmowę',
+  'Select a range': 'Zaznacz zakres',
+  'Select the whole list': 'Zaznacz całą listę',
+  'Clear the selection': 'Wyczyść zaznaczenie',
+  'That conversation is not on your list.': 'Tej rozmowy nie ma na Twojej liście.',
+  'no answer in that conversation yet': 'w tej rozmowie nie ma jeszcze odpowiedzi',
+  'New conversations from clients': 'Nowe rozmowy od klientów',
+  'A reminder is for a conversation that waits for the client.': 'Przypomnienie działa tylko dla rozmowy, która czeka na klienta.',
 });

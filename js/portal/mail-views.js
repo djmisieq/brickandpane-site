@@ -33,7 +33,7 @@ export function filterMenu(vs, list, c) {
   return `<details class="mx-filt"><summary id="mx-f-open" class="${n ? 'is-on' : ''}" aria-label="${esc(n ? tr('Filter, on: {n}', { n }) : tr('Filter'))}" title="${esc(tr('Filter'))}">${FILTER}${n ? `<b aria-hidden="true">${n}</b>` : ''}</summary>
     <div class="mx-filt-m" role="group" aria-label="${esc(tr('Filter'))}">${on('unread', 'Unread')}${on('file', 'With a file')}${vs.queue === 'loose' && !vs.q ? on('sug', 'With a suggested project') : ''}
       ${pick('who', 'Who answers', [...people].map(([k, x]) => [k, `${labelOf('who', k, c)} (${x})`]))}
-      ${pick('kind', 'Who writes', Object.keys(KIND).filter((k) => kinds.has(k)).map((k) => [k, `${tr(KIND[k])} (${kinds.get(k)})`]))}
+      ${pick('kind', 'Kind of sender', Object.keys(KIND).filter((k) => kinds.has(k)).map((k) => [k, `${tr(KIND[k])} (${kinds.get(k)})`]))}
       ${pick('from', 'Sender', [...from].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 60).map(([k, x]) => [k, `${k} (${x})`]))}
       ${refs.length || vs.f.pid ? pick('pid', 'Project', refs.map((p) => [p.id, `${p.ref} · ${p.name} (${pids.get(p.id)})`])) : ''}
       ${pick('when', 'Last email', Object.entries(WHEN).map(([k, l]) => [k, tr(l)]))}</div></details>`;

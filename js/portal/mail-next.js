@@ -1,9 +1,9 @@
 // What comes after a finished conversation (10 rounds of the mail, round 2, 26.12.2026). STAFF ONLY, like mail.js.
 // Closed, put off, answered, archived: the conversation leaves the list it was in, and the next one of THAT list opens
-// by itself, on the phone too. A person can switch that off on the spot (kept in this browser); then a line over the
-// conversation names the next one. When it left the list for another reason (a colleague, a project given), nothing
+// by itself, on the phone too; so it does when one is given to a colleague, or filed from "Not on a project". A person can switch that off on the spot (kept in this browser); then a line over the
+// conversation names the next one. When it left the list for another reason (somebody else changed it), nothing
 // moves under the reader: there is only the line.
-import { esc, $ } from './core.js';
+import { esc, $, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
@@ -21,6 +21,8 @@ let wentAt = 0;
 export const finished = (t, said, on = false) => { done = { id: t.id, said, on, till: Date.now() + 8000 }; };
 // Was this conversation left behind by going on from it? Then its Undo brings it back on the screen.
 export const wentFrom = (id) => !!note?.went && note.from.id === id;
+// The one Undo of an open conversation: everything back, said in one word, and the conversation on the screen again.
+export const undoing = (id, open) => (run) => () => Promise.resolve().then(run).then(() => { toast(tr('Undone.'), { tone: 'ok' }); if (open && wentFrom(id) && $('[data-mx]')) open(id); }).catch((err) => toast(tr(err.message), { tone: 'error' }));
 
 const next = (id, shown) => {
   const at = walk.ids.indexOf(id), there = new Set(shown.map((t) => t.id));
@@ -49,7 +51,7 @@ export function nextLine(t) {
   if (note && note.at !== (t?.id || null)) note = null;
   if (!note) return '';
   const b = (attr, text, cls = '') => `<button type="button" class="mn-b${cls}" ${attr}>${text}</button>`;
-  const how = goesOn() ? b('data-mn-how="stay"', tr('Stay on it from now on')) : b('data-mn-how="next"', tr('Open the next one by itself'));
+  const how = !note.said ? '' : goesOn() ? b(`data-mn-how="stay" title="${esc(tr('From now on stay on a finished email'))}"`, tr('Always stay')) : b(`data-mn-how="next" title="${esc(tr('From now on open the next one by itself'))}"`, tr('Always go on'));
   if (note.went) return `<div class="mn is-went" data-mn role="status"><p>${MI.done}<span>${esc(note.said)} ${t ? tr('This is the next one.') : tr('That was the last one in this list.')}</span></p><div class="mn-a">${b('data-mn-back', tr('Back to it'))}${how}</div></div>`;
   const n = note.next;
   return `<div class="mn" data-mn role="status"><p>${MI.done}<span>${esc(note.said || tr('No longer in this list.'))}${n ? '' : ` ${tr('That was the last one in this list.')}`}</span></p><div class="mn-a">${n ? b(`data-mn-next="${esc(n.id)}"`, `<span>${esc(tr('Next: {who}', { who: `${n.party}${n.subject ? `, ${n.subject}` : ''}` }))}</span>${ICON.arrow}`, ' is-main') : ''}${how}</div></div>`;

@@ -94,11 +94,11 @@ test('mail bulk: no reply needed for several, and one Undo brings all of them ba
   await start(page);
   await tick(page, 'One', 'Three', 'Four');
   await act(page, 'done').click();
-  await expect(toast(page)).toContainText('3 conversations closed: no reply needed.');
+  await expect(toast(page)).toContainText('3 conversations: no reply needed.');
   await expect(page.locator('.mx-row-subj')).toHaveText(['Two', 'Five', 'Six']);
   await expect(bar(page)).toBeHidden();
   await toast(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(toast(page)).toContainText('everything is as it was');
+  await expect(toast(page)).toContainText('Undone.');
   await expect(page.locator('.mx-row-subj')).toHaveText(NAMES);
   expect(await db(page, 'return s.mail.filter((m) => m.handled_at).length')).toBe(0);
 });
@@ -118,7 +118,7 @@ test('mail bulk: on a project by typing; Undo gives back each email’s own plac
   // Still on the list, so still ticked: the next action needs no new ticking.
   await expect(picked(page)).toHaveCount(3);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(toast(page)).toContainText('everything is as it was');
+  await expect(toast(page)).toContainText('Undone.');
   expect(await db(page, 'return s.mail.map((m) => [m.id, m.project_id, !!m.auto_off])')).toEqual(before);
 });
 
@@ -132,7 +132,7 @@ test('mail bulk: handed to a person, colleagues first; they hear once about a co
   await expect(page.locator('.mx-list .mx-who', { hasText: 'Kate' })).toHaveCount(2);
   expect(await db(page, `return [s.notifications.filter((n) => n.type === 'mail_assigned').length, ...s.mail.map((m) => m.assignee_id || null)]`)).toEqual([2, null, null, 'u-kate', 'u-kate']);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(toast(page)).toContainText('everything is as it was');
+  await expect(toast(page)).toContainText('Undone.');
   expect(await db(page, 'return s.mail.map((m) => m.assignee_id || null)')).toEqual([null, 'u-tom', null, null]);
 });
 
@@ -186,15 +186,15 @@ test('mail bulk: a part fails: said with the reason, still ticked, tried again; 
   await tick(page, 'One', 'Two', 'Three');
   await patch(page, { fail: 'q-1' });
   await act(page, 'done').click();
-  await expect(toast(page)).toContainText('2 conversations closed: no reply needed. Not changed: 1 (We can’t reach the portal right now.');
+  await expect(toast(page)).toContainText('2 conversations: no reply needed. Not changed: 1 (We can’t reach the portal right now.');
   await expect(toast(page)).toHaveAttribute('role', 'alert');
   await expect(picked(page)).toHaveText(['Two']);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(toast(page)).toContainText('everything is as it was');
+  await expect(toast(page)).toContainText('Undone.');
   await expect(page.locator('.mx-row')).toHaveCount(6);
   await page.evaluate(() => window.unpatch());
   await act(page, 'done').click();
-  await expect(toast(page)).toContainText('1 conversation closed');
+  await expect(toast(page)).toContainText('1 conversation: no reply needed');
   await expect(row(page, 'Two')).toHaveCount(0);
 });
 
@@ -215,7 +215,7 @@ test('mail bulk: a slow answer: progress is shown, a second click sends nothing 
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await page.locator('[data-mx-queue="all"]').click();
   await expect(page.locator('[data-mx-queue="all"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 350 });
-  await expect(toast(page)).toContainText('everything is as it was');
+  await expect(toast(page)).toContainText('Undone.');
 });
 
 test('mail bulk: one row without opening it: closed, mine, put off, on a project', async ({ page }) => {
@@ -225,7 +225,7 @@ test('mail bulk: one row without opening it: closed, mine, put off, on a project
     if (onTouch) { await li(page, name).locator('[data-mx-rowmenu]').click(); await page.locator(`[data-mxp-do="${k}"]`).click(); } else { await row(page, name).hover(); await li(page, name).locator(`[data-mx-quick="${k}"]`).click(); }
   };
   await press('One', 'done');
-  await expect(toast(page)).toContainText('1 conversation closed: no reply needed.');
+  await expect(toast(page)).toContainText('1 conversation: no reply needed.');
   await expect(page.locator('.mx-row-subj').first()).toHaveText('Two');
   await press('Two', 'me');
   await expect(toast(page)).toContainText('1 conversation is yours to answer.');
@@ -304,5 +304,5 @@ test('mail bulk: fits 320 px, in Polish; every control has a name and contrast, 
   }
   await page.setViewportSize(wide);
   await act(page, 'done').click();
-  await expect(toast(page)).toContainText('Zamknięte bez odpowiedzi: 2.');
+  await expect(toast(page)).toContainText('Nie wymaga odpowiedzi, liczba rozmów: 2.');
 });
