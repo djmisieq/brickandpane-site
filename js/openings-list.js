@@ -34,7 +34,7 @@ export const addToList = (opening) => {
 };
 
 /* A list travels in a link (?list=…), so an architect can pass it to the client without an account. */
-const FIELDS = ['ref', 'system', 'material', 'width_mm', 'height_mm', 'qty', 'config', 'glazing', 'note'];
+const FIELDS = ['ref', 'system', 'material', 'width_mm', 'height_mm', 'qty', 'config', 'glazing', 'note', 'swing'];
 const SYSTEMS = ['lift-slide', 'sliding', 'bifold', 'hinged', 'windows', 'facades', 'rooflights'];
 export const encodeList = (list) => {
   const json = JSON.stringify(list.map((o) => FIELDS.map((k) => o[k] ?? '')));
@@ -51,16 +51,21 @@ export const decodeList = (code) => {
     return rows.slice(0, 100).filter(Array.isArray).map((r) => Object.fromEntries(FIELDS.map((k, i) => [k, r[i]])))
       .filter((o) => SYSTEMS.includes(o.system))
       .map((o) => ({ ref: str(o.ref, 8), system: o.system, material: str(o.material, 12), width_mm: num(o.width_mm, 300, 30000), height_mm: num(o.height_mm, 300, 6000),
-        qty: num(o.qty, 1, 999) || 1, config: str(o.config, 12), glazing: str(o.glazing, 4), note: str(o.note, 200) }));
+        qty: num(o.qty, 1, 999) || 1, config: str(o.config, 12), glazing: str(o.glazing, 4), note: str(o.note, 200),
+        swing: o.system === 'bifold' && ['in', 'out'].includes(o.swing) ? o.swing : '' }));
   } catch { return []; }
 };
 // Adds the openings that aren't on the list yet; a clashing reference gets the next free one.
 export const mergeIntoList = (incoming) => {
   const list = readList();
-  const same = (a, b) => a.system === b.system && a.width_mm === b.width_mm && a.height_mm === b.height_mm && (a.config || '') === (b.config || '');
+  // Match each existing row only once. Two identical doors can be separate entries on a schedule.
+  const unmatched = list.slice();
+  const same = (a, b) => (a.qty || 1) === (b.qty || 1) &&
+    ['system', 'width_mm', 'height_mm', 'config', 'glazing', 'material', 'note', 'swing'].every((k) => (a[k] || '') === (b[k] || ''));
   let added = 0;
   incoming.forEach((o) => {
-    if (list.some((x) => same(x, o))) return;
+    const match = unmatched.findIndex((x) => same(x, o));
+    if (match >= 0) { unmatched.splice(match, 1); return; }
     if (!o.ref || list.some((x) => x.ref === o.ref)) o.ref = nextRef(list, o.system);
     list.push(o); added += 1;
   });

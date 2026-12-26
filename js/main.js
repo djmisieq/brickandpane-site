@@ -33,6 +33,7 @@ import { captcha } from './captcha.js';
   const header = $('.site-header');
   const nav = $('#primary-nav');
   const toggle = $('.menu-toggle');
+  const desktopNav = matchMedia('(min-width:1100px) and (min-width:68.75em)');
 
   const navTop = () => nav?.style.setProperty('--nav-top', `${Math.max(0, header.getBoundingClientRect().bottom)}px`);
   const setMenu = (open) => {
@@ -55,7 +56,7 @@ import { captcha } from './captcha.js';
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && nav?.classList.contains('is-open')) { setMenu(false); toggle.focus(); }
   });
-  matchMedia('(min-width:1100px)').addEventListener('change', (e) => { if (e.matches) setMenu(false); });
+  desktopNav.addEventListener('change', (e) => { if (e.matches) setMenu(false); });
 
   // Dropdowns (desktop: floating panel; mobile: accordion inside the menu)
   const subs = $$('.sub-toggle');
@@ -65,12 +66,12 @@ import { captcha } from './captcha.js';
     const open = b.getAttribute('aria-expanded') !== 'true';
     closeSubs(b); b.setAttribute('aria-expanded', String(open));
   }));
-  document.addEventListener('click', (e) => { if (!e.target.closest('.has-sub') && matchMedia('(min-width:1100px)').matches) closeSubs(); });
-  $$('.has-sub').forEach((li) => li.addEventListener('focusout', (e) => { if (!li.contains(e.relatedTarget) && matchMedia('(min-width:1100px)').matches) closeSubs(); }));
+  document.addEventListener('click', (e) => { if (!e.target.closest('.has-sub') && desktopNav.matches) closeSubs(); });
+  $$('.has-sub').forEach((li) => li.addEventListener('focusout', (e) => { if (!li.contains(e.relatedTarget) && desktopNav.matches) closeSubs(); }));
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const open = subs.find((b) => b.getAttribute('aria-expanded') === 'true');
-    if (open && matchMedia('(min-width:1100px)').matches) { closeSubs(); open.focus(); }
+    if (open && desktopNav.matches) { closeSubs(); open.focus(); }
   });
 
   // House explorer: hovering a list item lights up its opening in the drawing, and the other way round.
@@ -103,7 +104,16 @@ import { captcha } from './captcha.js';
   document.addEventListener('focusin', (e) => { if (e.target.matches('input, select, textarea')) document.body.classList.add('is-typing'); });
   document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('input, select, textarea')) document.body.classList.remove('is-typing'); }, 50));
 
-  $$('.lang-switch a').forEach((a) => { if (!a.hasAttribute('aria-current')) a.href = a.href.split(/[?#]/)[0] + location.search + location.hash; });
+  const syncLanguageLinks = () => $$('.lang-switch a').forEach((a) => { if (!a.hasAttribute('aria-current')) a.href = a.href.split(/[?#]/)[0] + location.search + location.hash; });
+  syncLanguageLinks();
+  // A handoff is applied once. Reloading or switching language must not restore removed rows or reset choices.
+  const dropParams = (...keys) => {
+    const url = new URL(location.href);
+    if (!keys.some((key) => url.searchParams.has(key))) return;
+    keys.forEach((key) => url.searchParams.delete(key));
+    history.replaceState(history.state, '', url);
+    syncLanguageLinks();
+  };
 
   // The sticky action bar can wrap to two lines on narrow phones: pad the page by its real height.
   const actionBar = $('.action-bar');
@@ -283,7 +293,12 @@ import { captcha } from './captcha.js';
       liveTimer = setTimeout(() => { live.textContent = msgBox.textContent; }, 800);
     };
     const invalid = (W, H) => {
-      if (W >= 1200 && W <= 20000 && H >= 1800 && H <= 4000) return false;
+      const valid = W >= 1200 && W <= 20000 && H >= 1800 && H <= 4000;
+      $('[data-tool-add]', tool).disabled = !valid;
+      $('[data-tool-quote]', tool).hidden = !valid;
+      if (valid) return false;
+      $('[data-tool-quote]', tool).removeAttribute('href');
+      $('[data-elevation]', tool).replaceChildren();
       $$('[data-out]', tool).forEach((el) => { el.textContent = '—'; });
       show([['warn', t('Enter an opening between 1,200–20,000 mm wide and 1,800–4,000 mm high.', 'Wpisz otwór o szerokości 1200–20 000 mm i wysokości 1800–4000 mm.')]]);
       return true;
@@ -348,9 +363,9 @@ import { captcha } from './captcha.js';
       msgs.push(partL(totalM2, +f.floor.value));
       show(msgs);
       drawBifold($('[data-elevation]', tool), left, right, W, H);
-      const opening = { system, width_mm: W, height_mm: H, config: f.layout.value, glazing: f.glass.value, qty: 1, kg };
+      const opening = { system, width_mm: W, height_mm: H, config: f.layout.value, glazing: f.glass.value, swing: f.swing.value, qty: 1, kg };
       renderEstimate(tool); bindPortalDraft(tool, opening);
-      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.layout.value, glass: f.glass.value, topic: 'review' })}`;
+      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.layout.value, glass: f.glass.value, swing: f.swing.value, topic: 'review' })}`;
     };
 
     // Small screens: the results sit below the inputs, so mirror the two key figures in a bar that stays in view.
@@ -377,10 +392,12 @@ import { captcha } from './captcha.js';
     : { 'lift-slide': 'Lift & slide', sliding: 'Slim sliding', bifold: 'Bi-fold', hinged: 'French / entrance door', windows: 'Windows', facades: 'Curtain walling', rooflights: 'Roof lantern / rooflight' };
   const GLASS_PL = { d: 'szyba podwójna', dl: 'szyba podwójna laminowana', t: 'szyba potrójna', tl: 'szyba potrójna laminowana' };
   // "4 panels, opening from the centre, Triple glazed": layout and glass from a sizing tool, as the note on a row.
-  const openingNote = (o) => {
-    const layout = layoutName(o.system, o.config, PL);
-    return [layout, PL ? GLASS_PL[o.glazing] : GLASS[o.glazing]?.label].filter(Boolean).join(', ');
+  const openingNote = (o, pl = PL) => {
+    const layout = layoutName(o.system, o.config, pl);
+    const swing = o.swing === 'in' ? (pl ? 'do środka' : 'opens inwards') : o.swing === 'out' ? (pl ? 'na zewnątrz' : 'opens outwards') : '';
+    return [layout, pl ? GLASS_PL[o.glazing] : GLASS[o.glazing]?.label, swing].filter(Boolean).join(', ');
   };
+  const displayNote = (o) => o.note && o.note === openingNote(o, !PL) ? openingNote(o) : o.note;
   const countPl = (n) => `${n} ${n === 1 ? 'otwór' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'otwory' : 'otworów'}`;
   const countText = (n) => t(`${n} opening${n === 1 ? '' : 's'}`, countPl(n));
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -399,7 +416,8 @@ import { captcha } from './captcha.js';
     <div class="list-rows" data-list-rows></div>
     <div class="list-actions">
       <a class="btn" href="contact.html" data-list-send>${t('Send the list for a quote', 'Wyślij listę do wyceny')}</a>
-      <button type="button" class="btn btn-ghost" data-list-share>${t('Share a link to the list', 'Udostępnij link do listy')}</button>
+      <button type="button" class="btn btn-ghost" data-list-share aria-describedby="list-share-info">${t('Share a link to the list', 'Udostępnij link do listy')}</button>
+      <p class="note" id="list-share-info">${t('Anyone with the link can read the list, including your notes.', 'Każdy, kto ma link, zobaczy listę razem z notatkami.')}</p>
       ${SUPABASE_URL ? `<button type="button" class="btn btn-ghost" data-list-mail-open aria-expanded="false" aria-controls="list-mail">${t('Email me this list', 'Wyślij mi listę e-mailem')}</button>
       <form class="list-mail" id="list-mail" data-list-mail hidden novalidate>
         <label for="list-mail-email">${t('Your email address', 'Twój adres e-mail')}</label>
@@ -427,11 +445,11 @@ import { captcha } from './captcha.js';
     listRows.innerHTML = list.length ? list.map((o) => `
       <div class="list-row" role="group" aria-label="${esc(o.ref)}">
         <p class="list-row-name"><span class="op-ref">${esc(o.ref)}</span> ${esc(SYS_NAMES[o.system] || o.system)}</p>
-        ${o.note || openingNote(o) ? `<p class="list-row-note">${esc(o.note || openingNote(o))}</p>` : ''}
+        ${o.note || openingNote(o) ? `<p class="list-row-note">${esc(displayNote(o) || openingNote(o))}</p>` : ''}
         <div class="list-row-fields">
           <label><span>${t('Width (mm)', 'Szerokość (mm)')}</span><input data-k="width_mm" type="number" inputmode="numeric" min="300" max="30000" value="${+o.width_mm || ''}"></label>
           <label><span>${t('Height (mm)', 'Wysokość (mm)')}</span><input data-k="height_mm" type="number" inputmode="numeric" min="300" max="6000" value="${+o.height_mm || ''}"></label>
-          <label class="list-qty"><span>${t('Qty', 'Szt.')}</span><input data-k="qty" type="number" inputmode="numeric" min="1" max="999" value="${+o.qty || 1}"></label>
+          <label class="list-qty"><span>${t('Qty', 'Szt.')}</span><input data-k="qty" type="number" inputmode="numeric" min="1" max="999" value="${Number(o.qty ?? 1)}"></label>
           <button type="button" class="linkish" data-list-remove aria-label="${t('Remove', 'Usuń')} ${esc(o.ref)}">${t('Remove', 'Usuń')}</button>
         </div>
       </div>`).join('')
@@ -455,7 +473,7 @@ import { captcha } from './captcha.js';
     const row = e.target.closest('.list-row'); if (!row) return;
     const list = readList(); const o = list[$$('.list-row', listRows).indexOf(row)]; if (!o) return;
     const v = e.target.value === '' ? null : +e.target.value;
-    o[e.target.dataset.k] = e.target.dataset.k === 'qty' ? (v || 1) : v;
+    o[e.target.dataset.k] = e.target.dataset.k === 'qty' ? (v ?? 1) : v;
     writeList(list, 'drawer');
   });
   listRows.addEventListener('click', (e) => {
@@ -508,9 +526,9 @@ import { captcha } from './captcha.js';
   // Arriving from a shared link: add its openings, then drop the code from the address.
   const sharedList = new URLSearchParams(location.search).get('list');
   if (sharedList) {
-    // The email and shared links carry no notes: describe layout and glass in words, as the sizing tools do.
+    // Links from email omit notes: describe layout and glass in words, as the sizing tools do.
     const added = mergeIntoList(decodeList(sharedList).map((o) => ({ ...o, note: o.note || openingNote(o) })));
-    const u = new URL(location.href); u.searchParams.delete('list'); history.replaceState(null, '', u);
+    dropParams('list');
     if (added) openList(t(`We’ve added ${countText(added)} from the shared list.`, `Dodaliśmy z udostępnionej listy: ${countPl(added)}.`), null);
   }
 
@@ -541,10 +559,17 @@ import { captcha } from './captcha.js';
     const opBox = $('[data-openings-rows]', form);
     if (params.get('w') && params.get('h')) {
       // Arriving from a sizing tool: add that opening to the list once, with its layout and glass in the note.
-      const sysKey = SYS_NAMES[params.get('system')] ? params.get('system') : 'lift-slide';
+      const sysKey = Object.hasOwn(SYS_NAMES, params.get('system')) ? params.get('system') : 'lift-slide';
       const o = { system: sysKey, width_mm: +params.get('w'), height_mm: +params.get('h'), config: params.get('config') || '', glazing: params.get('glass') || '' };
-      o.note = openingNote(o);
-      if (!readList().some((x) => x.system === o.system && x.width_mm === o.width_mm && x.height_mm === o.height_mm && (x.config || '') === o.config)) addToList(o);
+      if (sysKey === 'bifold' && ['in', 'out'].includes(params.get('swing'))) o.swing = params.get('swing');
+      if (!layoutName(sysKey, o.config)) o.config = '';
+      if (!Object.hasOwn(GLASS, o.glazing)) o.glazing = '';
+      if (o.width_mm >= 300 && o.width_mm <= 30000 && o.height_mm >= 300 && o.height_mm <= 6000) {
+        o.note = openingNote(o);
+        const same = (x) => ['system', 'width_mm', 'height_mm', 'config', 'glazing', 'swing'].every((k) => (x[k] || '') === (o[k] || ''));
+        if (!readList().some(same)) addToList(o);
+        if (readList().some(same)) dropParams('w', 'h', 'config', 'glass', 'swing');
+      }
     }
     // Each row is a group named by its reference, so "Width" or "Remove" says which opening it belongs to.
     const opRow = (o) => { const ref = String(o.ref || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); return `
@@ -554,15 +579,15 @@ import { captcha } from './captcha.js';
         <label class="op-f op-mat"><span>${t('Material', 'Materiał')}</span><select data-k="material">${Object.entries(MAT_NAMES).map(([k, v]) => `<option value="${k}"${k === (o.material || '') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="op-f op-w"><span>${t('Width (mm)', 'Szerokość (mm)')}</span><input data-k="width_mm" type="number" inputmode="numeric" min="300" max="30000" placeholder="${t('e.g. 4800', 'np. 4800')}" value="${+o.width_mm || ''}"></label>
         <label class="op-f op-h"><span>${t('Height (mm)', 'Wysokość (mm)')}</span><input data-k="height_mm" type="number" inputmode="numeric" min="300" max="6000" placeholder="${t('e.g. 2400', 'np. 2400')}" value="${+o.height_mm || ''}"></label>
-        <label class="op-f op-qty"><span>${t('Qty', 'Szt.')}</span><input data-k="qty" type="number" inputmode="numeric" min="1" max="999" value="${+o.qty || 1}"></label>
-        <label class="op-f op-note"><span>${t('Note', 'Uwagi')}</span><input data-k="note" type="text" maxlength="200" value="${String(o.note || '').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"></label>
+        <label class="op-f op-qty"><span>${t('Qty', 'Szt.')}</span><input data-k="qty" type="number" inputmode="numeric" min="1" max="999" value="${Number(o.qty ?? 1)}"></label>
+        <label class="op-f op-note"><span>${t('Note', 'Uwagi')}</span><input data-k="note" type="text" maxlength="200" value="${esc(displayNote(o))}"></label>
         <button type="button" class="linkish op-remove" data-op-remove aria-label="${t('Remove', 'Usuń')} ${ref}">${t('Remove', 'Usuń')}</button>
       </div>`; };
     // Keys the rows don't show (layout, glass) ride along unchanged.
     const opRead = () => (opBox ? $$('[data-op]', opBox) : []).map((row) => {
       const o = { ...row._o };
       $$('[data-k]', row).forEach((el) => { o[el.dataset.k] = el.type === 'number' ? (el.value === '' ? null : +el.value) : el.value; });
-      o.qty = o.qty || 1;
+      o.qty ??= 1;
       return o;
     });
     const opRender = (list) => {
@@ -582,7 +607,8 @@ import { captcha } from './captcha.js';
         // A new product type gets a matching reference (W for windows, D for doors) if it still has the default one.
         if (e.target.dataset.k !== 'system') return;
         const list = opRead(); const row = e.target.closest('[data-op]'); const i = $$('[data-op]', opBox).indexOf(row);
-        list[i].ref = nextRef(list.filter((_, j) => j !== i), list[i].system); list[i].config = ''; list[i].glazing = '';
+        if (list[i].note === openingNote(row._o)) list[i].note = '';
+        list[i].ref = nextRef(list.filter((_, j) => j !== i), list[i].system); list[i].config = ''; list[i].glazing = ''; delete list[i].swing;
         writeList(list, 'form'); opRender(list);
       });
       opBox.addEventListener('click', (e) => {
@@ -599,8 +625,12 @@ import { captcha } from './captcha.js';
         $('[data-op]:last-child [data-k="width_mm"]', opBox).focus();
       });
     }
-    const openingsValid = () => opRead().every((o) => (o.width_mm == null || (o.width_mm >= 300 && o.width_mm <= 30000)) && (o.height_mm == null || (o.height_mm >= 300 && o.height_mm <= 6000)))
-      || t('Check the sizes: width 300–30,000 mm, height 300–6,000 mm. Leave a size blank if you don’t know it yet.', 'Sprawdź wymiary: szerokość 300–30 000 mm, wysokość 300–6000 mm. Zostaw pole puste, jeśli jeszcze nie znasz wymiaru.');
+    const openingsValid = () => {
+      if ($('[data-op] [data-k=qty]:invalid', form)) return t('Enter a whole quantity between 1 and 999.', 'Podaj liczbę całkowitą od 1 do 999.');
+      if ($('[data-op] input:invalid', form)) return t('Use whole millimetres. Width can be 300–30,000 mm and height 300–6,000 mm. Leave an unknown size blank.', 'Podaj pełne milimetry. Szerokość może wynosić 300–30 000 mm, a wysokość 300–6000 mm. Nieznany wymiar zostaw pusty.');
+      if (opRead().length > 100) return t('Include up to 100 openings. Attach a schedule for larger projects.', 'Dodaj do 100 otworów. Przy większym projekcie załącz zestawienie.');
+      return true;
+    };
 
     // Restore an unsent draft: text, and the choices (who you are, products, material) unless the link already set them.
     // Consent is never restored: it has to be given again each time.
@@ -638,7 +668,12 @@ import { captcha } from './captcha.js';
         if (sel.selectedOptions[0]?.disabled) sel.value = 'quote';
       }
     };
-    form.addEventListener('change', (e) => { if (e.target.name === 'role') showRoleFields(); });
+    form.addEventListener('change', (e) => {
+      const name = e.target.name;
+      if (name === 'role') { showRoleFields(); dropParams('role', 'type'); }
+      if (name === 'systems') dropParams('system');
+      if (name === 'material' || name === 'topic') dropParams(name);
+    });
     showRoleFields();
 
     const validators = {
@@ -664,10 +699,10 @@ import { captcha } from './captcha.js';
       if (!ctl || !err) return;
       if (!err.id) err.id = `err-${++errId}`;
       // The openings list marks the size boxes that are out of range, not the first control in the list.
-      const sizes = $$('[data-op] input[data-k$="_mm"]', field);
+      const sizes = $$('[data-op] input[type=number]', field);
       if (sizes.length) {
         sizes.forEach((inp) => {
-          const bad = !!msg && inp.value !== '' && (+inp.value < +inp.min || +inp.value > +inp.max);
+          const bad = !!msg && !inp.validity.valid;
           if (bad) { inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', err.id); }
           else { inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
         });
@@ -770,6 +805,8 @@ import { captcha } from './captcha.js';
       if (sending) return;
       // Enter in a field on step 1 or 2 means "Continue", not "send the whole form".
       if (current < steps.length - 1) { if (validateStep(current)) go(current + 1); return; }
+      // The list drawer or another tab can change step two even after the visitor has continued.
+      if (openingsValid() !== true) { go(1); validateStep(1); return; }
       if (!validateStep(current)) return;
       if (fileInput && !renderFiles()) { fileInput.focus(); return; }
       const endpoint = form.dataset.endpoint;
@@ -806,7 +843,8 @@ import { captcha } from './captcha.js';
         if (data?.ok !== true || typeof data.ref !== 'string' || !data.ref.trim()) throw new Error('unconfirmed');
         try { if (localStorage.getItem(DRAFT) === draft) localStorage.removeItem(DRAFT); } catch { /* ignore */ }
         if (JSON.stringify(readList()) === openings) clearList();
-        await clearFiles(kept);
+        // A blocked local database must not strand someone after the server confirmed receipt.
+        await Promise.race([clearFiles(kept), new Promise((resolve) => setTimeout(resolve, 2000))]);
         // The thank-you page shows the reference, any files that didn't upload, and offers the portal for this email.
         try { sessionStorage.setItem('bp-enquiry', JSON.stringify({ ref: data.ref || '', email: body.get('email').trim(), rejected: data.rejected || [] })); } catch { /* ignore */ }
         location.replace(`thank-you.html?ref=${encodeURIComponent(data.ref)}`);
@@ -821,6 +859,10 @@ import { captcha } from './captcha.js';
         cap.reset();
       } finally { clearTimeout(timer); }
     });
+    // Leave working contact links in place until the form can handle a submission.
+    const fallback = $('[data-contact-fallback]');
+    if (fallback) fallback.hidden = true;
+    form.hidden = false;
   }
 
   /* ---------- thank-you page ---------- */

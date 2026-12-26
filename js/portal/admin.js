@@ -124,15 +124,17 @@ async function drawInto(app, fromStore) {
   const focused = document.activeElement?.id;
   // The app bar is drawn again on every update: what someone is typing in its search must survive that.
   const gq = $('#crm-gq', bar), typed = gq ? { v: gq.value, focus: document.activeElement === gq, at: gq.selectionStart } : null;
-  await renderAppBar(bar, user, 'admin'); bindSearch(fromStore ? typed : null);
-  // UX audit U1: "+ New" and the palette button sit in the app bar on every view.
-  $('.appbar-actions', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="btn btn-sm crm-new" data-crm-new aria-label="${esc(tr('New'))}" title="${esc(tr('New'))} (N)">${ICON.plus}<span>${tr('New')}</span></button>`);
-  $('.crm-gsearch', bar)?.insertAdjacentHTML('beforeend', `<button type="button" class="crm-k" data-palette title="${esc(tr('Find or go to'))}"><kbd>Ctrl K</kbd></button>`);
-  $('[data-crm-new]', bar)?.addEventListener('click', () => newDialog(user));
-  $('[data-palette]', bar)?.addEventListener('click', () => palette(user));
-  // Dark mode (UX audit U3): a choice for this browser, in the user menu.
-  $('.usermenu-panel .um-acts', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="linkish" data-theme-toggle>${document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon}<span>${tr(document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode')}</span></button>`);
-  $('[data-theme-toggle]', bar)?.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; setTheme(dark ? 'dark' : 'light'); render(true); });
+  await renderAppBar(bar, user, 'admin', () => {
+    bindSearch(fromStore ? typed : null);
+    // UX audit U1: "+ New" and the palette button sit in the app bar on every view.
+    $('.appbar-actions', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="btn btn-sm crm-new" data-crm-new aria-label="${esc(tr('New'))}" title="${esc(tr('New'))} (N)">${ICON.plus}<span>${tr('New')}</span></button>`);
+    $('.crm-gsearch', bar)?.insertAdjacentHTML('beforeend', `<button type="button" class="crm-k" data-palette title="${esc(tr('Find or go to'))}"><kbd>Ctrl K</kbd></button>`);
+    $('[data-crm-new]', bar)?.addEventListener('click', () => newDialog(user));
+    $('[data-palette]', bar)?.addEventListener('click', () => palette(user));
+    // Dark mode (UX audit U3): a choice for this browser, in the user menu.
+    $('.usermenu-panel .um-acts', bar)?.insertAdjacentHTML('afterbegin', `<button type="button" class="linkish" data-theme-toggle>${document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon}<span>${tr(document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode')}</span></button>`);
+    $('[data-theme-toggle]', bar)?.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; setTheme(dark ? 'dark' : 'light'); render(true); });
+  });
   // The start screen is Email, on "Waiting for us" (owner, 24.12.2026; Today before that).
   if (!route().name) history.replaceState(history.state, '', '#/mail');
   const r = route();

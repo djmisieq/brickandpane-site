@@ -49,3 +49,15 @@ for (const prefix of ['', '/pl']) {
     await expect(page.locator('[name=systems][value=rooflights]')).toBeChecked();
   });
 }
+
+test('If the form script fails, both contact pages offer usable phone and email links', async ({page}) => {
+  await page.route('**/js/main.js', route => route.abort());
+  for (const prefix of ['', '/pl']) {
+    await page.goto(prefix + '/contact.html');
+    await expect(page.locator('[data-quote-form]')).toBeHidden();
+    const fallback = page.locator('[data-contact-fallback]');
+    await expect(fallback.locator('a[href="mailto:contact@brickandpane.co.uk"]')).toBeVisible();
+    await expect(fallback.locator('a[href="tel:+447575626775"]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});

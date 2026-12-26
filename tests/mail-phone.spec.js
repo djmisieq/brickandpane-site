@@ -133,7 +133,8 @@ test('phone: the filters are a sheet over the menu bar, with a button that shows
     await page.locator('.mx-filt > summary').click();
     const ok = page.locator('.mx-filt .mp-ok button');
     await expect(ok).toBeVisible();
-    expect(await ok.evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.bottom <= innerHeight && el.contains(at); })).toBe(true);
+    // The sheet slides in for 0.22 s: where it stands is read once it has stopped.
+    await expect.poll(() => ok.evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.bottom <= innerHeight && el.contains(at); })).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await ok.click(); await expect(page.locator('.mx-filt[open]')).toHaveCount(0); await expect(page.locator('.mx-filt > summary')).toBeFocused();
   }

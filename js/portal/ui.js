@@ -26,7 +26,9 @@ export const route = () => {
 const noteTab = (n, area) => { const t = String(n.type || ''); if (/message/.test(t)) return 'messages'; if (/approv|document|upload|quote/.test(t)) return 'documents'; if (/change/.test(t)) return 'changes'; if (area === 'admin' && /payment/.test(t)) return 'money'; if (area === 'admin' && /opening/.test(t)) return 'openings'; if (area === 'admin' && /mail/.test(t)) return 'mail'; return ''; };
 const noteHref = (n, area) => { const tab = n.project_id ? noteTab(n, area) : ''; return `${area === 'admin' ? 'admin.html' : 'portal.html'}#/${n.project_id ? `p/${esc(n.project_id)}${tab ? `?tab=${tab}` : ''}` : area === 'admin' ? 'my' : ''}`; };
 const tidyNotes = (all) => { const seen = new Set(); return all.filter((n) => { if (n.type === 'approval_request' && n.read_at) return false; const k = `${n.project_id || ''}|${n.title}|${n.read_at ? 'r' : 'u'}`; if (seen.has(k)) return false; seen.add(k); return true; }); };
-export async function renderAppBar(el, user, area) {
+// `extra` adds the CRM's own buttons in the same go as the bar: two redraws that end together would otherwise both add theirs
+// to the bar of the later one (seen live on 26.12.2026: "New" and "Ctrl K" twice).
+export async function renderAppBar(el, user, area, extra = null) {
   const wasOpen = !!$('#notif-panel', el) && !$('#notif-panel', el).hidden; // a live redraw keeps the bell open
   const notes = tidyNotes(await store.notifications()).filter((n) => area === 'admin' || n.type !== 'dates'); // the portal shows no dates (0092)
   const unread = notes.filter((n) => !n.read_at).length;
@@ -93,6 +95,7 @@ export async function renderAppBar(el, user, area) {
   $('[data-signout]', el).addEventListener('click', async () => { await store.signOut(); location.href = 'login.html'; });
   $('[data-notify-new]', el)?.addEventListener('change', async (e) => { const on = e.currentTarget.checked; try { await store.setNotifyNewProjects(on); toast(tr(on ? 'You hear about every new project.' : 'New projects reach you only when they are yours or you follow them.'), { tone: 'ok' }); } catch (err) { e.currentTarget.checked = !on; toast(tr(err.message), { tone: 'error' }); } });
   $('[data-keys-on]', el)?.addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '' : '1'); } catch { /* private mode */ } toast(tr(e.currentTarget.checked ? 'Letter shortcuts are on.' : 'Letter shortcuts are off. Ctrl K and ? still work.'), { tone: 'ok' }); });
+  extra?.();
   newVersionCheck(el);
   $('[data-reset-demo]', el)?.addEventListener('click', async () => { await store.resetDemo(); toast(tr('Demo data reset.')); });
 }
