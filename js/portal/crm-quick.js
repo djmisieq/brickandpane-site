@@ -2,7 +2,7 @@
 // or anywhere else), "+ New" for a project from a phone call or a task, and the Ctrl+K / "/" palette that finds
 // anything and goes anywhere. Native <dialog>: Escape closes, focus returns to what opened it.
 import { store } from './store.js';
-import { ALL_STAGES, stage, esc, $, $$, toast } from './core.js';
+import { ALL_STAGES, stage, esc, addWorkingDays, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { linker, bindLinkers, picked } from './linker.js';
@@ -49,7 +49,52 @@ export async function saveStageExtras(p, f) {
   if (f.stage.value === 'closed') await store.updateInternal(p.id, { lost_reason: f.lost_reason.value.trim() });
   if (f.stage.value === 'on_hold' && f.back_on.value) await store.addTask({ title: tr('Come back to the project: it was put on hold'), kind: 'call', due_on: f.back_on.value, project_id: p.id, assignee_id: p.assignee_id || null });
 }
-export function stageDialog(p, to = '') {
+// One way to move a stage, wherever it is moved from: the project page, the board, the list and an open email share the
+// date, the preview, the question before closing and what follows (26.12.2026: the dialog used to skip all of these).
+export function stageDue(f) {
+  if (stage(f.stage.value)?.court !== 'us' || !f.stage.value || f.due.value) return;
+  f.due.value = isoDay(new Date(addWorkingDays(new Date(), 2))); f.due.dataset.dirty = '1';
+}
+let book = null; // the playbook, read once a minute at most: the preview follows every key of the note
+const playbookNow = () => { if (!book || Date.now() - book.at > 60e3) book = { at: Date.now(), list: store.listPlaybook ? store.listPlaybook().catch(() => { book = null; return []; }) : [] }; return book.list; };
+// What the client gets, and the playbook tasks that start, said before they are made (0050).
+export async function stagePreview(p, f, { tasks, staff, user }) {
+  const to = f.stage.value, s = to ? stage(to) : null;
+  $('[data-stage-preview]', f).textContent = !f.visible.checked ? tr('Only the team sees this change.')
+    : tr('The client sees “{stage}”{note} in the portal. No email goes by itself.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: f.note.value.trim() ? tr(' with your note') : '' });
+  const done = new Set((tasks || []).map((t) => t.template_id).filter(Boolean));
+  const next = to ? (await playbookNow()).filter((b) => b.active && b.to_stage === to && !done.has(b.id)) : [];
+  if (f.stage.value !== to) return; // another stage was chosen in the meantime
+  $('[data-stage-tasks]', f).textContent = next.length ? tr('Starts {n} tasks for {who}: {list}', { n: next.length, who: staff.find((x) => x.id === p.assignee_id)?.full_name || user?.full_name || '', list: next.map((b) => tr(b.title)).join('; ') }) : '';
+}
+// Moves it and returns what to say; null when it asked first (closing with work left, BP-K-04) and waits for a second press.
+export async function moveStage(p, f, { d, tasks }) {
+  const to = f.stage.value, due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
+  // Closing asks first when work is left (BP-K-04): open tasks, unpaid instalments, a quotation not accepted.
+  const closing = ['closed', 'completed'].includes(to);
+  const openTasks = (tasks || []).filter((t) => !t.done_at), unpaid = (d.payments || []).filter((x) => !x.paid_at), pendingQ = (d.documents || []).filter((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at);
+  if (closing && (openTasks.length || unpaid.length || pendingQ.length) && f.dataset.sure !== to) {
+    f.dataset.sure = to;
+    const btn = $('button[type="submit"]', f);
+    let box = $('[data-close-check]', f); if (!box) { box = document.createElement('div'); box.dataset.closeCheck = ''; box.className = 'pay-warn'; box.setAttribute('role', 'alert'); (btn.closest('.qd-acts') || btn).before(box); }
+    box.innerHTML = `<div><strong>${esc(tr('Before you close it:'))}</strong><ul>${[openTasks.length ? tr('{n} open tasks (the stage tasks are marked done when you close)', { n: openTasks.length }) : '', unpaid.length ? tr('{n} instalments not paid', { n: unpaid.length }) : '', pendingQ.length ? tr('a quotation still waiting for the client (it stops asking once the project is closed)') : ''].filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${esc(tr('Press the button again to close anyway.'))}</div>`;
+    return null;
+  }
+  // The toast says who was told (BP-K-53): the client hears only with an account in the portal.
+  const clients = (d.members || []).filter((m) => m.user?.role !== 'staff' && ['owner', 'client', 'architect', 'engineer'].includes(m.role)).length;
+  const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
+  await store.setStage(p.id, to, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step?.value.trim(), due_at: due });
+  await saveStageExtras(p, f);
+  // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
+  if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
+  // Waiting on follows the stage (BP-K-13): the client's move sets 'the client', ours clears it; another person set by hand stays.
+  const court = stage(to).court, w = d.internal?.waiting_on || '';
+  if (court === 'you' && !w) await store.updateInternal(p.id, { waiting_on: 'client' }).catch(() => {});
+  else if (court !== 'you' && w === 'client') await store.updateInternal(p.id, { waiting_on: null }).catch(() => {});
+  return tr(said);
+}
+// ready: the stage is chosen already, so the cursor waits on "Move" and Enter confirms it.
+export function stageDialog(p, to = '', { ready = false } = {}) {
   const d = dialog('qd-stage', `${head(esc(tr('Move {ref} to…', { ref: p.ref })))}
     <form class="qd-body" data-stage-go novalidate>
       <p class="note">${esc(p.name)}</p>
@@ -58,20 +103,29 @@ export function stageDialog(p, to = '') {
       <div class="field" data-when="on_hold" hidden><label for="qs-back">${tr('Come back to it on')}</label><input id="qs-back" name="back_on" type="date"><span class="hint">${tr('A task for that day, so the project is not forgotten.')}</span></div>
       <div class="field"><label for="qs-note">${tr('Note to client')}</label><textarea id="qs-note" name="note" rows="2"></textarea></div>
       <div class="field"><label for="qs-due">${tr('Next update by')}</label><input id="qs-due" name="due" type="date" value="${esc(dayOf(p.due_at))}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
-      <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Tell the client (email and portal)')}</span></label>
+      <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client in the portal')}</span></label>
+      <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
+      <p class="hint" data-stage-tasks></p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Move')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>`);
   bindClose(d);
-  const f = $('form', d); f.stage.focus(); bindStageExtras(f);
+  const f = $('form', d); bindStageExtras(f); (ready && to ? $('button[type="submit"]', f) : f.stage).focus();
+  // What the project page has at hand is read here, so the same questions are asked.
+  let got = null;
+  const facts = () => (got ||= Promise.all([store.getProject(p.id), store.listTasks ? store.listTasks({ projectId: p.id }) : [], store.listStaff ? store.listStaff().catch(() => []) : [], store.getUser()])
+    .then(([data, tasks, staff, user]) => ({ d: data, tasks, staff, user })).catch((err) => { got = null; throw err; }));
+  const preview = () => facts().then((x) => { if (d.open) return stagePreview(p, f, x); return null; }).catch(() => {});
+  f.stage.addEventListener('change', () => { stageDue(f); preview(); });
+  f.visible.addEventListener('change', preview); f.note.addEventListener('input', preview);
+  if (to) stageDue(f);
+  preview();
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (lostMissing(f)) { f.lost_reason.setAttribute('aria-invalid', 'true'); f.lost_reason.focus(); toast(tr('Say in a word why it was lost.'), { tone: 'error' }); return; }
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
     try {
-      await store.setStage(p.id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, due_at: f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null });
-      await saveStageExtras(p, f);
-      d.close();
-      toast(tr(f.visible.checked ? 'Stage updated. The client sees it in the portal.' : 'Stage updated (hidden from client).'), { tone: 'ok' });
+      const said = await moveStage(p, f, await facts());
+      if (said) { d.close(); toast(said, { tone: 'ok' }); } else btn.disabled = false;
     } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   return d;
@@ -306,7 +360,9 @@ export function bindKeys(getUser) {
     else if (/^#\/mail/.test(location.hash)) mailKey(e);
   });
 }
-// In Email only: J and K walk the list, R / A answer, E closes, P files on a project. Each presses the button on the screen.
+// In Email only: J and K walk the list, R / A answer, E closes, P files on a project, X ticks the conversation; with some
+// ticked, E and P are for all of them. T takes the open conversation, S moves the project's stage, W changes the status
+// (data-mx-key, mail-crm.js). Each presses the button on the screen.
 function mailKey(e) {
   const k = e.key.toLowerCase();
   if (k === 'j' || k === 'k') {
@@ -315,11 +371,15 @@ function mailKey(e) {
     if (to) { e.preventDefault(); to.click(); to.focus(); }
     return;
   }
-  const b = document.querySelector({ r: '[data-mx-read] [data-mx-act="reply"]', a: '[data-mx-read] [data-mx-act="replyAll"]', e: '[data-mx-read] [data-mx-handled]', p: '[data-mx-read] [data-mx-pin]' }[k] || 'none');
+  const tick = k === 'x' && (document.activeElement?.closest('.mx-li') || document.querySelector('.mx-row.is-sel')?.closest('.mx-li'))?.querySelector('[data-mx-ck]');
+  if (tick) { e.preventDefault(); tick.click(); return; }
+  const many = document.querySelector({ e: '.mx-bulk:not([hidden]) [data-mx-bulk="done"]', p: '.mx-bulk:not([hidden]) [data-mx-bulk="project"]' }[k] || 'none');
+  if (many) { e.preventDefault(); if (!many.disabled) many.click(); return; }
+  const b = document.querySelector({ r: '[data-mx-read] [data-mx-act="reply"]', a: '[data-mx-read] [data-mx-act="replyAll"]', e: '[data-mx-read] [data-mx-handled]', p: '[data-mx-read] [data-mx-pin]' }[k] || `[data-mx-read] [data-mx-key="${/^[a-z]$/.test(k) ? k : '-'}"]`);
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['X', 'Email: select the conversation'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

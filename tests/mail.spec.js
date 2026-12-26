@@ -34,7 +34,8 @@ test('mail client: conversations on the left, the open one reads in full, no "re
   await expect(chips.first().locator('.mx-fb')).toHaveText('PDF');
   await expect(chips.first()).toContainText('1.8 MB');
   await expect(chips.nth(1).locator('.mx-fb')).toHaveText('JPG');
-  for (const name of ['Reply', 'Reply all', 'Forward', 'Pin to project', 'No reply needed']) await expect(th.locator('.mx-acts, .mx-th-h').getByRole('button', { name, exact: true })).toBeAttached();
+  for (const name of ['Reply', 'Reply all', 'Forward', 'No reply needed']) await expect(th.locator('.mx-acts, .mc').getByRole('button', { name, exact: true })).toBeAttached();
+  await expect(th.locator('[data-mx-pin]')).toContainText('Not on a project');
   if (wide(page)) {
     const l = await page.locator('.mx-list').boundingBox(), r = await th.boundingBox();
     expect(r.x).toBeGreaterThan(l.x + l.width - 1);

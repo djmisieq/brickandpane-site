@@ -380,7 +380,7 @@ export const store = {
     await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
       const part = ids.slice(i * 100, (i + 1) * 100);
       const [x, r, b] = await Promise.all([
-        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at, reply_to_addrs').in('id', part).then(ok).then((d) => d || []),
+        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at, auto_off, reply_to_addrs').in('id', part).then(ok).then((d) => d || []),
         sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
         sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
       ]);
@@ -403,7 +403,7 @@ export const store = {
       return {
         ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: states.get(m.id)?.thread_id || null, queue: states.get(m.id) || null,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
-        spam_at: spam.get(m.id) || null, archived_at: e.archived_at || null, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        spam_at: spam.get(m.id) || null, archived_at: e.archived_at || null, auto_off: !!e.auto_off, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
         readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [], reply_to_addrs: e.reply_to_addrs || [],
         unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
@@ -569,6 +569,12 @@ export const store = {
   async mailFolders() { return ok(await sb.rpc('mail_folders')) || []; },
   async mailThreads({ account = null, folder = null, q = null, before = null, limit = 50 } = {}) {
     return ok(await sb.rpc('mail_threads', { account_addr: account, folder_name: folder, q: q || null, lim: limit, before_at: before })) || [];
+  },
+  // Files emails on a project, takes them off, or puts them back where each one was (undo): [{ id, project_id, auto_off }].
+  async fileMail(rows) {
+    const groups = new Map(); rows.forEach((r) => { const k = `${r.project_id || ''}|${!!r.auto_off}`; groups.set(k, [...(groups.get(k) || []), r]); });
+    for (const g of groups.values()) ok(await sb.from('mail_messages').update({ project_id: g[0].project_id || null, auto_off: !!g[0].auto_off }).in('id', g.map((r) => r.id)));
+    emit();
   },
   // Every mail of a thread, oldest first: by its thread_key or by the id of one of its mails.
   async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },

@@ -1563,10 +1563,9 @@ body.crm .mx-row-subj{grid-area:subj;min-width:0;overflow:hidden;text-overflow:e
 body.crm .mx-row-snip{grid-area:snip;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--muted)}
 body.crm .mx-you{color:var(--ink-2);font-weight:600}
 body.crm .mx-row-tags{grid-area:tags;min-width:0;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
-body.crm .mx-ptag,body.crm .mx-loose,body.crm .mx-ok,body.crm .mx-pill{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 9px;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.2;white-space:nowrap;text-decoration:none}
+body.crm .mx-ptag,body.crm .mx-ok,body.crm .mx-pill{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 9px;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.2;white-space:nowrap;text-decoration:none}
 body.crm .mx-ptag{background:var(--c-info-bg);color:var(--c-info-fg)}
 body.crm a.mx-ptag:hover{background:var(--c-info-fg);color:#fff}
-body.crm .mx-loose{background:var(--track);color:var(--ink-2)}
 body.crm .mx-ok{background:var(--c-ok-bg);color:var(--c-ok-fg)}
 body.crm .mx-pill{background:var(--track);color:var(--ink-2)}
 body.crm .mx-pill.is-wait{background:var(--tint-accent);color:var(--accent)}
@@ -1596,13 +1595,10 @@ body.crm .mx-th-h{display:flex;gap:8px;align-items:flex-start;padding:18px 20px 
 body.crm .mx-th-title{min-width:0;flex:1}
 body.crm .mx-th-title h2{margin:0 0 8px;font-size:1.25rem;font-weight:700;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}
 body.crm .mx-th-title h2:focus{outline:none}
-body.crm .mx-th-tags{display:flex;gap:6px;flex-wrap:wrap;margin:0}
 body.crm .mx-row-tags :is(.mx-ptag,.mx-wait,.mx-pill,.mx-who),body.crm .mx-th-title .mx-ptag{overflow-wrap:anywhere;max-width:100%;height:auto;min-height:20px;white-space:normal;padding-block:2px;line-height:1.3}
 body.crm .mx-proj{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 0;font-size:.8125rem;color:var(--ink-2)}
 body.crm .mx-proj a{display:inline-flex;align-items:center;min-height:28px;font-weight:600}
 body.crm .mx-back{flex:none;margin:-4px 0 0 -8px}
-body.crm .mx-th-done{flex:none}
-@media (max-width:767px){body.crm .mx-th-done span{display:none}body.crm .mx-th-done{width:40px;padding:0;justify-content:center}}
 body.crm .mx-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 20px 14px;border-bottom:1px solid var(--card-line)}
 body.crm .mx-more{position:relative;margin-left:auto}
 body.crm .mx-more>summary{list-style:none;cursor:pointer}
@@ -1834,23 +1830,13 @@ body.crm .mx-made input{flex:1 1 200px;min-width:0}
 /* The snooze button can wrap to the start of a line. Anchor its menu to the
    full status panel so it stays inside the thread on either side. */
 body.crm .mx-state{position:relative}
-body.crm .mx-later{min-width:0;max-width:100%}
-body.crm .mx-later .mx-more-m{top:calc(100% + 4px);bottom:auto;width:min(100%,290px);min-width:0;grid-template-columns:minmax(0,1fr)} /* also on a phone, where the other menu opens upwards from the bottom edge */
-body.crm .mx-later-d span{white-space:nowrap}
-body.crm .mx-later-d input[type=date]{flex:1;min-width:0}
-body.crm .mx-later>summary.btn{white-space:normal;max-width:100%;line-height:1.35;padding-block:6px}
 body.crm .mx-more .mx-more-m{width:min(288px,calc(100vw - 56px));min-width:0}
 body.crm .mx-more-m .linkish{white-space:normal;overflow-wrap:anywhere}
-body.crm .mx-later>summary{list-style:none;cursor:pointer}
-body.crm .mx-later>summary::-webkit-details-marker{display:none}
-body.crm .mx-later-d{display:flex;align-items:center;gap:8px;padding:6px 10px;color:var(--ink);font-weight:400}
 body.crm .mx-log[open]{flex-basis:100%}
 body.crm .mx-log summary{cursor:pointer}
 body.crm .mx-log ul{margin:6px 0 0;padding:0;list-style:none;font-weight:400;display:grid;gap:4px}
 body.crm .mx-who{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
 body.crm .mx-who-av{width:18px;height:18px;font-size:.5625rem}
-body.crm .mx-owner{display:inline-flex;max-width:100%;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;font-size:.8125rem;color:var(--ink-2);font-weight:600}
-body.crm .mx-owner select{max-width:100%;min-height:36px;padding-top:0;padding-bottom:0;font-size:.875rem}
 body.crm .mx-replying{margin:0 0 10px;padding:10px 14px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);border:1px solid var(--c-warn-line);font-weight:600}
 body.crm .mx-gone{margin:6px 0 0;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem}
 body.crm .mx-sync{font-size:.8125rem;white-space:nowrap}
@@ -1975,8 +1961,6 @@ body.crm .kcard-mail{display:inline-block;margin:6px 0 0;padding:1px 8px;border-
 body.crm .kcard-mail.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-portal-a .mx-row-tags{grid-area:auto;margin-top:2px}
 /* ===== Remind me if there is no answer, a project from one email (0089) ===== */
-body.crm .mx-later-h{margin:0;padding:4px 10px 6px;font-size:.75rem;font-weight:400;max-width:260px}
-body.crm .mx-thread:has(.mx-later[open]){min-height:480px} /* a short conversation does not cut the menu off */
 body.crm .mx-one{margin:10px 0 0}
 body.crm .mx-one .ico{width:18px;height:18px}
 @media print{body.crm.mx-printing .mx-one{display:none!important}}
@@ -2022,8 +2006,205 @@ body.crm .now-answer .doc-meta{margin:0}
 /* On very small screens, expand the date picker within the conversation
    status so it cannot cover the sender or the reply buttons. */
 @media (max-width:359px){
-  body.crm .mx-later{flex-basis:100%}
-  body.crm .mx-later>summary.btn{width:100%;justify-content:center;min-height:44px}
-  body.crm .mx-later .mx-more-m{position:static;margin-top:6px;max-height:none;box-shadow:none}
-  body.crm .mx-later .mx-more-m :is(button,input){scroll-margin-block:96px;min-height:44px}
 }
+
+/* The CRM strip over an open conversation (mail-crm.js, 26.12.2026): Project · Stage, then Person · Status, each
+   changed in place. Two lines on a laptop; on a phone three, with the menus opening in the page. */
+body.crm .mx-th-title h2{margin:0}
+body.crm .mc{position:relative;display:grid;gap:6px;margin:0 20px 12px}
+body.crm .mc-row{display:flex;align-items:center;gap:6px;min-width:0}
+body.crm .mc-c{position:relative;min-width:0;flex:0 1 auto}
+body.crm .mc-project{position:static;flex:0 1 auto}
+body.crm .mc-chip,body.crm .mc-btn{display:flex;align-items:center;gap:6px;min-width:0;height:34px;padding:0 10px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--crm-bg);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;line-height:1.2;text-decoration:none;cursor:pointer;list-style:none;white-space:nowrap}
+body.crm .mc-chip::-webkit-details-marker{display:none}
+body.crm .mc-chip:hover,body.crm .mc-btn:hover,body.crm .mc-c[open]>.mc-chip{border-color:var(--ink-2);background:var(--ctrl-hover)}
+body.crm :is(.mc-chip,.mc-btn,.mc-i,.mc-day):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+body.crm :is(.mc-chip,.mc-btn,.mc-i,.mc-o) .ico{width:17px;height:17px;flex:none}
+body.crm .mc-v{min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.crm .mc-name,body.crm .mc-why,body.crm .mc-l{font-weight:400;color:var(--ink-2)}
+body.crm .mc-down{flex:none;width:7px;height:7px;margin:-3px 1px 0 2px;border:solid var(--ink-2);border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+body.crm .mc-dot{flex:none;width:9px;height:9px;border-radius:999px;background:var(--st,var(--ink-2))}
+body.crm .mc-av{flex:none;width:22px;height:22px;font-size:.625rem}
+body.crm .is-open-q>.mc-chip{border-style:dashed;border-color:var(--ctrl-line)}
+body.crm .mc-stage,body.crm .mc-next,body.crm .mc-open,body.crm .mc-take,body.crm .mc-done{flex:none}
+body.crm .mc-btn{background:var(--card);border-color:var(--ctrl-line);box-shadow:var(--shadow-1)}
+body.crm .mc-open{width:34px;padding:0;justify-content:center}
+body.crm .mc-take{border-color:var(--accent);color:var(--accent)}
+body.crm .mc-guess{flex:0 1 auto;border-color:var(--accent)}
+body.crm .mc-guess>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.crm .mc-guess b{color:var(--accent)}
+body.crm .mc-guess i{flex:none;font-style:normal;font-weight:400;font-size:.75rem;color:var(--ink-2)}
+body.crm .mc-start{flex:none;min-height:34px;height:34px}
+body.crm .mc-done{margin-left:auto}
+body.crm .mc-state.is-us>.mc-chip{background:var(--tint-accent);border-color:transparent}
+body.crm .mc-state.is-late>.mc-chip{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b);border-color:transparent}
+body.crm .mc-state.is-late .mc-why{color:inherit}
+body.crm .mc-state.is-ok>.mc-chip{background:var(--c-ok-bg);color:var(--c-ok-fg);border-color:transparent}
+@media (min-width:1360px){body.crm .mc-nx{display:none}}
+@media (max-width:1359px){body.crm .mc-next .mc-nx-l,body.crm .mc-person .mc-l,body.crm .mc-why,body.crm .mc-done .ico{display:none}body.crm .mc-row{gap:5px}body.crm .mc-row :is(.mc-chip,.mc-btn){gap:4px;padding-inline:8px}body.crm .mc-project.is-open-q{flex:none}body.crm .mc-row .mc-open{padding:0}body.crm .mc-person{flex:none}}
+/* Spam as an icon there, so the buttons stay on one line in Polish too. */
+@media (min-width:1100px) and (max-width:1359px){body.crm .mx-acts [data-mx-spam] span{display:none}}
+/* The menus: over the page on a computer. */
+body.crm .mx-thread:has(.mc-c[open],.mx-more[open]){overflow:visible}
+body.crm .mc-m{position:absolute;z-index:30;top:calc(100% + 4px);left:0;display:grid;gap:2px;width:300px;max-width:calc(100vw - 32px);max-height:min(70vh,560px);overflow-y:auto;overscroll-behavior:contain;padding:8px;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2);font-size:.875rem}
+body.crm .mc-c:not([open])>.mc-m{display:none}
+body.crm .mc-project>.mc-m{top:38px;width:min(100%,520px)}
+body.crm .mc-stage>.mc-m{left:auto;right:0;width:260px}
+body.crm .mc-m p{margin:0}
+body.crm .mc-m .hint{font-size:.75rem;font-weight:400}
+body.crm .mc-h{padding:4px 8px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .mc-i,body.crm .mc-now{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;text-align:left}
+body.crm .mc-i{cursor:pointer}
+body.crm .mc-i:hover{background:var(--ctrl-hover)}
+body.crm .mc-i[aria-pressed=true],body.crm .mc-now{font-weight:700}
+body.crm .mc-i[aria-pressed=true]>.ico{margin-left:auto}
+body.crm .mc-now .ico{width:17px;height:17px;margin:0 -4px;color:var(--c-ok-fg)}
+body.crm .mc-own{display:grid;gap:8px;justify-items:start;margin-top:6px;padding:10px 8px 4px;border-top:1px solid var(--card-line)}
+body.crm .mc-own .hint{display:block}
+body.crm .mc-say{padding:4px 8px 8px;font-weight:600}
+body.crm .mc-days{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:8px;border:0;border-top:1px solid var(--card-line);min-width:0}
+body.crm .mc-days legend{float:left;width:100%;padding:0 0 2px;font-size:.75rem;font-weight:600;color:var(--ink-2)}
+body.crm .mc-day{min-height:34px;padding:0 10px;border:1px solid var(--ctrl-line);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;cursor:pointer}
+body.crm .mc-day:hover{background:var(--ctrl-hover);border-color:var(--ink-2)}
+body.crm .mc-on{display:flex;align-items:center;gap:8px;width:100%;font-size:.8125rem}
+body.crm .mc-on input{flex:1;min-width:0;min-height:36px}
+body.crm .mc-m .mx-log{padding:8px;border-top:1px solid var(--card-line);font-size:.8125rem}
+body.crm .mc-facts{display:grid;gap:2px;padding:4px 8px 8px;overflow-wrap:anywhere}
+body.crm .mc-facts>span{color:var(--ink-2);font-size:.8125rem}
+body.crm .mc-links{display:flex;flex-wrap:wrap;gap:2px 16px}
+body.crm .mc-links a{display:inline-flex;align-items:center;min-height:28px;font-size:.8125rem;font-weight:600}
+body.crm p.mc-links{align-items:center;padding:0 8px 6px;font-size:.8125rem}
+body.crm .mc-m input[type=text]{width:100%;min-height:40px}
+body.crm .mc-list{list-style:none;margin:4px 0 0;padding:0}
+body.crm .mc-o{display:grid;gap:1px;padding:7px 10px;border-radius:var(--r-s);cursor:pointer}
+body.crm .mc-o:hover{background:var(--ctrl-hover)}
+body.crm .mc-o[aria-selected=true]{background:var(--tint-accent);box-shadow:inset 3px 0 0 var(--accent)}
+body.crm .mc-o-t{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+body.crm .mc-o-t b{flex:none}
+body.crm .mc-o-s{display:flex;align-items:center;gap:6px;font-size:.75rem;color:var(--ink-2)}
+body.crm .mc-o-w{font-size:.75rem;font-weight:600;color:var(--accent)}
+body.crm .mc-o.is-cmd{border-top:1px solid var(--card-line);border-radius:0;font-weight:600}
+body.crm .mc-none{padding:8px 10px;color:var(--ink-2)}
+@media (max-width:767px){
+  body.crm .mc{display:flex;flex-wrap:wrap;margin:0 14px 10px}
+  body.crm .mc-row{display:contents}
+  body.crm .mc-chip,body.crm .mc-btn,body.crm .mc-start{height:44px;min-height:44px}
+  body.crm .mc-open{width:44px}
+  /* The stage and the person share a line: nobody yet is the empty face beside "Take it". */
+  body.crm .mc:has(.mc-stage) .mc-person.is-open-q:not([open]) .mc-v{display:none}
+  body.crm .mc-project{flex:1 1 calc(100% - 50px)}
+  body.crm .mc-project.is-open-q{flex-basis:auto}
+  body.crm .mc-guess{flex:1 1 100%}
+  body.crm .mc-start{flex:1 1 auto;justify-content:center}
+  body.crm .mc-stage{flex:1 1 0;min-width:110px}
+  body.crm .mc-state{flex:1 1 0;min-width:190px}
+  body.crm .mc-done{width:44px;padding:0;justify-content:center}
+  body.crm .mc-done span{display:none}
+  body.crm .mc-done .ico{display:block}
+  body.crm .mc-c[open]{flex:1 1 100%}
+  body.crm .mc-m,body.crm .mc-project>.mc-m,body.crm .mc-stage>.mc-m{position:static;width:100%;max-width:none;max-height:none;margin-top:6px;box-shadow:none}
+  body.crm .mc-i,body.crm .mc-now,body.crm .mc-day,body.crm .mc-o{min-height:44px}
+  body.crm .mc-on input,body.crm .mc-m input[type=text]{min-height:44px}
+  body.crm .mc-links a{min-height:44px}
+  body.crm .mc-c[open]{scroll-margin-top:72px}
+}
+
+/* ===== Many conversations at once in the list of Email (js/portal/mail-bulk.js) ===== */
+/* More of the queue on a laptop: tighter rows, the owner's initials stay on the line of the project. */
+@media (min-width:1100px){
+  body.crm .mx-list .mx-row{padding:9px 12px}
+  body.crm .mx-list .mx-row-tags{gap:4px;margin-top:4px}
+  body.crm .mx-list .mx-row-tags :is(.mx-ptag,.mx-wait){font-size:.6875rem;padding-inline:7px}
+}
+body.crm .mx-li{position:relative}
+/* The line over the rows never changes its height, so ticking moves nothing under the mouse. */
+body.crm .mx-lh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px 0 24px;background:var(--card);border-bottom:1px solid var(--card-line);font-size:.8125rem;color:var(--ink-2)}
+body.crm .mx-lh-all{display:flex;align-items:center;gap:12px;min-height:40px;margin:0;padding-right:8px;font-size:.8125rem;font-weight:600;color:var(--ink-2);cursor:pointer}
+body.crm .mx-lh-all input{flex:none;width:18px;height:18px;margin:0}
+body.crm .mx-lh-n{margin-left:auto;color:var(--muted);white-space:nowrap}
+body.crm .mx-lh-pick{display:none}
+/* The tick takes the place of the initials. */
+body.crm .mx-ck{position:absolute;left:0;top:0;width:60px;height:64px;display:grid;place-items:center;opacity:0}
+body.crm .mx-ck input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+body.crm .mx-ck span{display:grid;place-items:center;width:22px;height:22px;border:2px solid var(--ink-2);border-radius:6px;background:var(--card);color:transparent;pointer-events:none}
+body.crm .mx-ck .ico{width:16px;height:16px;stroke-width:2.6}
+body.crm .mx-ck input:hover+span{border-color:var(--accent)}
+body.crm .mx-ck input:checked+span{border-color:var(--accent);background:var(--accent);color:var(--card)}
+body.crm .mx-ck input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+body.crm :is(.is-ticking .mx-li,.mx-li.is-keys) .mx-ck{opacity:1}
+body.crm :is(.is-ticking .mx-li,.mx-li.is-keys) .mx-row .mx-av{opacity:0}
+body.crm .mx-li.is-picked .mx-row,body.crm .mx-li.is-picked .mx-quick{background:var(--tint-accent)}
+body.crm .mx-li.is-picked .mx-row-tags>*{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 28%,transparent)}
+body.crm .mx-li.is-picked .mx-row-tags>.mx-who{box-shadow:none}
+body.crm .mx-li.is-picked :is(.mx-row-when,.mx-row-snip,.mx-n){color:var(--ink-2)}
+body.crm .mx-li.is-doing{opacity:.45;pointer-events:none}
+/* The quick actions lie over the date. */
+body.crm .mx-quick{position:absolute;top:4px;right:8px;display:flex;gap:2px;padding:1px 2px;border-radius:var(--r-s);background:var(--card);visibility:hidden}
+body.crm .mx-q{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--r-s);background:transparent;color:var(--ink-2);cursor:pointer}
+body.crm .mx-q:hover{background:var(--track);color:var(--ink)}
+body.crm .mx-q:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .mx-q .ico{width:19px;height:19px}
+body.crm .mx-rm{display:none}
+body.crm .mx-li.is-keys .mx-quick{visibility:visible}
+body.crm .mx-li.is-keys .mx-row-when{visibility:hidden}
+@media (hover:hover){
+  body.crm .mx-li:hover .mx-ck{opacity:1}
+  body.crm .mx-li:hover .mx-row .mx-av{opacity:0}
+  body.crm .mx-li:hover .mx-quick{visibility:visible}
+  body.crm .mx-li:hover .mx-row-when{visibility:hidden}
+}
+@media (any-pointer:coarse){
+  body.crm .mx-lh-pick{display:inline-flex;min-height:44px;margin:4px 0}
+}
+/* A touch screen: "Select" starts ticking with the whole row; until then a tap opens the conversation. */
+@media (hover:none){
+  body.crm .mx-lh{padding-left:14px;min-height:52px}
+  body.crm .mx:not(.is-tapping) .mx-lh-all{display:none}
+  body.crm .mx:not(.is-tapping) .mx-lh-n{margin:0 auto 0 0}
+  body.crm .mx.is-tapping .mx-lh-n{display:none}
+  body.crm .mx.is-tapping .mx-lh-pick{margin-left:auto}
+  body.crm .mx-lh-all{min-height:44px;padding-left:9px}
+  body.crm .mx-ck{pointer-events:none}
+  body.crm .mx-quick{display:none}
+  body.crm .mx-li.is-keys .mx-row-when{visibility:visible}
+  body.crm .mx-rm{display:grid;position:absolute;right:4px;bottom:4px;width:44px;height:44px}
+  body.crm .mx-list .mx-rows :is(.mx-row-snip,.mx-row-tags){padding-right:36px}
+  body.crm .is-tapping .mx-rm{display:none}
+}
+/* The bar floats at the bottom edge: always in sight, however far the list is scrolled. */
+body.crm .mx-bulk{position:fixed;z-index:6;bottom:16px;display:flex;align-items:center;gap:8px;max-width:calc(100vw - var(--side-w,0px) - 48px);padding:8px 8px 8px 16px;border:1px solid var(--ctrl-line);border-radius:var(--r-m);background:var(--card);color:var(--ink);box-shadow:var(--shadow-2)}
+body.crm .mx-bulk[hidden]{display:none}
+body.crm .mx-bulk-n{min-width:104px;font-size:.875rem;font-variant-numeric:tabular-nums}
+body.crm .mx-bulk-a{display:flex;flex-wrap:wrap;gap:6px}
+body.crm .mx-bulk-a .btn{box-shadow:none}
+body.crm .mx-bulk-a .ico{width:18px;height:18px}
+body.crm .mx-bulk-x{order:3;flex:none}
+body.crm .mx:has(.mx-bulk:not([hidden])) .mx-rows{padding-bottom:76px}
+@media (max-width:1099px){body.crm .mx.is-reading>.mx-bulk{display:none}}
+@media (max-width:767px){
+  body.crm .mx-bulk{left:8px;right:8px;bottom:calc(81px + env(safe-area-inset-bottom));max-width:none;flex-wrap:wrap;gap:4px 8px;padding:4px 8px 8px 12px}
+  body.crm .mx-bulk-n{flex:1}
+  body.crm .mx-bulk-x{order:0}
+  body.crm .mx-bulk-a{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;order:3}
+  body.crm .mx-bulk-a .btn{flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:4px;font-size:.75rem;line-height:1.15;white-space:normal;text-align:center}
+  body.crm .mx:has(.mx-bulk:not([hidden])) .mx-rows{padding-bottom:180px}
+  body.crm:has(.mx:not(.is-reading) .mx-bulk:not([hidden])) .toast{bottom:calc(258px + env(safe-area-inset-bottom))}
+}
+/* Choosing a day, a person or a project: a small card beside the button. */
+body.crm dialog.mxp{width:min(320px,calc(100vw - 32px))}
+body.crm dialog.mxp.is-wide{width:min(420px,calc(100vw - 32px))}
+body.crm dialog.mxp.is-by::backdrop{background:transparent}
+body.crm dialog.mxp.is-by{border:1px solid var(--ctrl-line)}
+body.crm dialog.mxp .qd-head{padding:10px 8px 4px 18px}
+body.crm dialog.mxp .qd-h{font-size:.9375rem;overflow-wrap:anywhere}
+body.crm .mxp-b{gap:2px;padding:4px 8px 10px}
+body.crm .mxp.is-wide .mxp-b{padding:4px 18px 18px}
+body.crm .mxp-o{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 10px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;font-size:.875rem;text-align:left;cursor:pointer}
+body.crm .mxp-o:hover{background:var(--ctrl-hover)}
+body.crm .mxp-o:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .mxp-o .ico{flex:none;width:18px;height:18px;color:var(--ink-2)}
+body.crm .mxp-on{display:flex;align-items:center;gap:8px;padding:8px 10px 2px}
+body.crm .mxp-on label{margin:0;white-space:nowrap;font-size:.875rem;font-weight:400}
+body.crm .mxp-on input{flex:1;min-width:0;min-height:36px}
+@media (max-width:767px),(pointer:coarse){body.crm .mxp-o,body.crm .mxp-on :is(input,.btn){min-height:48px}}
+@media print{body.crm .mx-bulk{display:none}}
