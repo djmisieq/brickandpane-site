@@ -294,7 +294,7 @@ test('mail bulk: fits 320 px, in Polish; every control has a name and contrast, 
   await sound();
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  for (const b of await bar(page).locator('button').all()) { const r = await b.boundingBox(); expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(320); expect(r.y + r.height).toBeLessThanOrEqual(640); expect(r.height).toBeGreaterThanOrEqual(24); }
+  for (const b of await bar(page).locator('button:visible').all()) { const r = await b.boundingBox(); expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(320); expect(r.y + r.height).toBeLessThanOrEqual(640); expect(r.height).toBeGreaterThanOrEqual(24); }
   for (const k of ['later', 'owner', 'project']) {
     await act(page, k).click();
     const r = await page.locator('dialog.mxp').boundingBox(); expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(320);
