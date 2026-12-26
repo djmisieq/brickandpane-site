@@ -755,6 +755,19 @@ export async function mailView(app, switcher) {
     // Put off until a day, bring back, "that was the full answer", the history (0078).
     const act = async (go, said) => { try { await go(); if (said) toast(said, { tone: 'ok' }); await again(); } catch (err) { toast(tr(err.message), { tone: 'error' }); } };
     const later = (d) => { d.setHours(8, 0, 0, 0); return act(() => store.snoozeMail(t.tid, d.toISOString()), tr('Put off until {date}', { date: fmtDay(d) })); };
+    // On the smallest screens the date picker expands inline above the sticky reply bar.
+    // Only reposition after user activation, never after a background refresh.
+    $('.mx-later > summary', read)?.addEventListener('click', (e) => {
+      const picker = e.currentTarget.parentElement;
+      if (picker.open || !matchMedia('(max-width:359px)').matches) return;
+      requestAnimationFrame(() => {
+        if (!picker.isConnected || !picker.open) return;
+        const actions = $('.mx-acts', read);
+        if (actions && picker.getBoundingClientRect().bottom > actions.getBoundingClientRect().top) {
+          picker.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }
+      });
+    });
     $$('[data-mx-later]', read).forEach((b) => b.addEventListener('click', () => later(new Date(addWorkingDays(new Date(), +b.dataset.mxLater)))));
     $('[data-mx-later-on]', read)?.addEventListener('change', (e) => { if (e.target.value) later(new Date(`${e.target.value}T08:00`)); });
     $('[data-mx-wake]', read)?.addEventListener('click', () => act(() => store.snoozeMail(t.tid, null), tr('Back on the list')));
