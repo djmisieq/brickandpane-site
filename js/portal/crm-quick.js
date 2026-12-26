@@ -306,7 +306,8 @@ export function bindKeys(getUser) {
     else if (/^#\/mail/.test(location.hash)) mailKey(e);
   });
 }
-// In Email only: J and K walk the list, R / A answer, E closes, P files on a project. Each presses the button on the screen.
+// In Email only: J and K walk the list, R / A answer, E closes, P files on a project, X ticks the conversation; with some
+// ticked, E and P are for all of them. Each presses the button on the screen.
 function mailKey(e) {
   const k = e.key.toLowerCase();
   if (k === 'j' || k === 'k') {
@@ -315,11 +316,15 @@ function mailKey(e) {
     if (to) { e.preventDefault(); to.click(); to.focus(); }
     return;
   }
+  const tick = k === 'x' && (document.activeElement?.closest('.mx-li') || document.querySelector('.mx-row.is-sel')?.closest('.mx-li'))?.querySelector('[data-mx-ck]');
+  if (tick) { e.preventDefault(); tick.click(); return; }
+  const many = document.querySelector({ e: '.mx-bulk:not([hidden]) [data-mx-bulk="done"]', p: '.mx-bulk:not([hidden]) [data-mx-bulk="project"]' }[k] || 'none');
+  if (many) { e.preventDefault(); if (!many.disabled) many.click(); return; }
   const b = document.querySelector({ r: '[data-mx-read] [data-mx-act="reply"]', a: '[data-mx-read] [data-mx-act="replyAll"]', e: '[data-mx-read] [data-mx-handled]', p: '[data-mx-read] [data-mx-pin]' }[k] || 'none');
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['X', 'Email: select the conversation'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

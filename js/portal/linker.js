@@ -70,13 +70,14 @@ export function bindLinkers(root) {
     const input = box.querySelector('[data-linker-input]'), hidden = box.querySelector('[data-linker-value]'), list = box.querySelector('.linker-list');
     const kinds = box.dataset.kinds.split(','), creating = () => (box.dataset.create || '').split(':'); // read on use: a role can change the kind
     const exclude = new Set((box.dataset.exclude || '').split(',').filter(Boolean));
-    let items = [], active = -1, seq = 0;
+    let items = [], active = -1, seq = 0, late = false; // late: typed, the list for it not drawn yet
     const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
     const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.classList.toggle('is-active', i === active); li.setAttribute('aria-selected', String(i === active)); if (i === active) { input.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
     const draw = async () => {
       const n = ++seq, text = input.value.trim();
       const found = await search(kinds, text, exclude);
       if (n !== seq) return; // a newer keystroke won
+      late = false;
       items = [...found]; const [ckind] = creating();
       if (ckind && text.length >= 2 && !found.some((x) => fold(x.label) === fold(text))) items.push({ kind: ckind, create: true, label: text, sub: esc(tr(ckind === 'person' ? 'Add as a new person' : 'Add it to Companies')) });
       list.innerHTML = items.length ? items.map((x, i) => `<li role="option" id="${esc(input.id)}-o${i}" aria-selected="false" data-i="${i}" class="linker-opt${x.create ? ' is-create' : ''}"><span class="linker-t">${x.create ? `+ ${esc(tr('Create “{name}”', { name: x.label }))}` : esc(x.label)}</span><span class="linker-s">${x.sub || ''}</span></li>`).join('')
@@ -100,11 +101,13 @@ export function bindLinkers(root) {
       hidden.value = x.id; hidden.dataset.linkerKind = x.kind; input.value = x.label; input.dataset.picked = x.label; close();
       box.dispatchEvent(new CustomEvent('linker:pick', { bubbles: true, detail: x }));
     };
-    input.addEventListener('input', () => { if (input.dataset.picked !== input.value) { hidden.value = ''; hidden.dataset.linkerKind = ''; } clearTimeout(input._t); input._t = setTimeout(draw, 120); });
+    input.addEventListener('input', () => { if (input.dataset.picked !== input.value) { hidden.value = ''; hidden.dataset.linkerKind = ''; } late = true; clearTimeout(input._t); input._t = setTimeout(draw, 120); });
     input.addEventListener('focus', () => { if (!input.value) draw(); });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) { draw(); return; } active = Math.min(active + 1, items.length - 1); mark(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); mark(); }
+      // Typed quickly and Enter at once: the best match for what was typed, not for the letters before it.
+      else if (e.key === 'Enter' && late && input.value.trim() && !box.dataset.free) { e.preventDefault(); clearTimeout(input._t); draw().then(() => { if (active >= 0 && !items[active].create) pick(items[active]); }); }
       else if (e.key === 'Enter' && !list.hidden && active >= 0) { e.preventDefault(); pick(items[active]); }
       else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
     });
