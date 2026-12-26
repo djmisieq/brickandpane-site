@@ -204,7 +204,7 @@ test('strip: two lines on a 1280 laptop, inside the screen at 320, in Polish', a
   await page.setViewportSize(size);
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed', path: '/pl/admin.html' });
   await expect(page.locator('[data-mc-take]')).toHaveText('Biorę');
-  if (size.width === 1280) expect((await page.locator('[data-mc-strip]').boundingBox()).height).toBeLessThanOrEqual(80);
+  if (size.width === 1280) expect((await page.locator('[data-mc-strip]').boundingBox()).height).toBeLessThanOrEqual(info.project.use.hasTouch ? 96 : 80); // two lines; 44 px each for a finger
   for (const k of ['project', 'person', 'stage', 'state']) {
     await chip(page, k).click();
     const m = await page.locator(`[data-mc="${k}"] > .mc-m`).boundingBox();

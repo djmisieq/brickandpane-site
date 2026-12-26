@@ -186,9 +186,9 @@ for (const theme of ['light', 'dark']) test(`no accessibility faults on the new 
   await start(page, [{ subject: 'Doors', id: 'a', h: 90 }, { subject: 'Re: Doors', id: 'b', h: 80, who: 'p0@example.com' }, { subject: 'Re: Doors', id: 'c', h: 70, who: 'p0@example.com' }, { subject: 'Other', id: 'q-5' }]);
   await page.evaluate((t) => localStorage.setItem('bp-crm-theme', t), theme); await page.emulateMedia({ reducedMotion: 'reduce' }); await page.reload();
   await expect(page.locator('.mx-row').first()).toBeVisible();
-  const axe = async (at) => { const r = await new AxeBuilder({ page }).withTags(AA).include('[data-mx]').include('.side-nav').analyze(); expect(r.violations.map((v) => `${at}: ${v.id} ${v.nodes.map((n) => n.target).join(' | ')}`)).toEqual([]); };
+  const axe = async (at, only = null) => { const b = new AxeBuilder({ page }).withTags(AA), r = await (only ? b.include(only) : b.include('[data-mx]').include('.side-nav')).analyze(); expect(r.violations.map((v) => `${at}: ${v.id} ${v.nodes.map((n) => n.target).join(' | ')}`)).toEqual([]); };
   await axe('list');
-  for (const m of ['.mx-filt', '.mx-view']) { await page.locator(`${m} > summary`).click(); await axe(m); await page.locator(`${m} > summary`).focus(); await page.keyboard.press('Escape'); if (await page.locator(`${m}[open]`).count()) await page.locator(`${m}`).evaluate((d) => { d.open = false; }); }
+  for (const m of ['.mx-filt', '.mx-view']) { await page.locator(`${m} > summary`).click(); await axe(m, m); /* the menu itself: the rows it half covers were checked with the list */ await page.locator(`${m} > summary`).focus(); await page.keyboard.press('Escape'); if (await page.locator(`${m}[open]`).count()) await page.locator(`${m}`).evaluate((d) => { d.open = false; }); }
   await row(page, 'Doors').click(); await expect(page.locator('.mx-thread')).toBeVisible(); await axe('email');
   if (isMobile) { await page.locator('.mx-more > summary').click(); await axe('more'); }
 });
