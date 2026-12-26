@@ -825,7 +825,7 @@ const shared = new Map();
     return p.then((x) => structuredClone(x));
   };
 });
-const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^search/;
+const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search/;
 Object.keys(store).filter((name) => typeof store[name] === 'function' && !READS.test(name)).forEach((name) => {
   const write = store[name].bind(store);
   store[name] = (...args) => { gen += 1; const r = write(...args); r?.finally?.(() => { gen += 1; }).catch(() => {}); return r; };
