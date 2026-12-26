@@ -25,7 +25,7 @@ const run = (page) => page.evaluate(async () => {
     },
   }) };
   const { store } = await import('/js/portal/store-supabase.js');
-  const [a, b, c] = await Promise.all([store.listMail({ lim: 500 }), store.listMail({ lim: 500 }), store.listMail({ lim: 500 })]);
+  const [a, b, c] = await Promise.all([store.listMail({ lim: 500 }), store.listMail({}), store.listMail()]);
   a[0].subject = 'Changed by one screen';
   const first = { ...calls };
   await store.setMailAssignee(['m0'], me);

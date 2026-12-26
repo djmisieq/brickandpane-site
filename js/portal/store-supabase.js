@@ -813,15 +813,15 @@ addEventListener('online', () => store.flushQueue());
 if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 
 // One question, one request (26.12.2026: opening Email read the same list three times over). Parts of the screen that ask
-// for the same thing within three seconds share the answer, each with a copy of its own; any change in between, made here
-// or announced by the server, asks again.
+// for the same thing while it is on its way, or within three seconds of the answer, share it, each with a copy of its own;
+// any change in between, made here or announced by the server, asks again.
 const shared = new Map();
 ['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts'].forEach((name) => {
   const read = store[name].bind(store);
   store[name] = (...args) => {
-    const key = `${name} ${JSON.stringify(args)}`, hit = shared.get(key);
-    if (hit && hit.gen === gen && Date.now() - hit.at < 3000) return hit.p.then((x) => structuredClone(x));
-    const p = read(...args); shared.set(key, { gen, at: Date.now(), p }); p.catch(() => { if (shared.get(key)?.p === p) shared.delete(key); });
+    const key = `${name} ${JSON.stringify(name === 'listMail' ? { pid: null, unassigned: false, lim: 500, ...args[0] } : args)}`, hit = shared.get(key);
+    if (hit && hit.gen === gen && (!hit.at || Date.now() - hit.at < 3000)) return hit.p.then((x) => structuredClone(x));
+    const p = read(...args), kept = { gen, at: 0, p }; shared.set(key, kept); p.then(() => { kept.at = Date.now(); }, () => {}); p.catch(() => { if (shared.get(key)?.p === p) shared.delete(key); });
     return p.then((x) => structuredClone(x));
   };
 });
