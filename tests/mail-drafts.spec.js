@@ -211,7 +211,8 @@ test('mail drafts: an email that may have gone says so when it is opened again',
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mailUnclear = true; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
   await page.locator('[data-mx-review]').click(); await page.locator('[data-mx-send]').click();
   await expect(page.locator('[data-mx-held-note]')).toContainText('may already have gone');
-  await shut(page); await again(page); await btn(page).click();
+  await page.locator('[data-mx-x]').click(); // Esc goes back to the text first
+  await again(page); await btn(page).click();
   await expect(one(page, 'Six windows')).toContainText('may have gone already');
   await one(page, 'Six windows').locator('[data-draft-open]').click(); await page.locator('[data-mx-review]').click();
   await expect(page.locator('.mx-review .mx-warn').first()).toContainText('may already have gone');
