@@ -95,6 +95,8 @@ test('day: whose move it is stands over Send, however long the email, on a small
   await page.locator('#mx-c-text').fill('A long line of the answer.\n'.repeat(40)); await page.keyboard.press('Control+Enter');
   await expect(page.locator('[data-mx-review-step]')).toBeVisible();
   for (const s of ['[data-mx-fullreply]', '[data-ma-us]', '[data-mx-send]']) await expect(page.locator(s)).toBeInViewport({ ratio: 1 });
+  const seen = await page.evaluate(() => document.querySelector('.mx-review .ma').getBoundingClientRect().top - document.querySelector('.mx-rv-text').getBoundingClientRect().top);
+  expect(seen).toBeGreaterThan(80); // the letter itself is read there too, not hidden under the decision
 });
 
 test('day: Ctrl Z and U press the Undo that is on the screen, never while typing', async ({ page }) => {

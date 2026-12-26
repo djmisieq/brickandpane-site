@@ -184,9 +184,10 @@ test('side panel: an unknown sender is named and put where they belong, each wit
   await toast(page, 'Marked as a supplier').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await state(page)).mailContacts).toEqual([]);
   expect((await state(page)).projects.some((p) => p.name === 'Six windows')).toBe(false);
-  await expect(side(page).locator('[data-ms="start"]')).toHaveCount(0); // one button for it, over the email
-  if (!wide(page)) await page.keyboard.press('Escape');
-  await page.locator('[data-mx-project]').click();
+  // One button for it, over the email; where the panel is a sheet and covers that one, it is in the panel.
+  const sheet = await page.locator('.ms-wrap').count() > 0;
+  await expect(side(page).locator('[data-ms="start"]')).toHaveCount(sheet ? 1 : 0);
+  await page.locator(sheet ? '[data-ms="start"]' : '[data-mx-project]').click();
   await expect(page.locator('[data-mc-proj]')).toContainText('Six windows');
 });
 

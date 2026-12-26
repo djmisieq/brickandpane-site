@@ -59,7 +59,7 @@ test('phone: done, put off and given from the bar; the next email opens, Undo br
   await expect.poll(() => db(page, "return s.mail.find((m) => m.id === 'q-1').snoozed_until || (s.mailThreads || []).find((t) => t.snoozed_until)?.snoozed_until || null")).toBe(null);
   await bar(page).locator('[data-mp="owner"]').click();
   await page.locator('[data-mxp-who]').first().click();
-  await expect(toast(page)).toBeVisible(); await expect(page.locator('.mx-th-title')).toContainText('Two'); // it still waits, so it stays
+  await expect(toast(page)).toBeVisible(); await expect(page.locator('.mx-th-title')).toContainText('Three'); // given to a colleague: finished here, the next one opens
 });
 
 test('phone: a suggested project is one tap in the sheet, any other one is there too', async ({ page, isMobile }) => {

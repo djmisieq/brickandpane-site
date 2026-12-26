@@ -200,7 +200,8 @@ function drawSender(c, f) {
     <div class="ms-acts">${per?.phone || co?.phone || f.requests[0]?.phone ? tel(per?.phone || co?.phone || f.requests[0].phone) : ''}<span class="ms-addr">${esc(addr)}</span></div>
     ${isNew ? `<p class="note">${esc(dom ? tr('Nobody from @{domain} has written here before.', { domain: dom }) : tr('This address has not written here before.'))}</p>` : ''}`);
   // The strip over the email offers a project to start, or the one that fits; then the other of the two stands here.
-  const guess = o.supplierish(addr), start = o.canStart && !!best(candidates(c.t, o));
+  // A sheet covers that strip, so on a phone the button is here as well.
+  const guess = o.supplierish(addr), start = o.canStart && (mode === 'sheet' || !!best(candidates(c.t, o)));
   put(c, 'do', `${start || !contact || !per ? h(tr('Put them where they belong')) : ''}
     ${start ? `<div class="ms-acts">${btn('start', 'x', ICON.board, tr('Start a project'))}</div>` : ''}${!per ? `<div class="ms-acts">${btn('person', 'x', MI.person, tr(co ? 'Save as a contact at {company}' : 'Save as a contact', { company: esc(co?.name || '') }))}${!co && dom ? btn('company', 'x', ICON.companies, tr('With their company…')) : ''}</div>` : !co && dom ? `<div class="ms-acts">${btn('company', 'x', ICON.companies, tr('Add their company…'))}</div>` : ''}
     ${!contact && !guess && store.addMailContact ? `<p class="ms-sub" id="ms-kind">${tr('This is a')}</p><div class="ms-acts" role="group" aria-labelledby="ms-kind">${btn('kind', 'supplier', '', dom ? esc(tr('Supplier: everyone at @{domain}', { domain: dom })) : tr('Supplier'), { data: 'data-kind="supplier"' })}${btn('kind', 'client', '', tr('Client'), { data: 'data-kind="client"' })}${btn('kind', 'other', '', tr('Other'), { data: 'data-kind="other"' })}</div><p class="note">${tr('A supplier’s emails wait for them, not for the client, and start no project.')}</p>` : ''}`);

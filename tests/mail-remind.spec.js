@@ -138,6 +138,6 @@ test('mail reminder: in Polish', async ({ page }) => {
   await page.locator('[data-mc="state"] > summary').click(); await expect(page.locator('[data-mc="state"]')).toContainText('Po 3 dniach'); await expect(page.locator('[data-mc="state"]')).toContainText('Przypomnij, jeśli brak odpowiedzi');
   await page.locator('[data-mx-remind="3"]').click();
   await expect(page.locator('[data-mx-state]')).toContainText('jeśli brak odpowiedzi');
-  await page.locator('.mx-msg').nth(1).locator('summary').first().click();
+  await page.locator('[data-mx-early]').click(); await page.locator('.mx-msg').nth(1).locator('summary').first().click(); // a redraw unfolds nothing by itself (round 5)
   await expect(page.locator('[data-mx-one]')).toHaveText('Załóż projekt z tego maila');
 });

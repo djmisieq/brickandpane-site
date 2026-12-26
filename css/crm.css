@@ -3122,3 +3122,7 @@ body.crm .is-docked .mx-c-saved:not(.is-on){display:none}
 /* The narrowest laptop: a queue named in two lines keeps air round it, and the three views fit whole. */
 body.crm .is-tight .mx-queues .mx-toggle{min-height:34px;padding-block:3px;line-height:1.2}
 @media (min-width:1100px) and (max-width:1365px){body.crm .mx-body.has-side .mx-lh .mx-seg button{padding:0 3px;font-size:.71875rem}}
+/* A low laptop screen: the check before sending takes the pane, so the letter itself is read there and not hidden under the decision. */
+@media (min-width:768px) and (max-height:800px){
+  body.crm .is-docked .mx-review{max-height:calc(100dvh - 140px)}
+}
