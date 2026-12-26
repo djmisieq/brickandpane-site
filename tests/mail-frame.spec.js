@@ -203,7 +203,7 @@ test('mail frame: Zimbra is a quiet dot, and a red band only in trouble', async 
   const pop = page.locator('[data-sync-details] > ul'), b = await pop.boundingBox();
   await expect(pop).toContainText('contact@brickandpane.co.uk');
   expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize().width);
-  if (isMobile) await page.mouse.click(4, 400); else await page.locator('#mx-q').click(); // anywhere else
+  if (isMobile) await page.mouse.click(4, 400); else await page.locator('#mx-q').click({ position: { x: 12, y: 12 } }); // anywhere else
   await expect(pop).toBeHidden();
   await db(page, "s.mailHealth = [{ address: 'contact@brickandpane.co.uk', last_ok_at: new Date(Date.now() - 40 * 60e3).toISOString(), failing: true }]");
   await page.reload();

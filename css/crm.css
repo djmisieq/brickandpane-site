@@ -2898,7 +2898,10 @@ body.crm .mp-hint{display:none;margin:4px 20px 8px}
   body.crm .mc{display:grid;gap:6px;margin:8px 12px}
   body.crm .mc-row{display:flex;flex-wrap:wrap;gap:6px}
   body.crm .mc-row:empty{display:none}
-  body.crm :is(.mc-open,.mc-next){display:none}
+  body.crm .mc-open{display:none}
+  body.crm .mx-more-m .mc-next>*{display:none}
+  body.crm .mx-more-m .mc-next::before{content:"";flex:none;width:8px;height:8px;margin:0 7px 0 3px;border:solid currentColor;border-width:1.7px 1.7px 0 0;transform:rotate(45deg)}
+  body.crm .mx-more-m .mc-next::after{content:attr(title);white-space:normal}
   body.crm .mc-project{flex:1 1 128px}
   body.crm .mc-stage{flex:0 1 auto;min-width:0;max-width:calc(56% - 6px)}
   body.crm .mc-project.is-open-q{flex:0 0 auto}
@@ -2926,8 +2929,10 @@ body.crm .mp-hint{display:none;margin:4px 20px 8px}
   body.crm .mx-acts>.mx-more{display:flex;flex:1 1 auto;margin:0}
   body.crm .mx-more-m{right:6px;bottom:calc(100% + 6px);min-width:min(280px,calc(100vw - 24px));max-height:70dvh}
   body.crm .mx-more{position:static}
-  body.crm .mx-more-m :is(.btn,.linkish){display:flex;justify-content:flex-start;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 10px;border:0;border-radius:var(--r-s);background:none;box-shadow:none;color:var(--ink);font-size:.875rem;font-weight:500;text-align:left}
+  body.crm .mx-more-m :is(.btn,.linkish,.mc-next){display:flex;justify-content:flex-start;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 10px;border:0;border-radius:var(--r-s);background:none;box-shadow:none;color:var(--ink);font-size:.875rem;font-weight:500;text-align:left}
   body.crm:has(.mx.is-reading) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
+  body.crm:has(.mx.is-reading .mx-more[open]) .toast{top:60px;bottom:auto} /* not over the menu */
+  body.crm .toast-btn{flex:none}
 
   /* The list: the search and the tools on one line, so the first emails come sooner. */
   body.crm .mx-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -2985,6 +2990,10 @@ body.crm .has-side.is-pane>.mx-read{grid-template-rows:max-content}
   body.crm .is-tight .mx-side .mx-toggle{padding-inline:6px 4px}
   body.crm .is-tight .mx-side .mx-it{white-space:normal;line-height:1.2}
   body.crm .is-tight .mc{margin-inline:14px}
+  body.crm .is-tight .mc-state{flex:0 1 auto;min-width:0}
+  body.crm .is-tight .mc-row .mc-done{width:36px;padding:0;justify-content:center}
+  body.crm .is-tight .mc-row .mc-done span{display:none}
+  body.crm .is-tight .mc-row .mc-done .ico{display:block}
   body.crm .is-tight :is(.mx-th-h,.mx-acts,.mx-msg-h){padding-inline:14px}
   body.crm .is-tight .mx-msg-b{padding-inline:14px}
 }

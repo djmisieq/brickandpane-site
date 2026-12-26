@@ -20,11 +20,12 @@ export const phoneBar = (t) => (t.spam ? '' : `${may('later', t) ? b('later', IC
 function arrange(read) {
   const bar = $('.mx-acts', read), reply = bar && $('[data-mx-act="reply"]', bar); if (!reply) return;
   const done = $('.mc-done', read), rest = ['[data-mx-act="replyAll"]', '[data-mx-act="forward"]', '[data-mx-spam]'].map((s) => $(s, bar)).filter(Boolean);
+  const nx = $('.mc-next', read);
   if (phone.matches) {
-    $('.mx-more-m', bar).prepend(...rest);
-    if (done) { const full = done.dataset.full ||= done.getAttribute('aria-label') || done.textContent.trim(), short = tr(done.hasAttribute('data-mx-wake') || !done.dataset.mxHandled ? 'Bring back' : 'No reply'); done.dataset.short = short; done.setAttribute('aria-label', `${short}: ${full}`); reply.after(done); }
+    $('.mx-more-m', bar).prepend(...rest); if (nx) rest.at(-1).after(nx);
+    if (done) { const full = done.dataset.full ||= done.getAttribute('aria-label') || done.textContent.trim(), short = tr(done.hasAttribute('data-mx-wake') || !done.dataset.mxHandled ? 'Bring back' : 'No reply'); done.dataset.short = short; done.setAttribute('aria-label', full.startsWith(short) ? full : `${short}: ${full}`); reply.after(done); }
   } else {
-    reply.after(...rest);
+    reply.after(...rest); if (nx) $('.mc-stage', read)?.after(nx);
     if (done) { if (done.dataset.full) done.setAttribute('aria-label', done.dataset.full); $$('.mc-row', read)[1]?.append(done); }
   }
   // The line with Back stays in sight; a very long subject scrolls away with the email.
@@ -34,7 +35,7 @@ phone.addEventListener('change', () => { const read = $('[data-mx-read]'); if (r
 // open(id): shows a conversation in place of this one.
 export function bindPhone(read, t, open) {
   arrange(read);
-  $$('.mx-more-m > .btn', read).forEach((x) => x.addEventListener('click', () => x.closest('details')?.removeAttribute('open')));
+  $$('.mx-more-m > :is(.btn, .mc-next)', read).forEach((x) => x.addEventListener('click', () => x.closest('details')?.removeAttribute('open')));
   const how = (kind) => ({
     after: (arg) => { returnTo(t.id, { later: 'state', owner: 'person' }[kind] || 'project'); if (kind === 'later' && arg) finished(t, tr('“{subject}”: put off until {date}.', { subject: t.subject || tr('(no subject)'), date: fmtDay(arg) })); },
     undone: () => { if (wentFrom(t.id) && $('[data-mx]')) open(t.id); },
@@ -64,7 +65,7 @@ export function earlier(t, isOpen) {
 export const earlyLine = (ids) => (ids.size ? `<button type="button" class="mx-early" data-mx-early>${esc(tr('Show {n} earlier emails', { n: ids.size }))}</button>` : '');
 
 // ---------- the list ----------
-const SLIDE = { 1: ['done', 'No reply needed', MI.done], [-1]: ['later', 'Put off…', ICON.clock] };
+const SLIDE = { 1: ['done', 'No reply', MI.done], [-1]: ['later', 'Put it off', ICON.clock] };
 // Rows out of sight are not laid out (css content-visibility), so their height is told: as measured on the rows in sight,
 // or a list drawn again would move under the reader (letters enlarged on the phone, a half pixel times a hundred rows).
 const heights = new Map();

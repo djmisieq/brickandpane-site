@@ -9,6 +9,8 @@ const wide = (page) => (page.viewportSize()?.width || 0) >= 1100;
 const demoMail = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5') || '{}').mail || []);
 const SHOTS = process.env.MAIL_SHOTS || '';
 
+// On a phone the rarer actions stand behind "More" in the bar at the bottom (round 4).
+const more = async (page) => { if (page.viewportSize().width < 768) await page.locator('.mx-acts .mx-more > summary').click(); };
 test.beforeEach(async ({ page }) => {
   await page.goto('/login.html');
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -34,6 +36,7 @@ test('mail client: conversations on the left, the open one reads in full, no "re
   await expect(chips.first().locator('.mx-fb')).toHaveText('PDF');
   await expect(chips.first()).toContainText('1.8 MB');
   await expect(chips.nth(1).locator('.mx-fb')).toHaveText('JPG');
+  await more(page);
   for (const name of ['Reply', 'Reply all', 'Forward', 'No reply needed']) await expect(th.locator('.mx-acts, .mc').getByRole('button', { name, exact: true })).toBeAttached();
   await expect(th.locator('[data-mx-pin]')).toContainText('Not on a project');
   if (wide(page)) {
@@ -97,7 +100,7 @@ test('mail client: queue, mailbox, folder and search narrow the list', async ({ 
 test('mail client: forwarding takes the email’s files by reference and goes only from the check screen', async ({ page }) => {
   await staffOn(page, '#/mail/mail-3');
   const sentFwd = async () => (await demoMail(page)).filter((m) => m.subject === 'Fwd: Offer for frames');
-  await page.locator('.mx-acts [data-mx-act="forward"]').click();
+  await more(page); await page.locator('.mx-acts [data-mx-act="forward"]').click();
   const c = page.locator('[data-mx-compose]');
   await expect(c.locator('h2')).toHaveText('Forward');
   await expect(c.locator('#mx-c-subj')).toHaveValue('Fwd: Offer for frames');
@@ -144,7 +147,7 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   // A person in the CRM to suggest.
   await page.evaluate(() => { const k = 'bp-portal-demo-v5'; const s = JSON.parse(localStorage.getItem(k)); s.people = [...(s.people || []), { id: 'pe-x', full_name: 'Priya Shah', email: 'priya@example-eng.co.uk', job_title: 'Engineer', company_id: null, phone: '', notes: '' }]; s.documents.find((d) => d.title.startsWith('Hartley Rd')).size_bytes = 12000000; localStorage.setItem(k, JSON.stringify(s)); });
   await page.goto('/admin.html#/mail/mail-1');
-  await page.locator('.mx-acts [data-mx-act="replyAll"]').click();
+  await more(page); await page.locator('.mx-acts [data-mx-act="replyAll"]').click();
   const c = page.locator('[data-mx-compose]');
   await expect(c.locator('#mx-c-subj')).toHaveValue('Re: Hartley Road: threshold detail');
   await expect(c.locator('[data-rcpt="to"] .mx-rchip')).toHaveText([/anna@example-studio\.co\.uk/]);
@@ -267,7 +270,7 @@ test('mail client: screenshots for review', async ({ page }) => {
   await page.locator('.mx-row', { hasText: 'Offer for frames' }).click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/mail-${w}-thread.png`, fullPage: w < 1100 });
-  await page.locator('.mx-acts [data-mx-act="forward"]').click();
+  await more(page); await page.locator('.mx-acts [data-mx-act="forward"]').click();
   await page.locator('#mx-c-to').fill('chris@brickandpane.co.uk,');
   await page.locator('#mx-c-project').fill('Mews');
   await page.locator('#mx-c-project-list [role="option"]', { hasText: 'Mews' }).first().click();

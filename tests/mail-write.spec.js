@@ -32,7 +32,7 @@ const start = async (page, mails, { hash = '#/mail', path = '/admin.html', after
   await page.goto('about:blank'); await page.goto(`${path}${hash}`);
   await expect(page.locator('[data-mx]')).toBeVisible();
 };
-const reply = async (page, subject, act = 'reply') => { await row(page, subject).first().click(); await page.locator(`.mx-acts [data-mx-act="${act}"]`).click(); await expect(c(page)).toBeVisible(); };
+const reply = async (page, subject, act = 'reply') => { await row(page, subject).first().click(); if (act !== 'reply') await more(page); await page.locator(`.mx-acts [data-mx-act="${act}"]`).click(); await expect(c(page)).toBeVisible(); };
 const review = async (page) => { await page.locator('[data-mx-review]').click(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); };
 // Something changes in the CRM while a person writes: the screen is drawn again under their hands.
 const stir = async (page) => {
@@ -41,6 +41,8 @@ const stir = async (page) => {
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mail[0].dismissed = !s.mail[0].dismissed; s.mail[0].dismissed = false; s.mail.push({ ...s.mail[0], id: `q-new${Date.now()}`, message_id: `<n${Date.now()}@demo>`, from_addr: 'new@home.example', from_name: 'new', subject: 'Something new', body_text: 'A new email.', sent_at: new Date().toISOString() }); localStorage.setItem(k, JSON.stringify(s)); dispatchEvent(new StorageEvent('storage', { key: k })); }, KEY);
   await expect(page.locator('[data-mx-thread][data-old]')).toHaveCount(0);
 };
+// On a phone the rarer actions stand behind "More" in the bar at the bottom (round 4).
+const more = async (page) => { if (page.viewportSize().width < 768) await page.locator('.mx-acts .mx-more > summary').click(); };
 test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
 
 const SAM = { h: 3, who: 'sam@green.example', subject: 'What is included?', on: true };
