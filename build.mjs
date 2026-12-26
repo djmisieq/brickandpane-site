@@ -37,6 +37,9 @@ const crmModules = () => { const seen = new Set(), go = (f) => { if (seen.has(f)
 const url = (p) => new URL(p, import.meta.url);
 const read = (p) => readFileSync(url(p), 'utf8');
 const layout = read('./src/partials/layout.html');
+// Discover the public entry point's static imports in parallel with the entry point itself.
+// Keep these after the hero and stylesheet to avoid delaying the first visible content.
+const publicImports = [...read('./js/main.js').matchAll(/^import .*? from ['"]\.\/([\w/-]+\.js)['"]/gm)].map(m => m[1]);
 
 const LOCALES = {
   en: {
@@ -234,6 +237,8 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       .replace('{{base}}', meta.base ? `<base href="${meta.base}">\n` : '')
       .replace('{{head}}', () => (meta.head || '') + (file === 'admin.html' ? `<link rel="stylesheet" href="${L.root}css/crm.css">\n${crmModules().map((f) => `<link rel="modulepreload" href="${L.root}js/portal/${f}">\n`).join('')}` : '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
       .replace('{{header}}', nav)
+      .replace('{{publicPreloads}}', () => !['index.html', 'contact.html'].includes(file) ? '' : publicImports.map(f =>
+        `<link rel="modulepreload" href="${L.root}js/${f}">\n`).join(''))
       .replace('{{footer}}', footer
         .replace('{{actionHref}}', meta.actionHref || L.actionHref)
         .replace('{{actionLabel}}', meta.actionLabel || L.actionLabel))

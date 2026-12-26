@@ -124,7 +124,7 @@
           <label for="f-topic">Czego potrzebujesz?</label>
           <select id="f-topic" name="topic">
             <option value="quote">Wyceny</option>
-            <option value="review" data-roles="architect developer other">Oceny rysunków / zestawienia</option>
+            <option value="review">Oceny rysunków, wymiarów lub zestawienia</option>
             <option value="budget" data-roles="developer other">Wyceny inwestycji</option>
             <option value="pqq" data-roles="developer other">Pakietu kwalifikacyjnego (PQQ)</option>
             <option value="founding">Projektu do studium przypadku</option>
@@ -281,5 +281,11 @@
 
 <script src="../js/photos.js"></script>
 <script type="module" src="../js/main.js"></script>
+<link rel="modulepreload" href="../js/openings-list.js">
+<link rel="modulepreload" href="../js/account-list.js">
+<link rel="modulepreload" href="../js/portal/config.js">
+<link rel="modulepreload" href="../js/file-draft.js">
+<link rel="modulepreload" href="../js/layouts.js">
+<link rel="modulepreload" href="../js/captcha.js">
 </body>
 </html>

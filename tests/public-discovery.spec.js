@@ -36,3 +36,16 @@ test('Public EN and PL pages agree on previews, canonical addresses and sitemap 
   }
   expect(urls.sort()).toEqual(expected.sort());
 });
+
+for (const prefix of ['', '/pl']) {
+  test(`${prefix || '/en'} a homeowner following a drawing review link keeps the request and product`, async ({page}) => {
+    await page.goto(prefix + '/facades.html');
+    await page.locator('a[href*="system=rooflights"][href*="topic=review"]').first().click();
+    await page.locator('label.choice:has([value="homeowner"])').click();
+    await page.fill('#f-name','Example Visitor');
+    await page.fill('#f-email','visitor@example.test');
+    await page.locator('#step-1 [data-next]').click();
+    await expect(page.locator('#f-topic')).toHaveValue('review');
+    await expect(page.locator('[name=systems][value=rooflights]')).toBeChecked();
+  });
+}

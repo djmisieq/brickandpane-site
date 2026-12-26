@@ -38,3 +38,50 @@ for (const url of ['/index.html', '/pl/index.html']) {
     await expect(page.locator('.sub-toggle')).toBeFocused();
   });
 }
+
+test('sizing controls stay clear of sticky bars in portrait and landscape', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone only');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const prefix of ['', '/pl']) {
+    await page.goto(`${prefix}/lift-and-slide-doors.html`);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[568, 320], [390, 840]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator('#t-w').focus();
+      for (const selector of ['#t-w', '#t-h', '#t-c', '#t-g', '#t-a', '.tool-note summary']) {
+        if (selector !== '#t-w') await page.keyboard.press('Tab');
+        const field = page.locator(selector);
+        await expect(field).toBeFocused();
+        const visible = await field.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        expect(visible, `${prefix} ${selector} at ${width}×${height}`).toBe(true);
+      }
+    }
+  }
+});
+
+test('guide contents stay reachable on short screens', async ({ page, viewport }) => {
+  test.skip(viewport.width < 1100, 'desktop only');
+  await page.setViewportSize({ width: 1100, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const prefix of ['', '/pl']) {
+    await page.goto(`${prefix}/guide-large-sliding-doors-london.html`);
+    await page.evaluate(() => document.fonts.ready);
+    const last = page.locator('.toc a').last();
+    await last.focus();
+    await expect(last).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('quote choices show native selected states in high contrast', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/contact.html');
+  const role = page.locator('input[name="role"]').first();
+  await role.check();
+  await role.blur();
+  await expect(role).toBeChecked();
+  await expect(role).toHaveCSS('opacity', '1');
+});
