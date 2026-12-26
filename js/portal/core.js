@@ -89,14 +89,17 @@ export const MATERIALS = { alu: 'Aluminium', timber: 'Timber', pvc: 'PVC', aluti
 // ---------- formatting ----------
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+// Making a formatter costs a hundred times more than using one, and a list of emails needs a thousand dates.
+const formats = new Map();
+const say = (d, opts) => { if (Number.isNaN(+d)) return String(d); const k = Object.keys(opts).filter((x) => opts[x]).join(); if (!formats.has(k)) formats.set(k, new Intl.DateTimeFormat(locale, opts)); return formats.get(k).format(d); };
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return '—';
   const d = new Date(iso);
   const opts = { day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined };
   if (withTime) Object.assign(opts, { hour: '2-digit', minute: '2-digit' });
-  return d.toLocaleString(locale, opts);
+  return say(d, opts);
 };
-export const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
+export const fmtDay = (iso) => (iso ? say(new Date(iso), { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
 export const ago = (iso) => {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 60) return tr('just now');
@@ -137,6 +140,8 @@ export const estimatePanel = ({ width_mm: W, height_mm: H, config, glazing }) =>
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 // UX audit 27.11.2026: tone 'error' stays until closed (role alert); undo adds "Undo" for a few seconds.
+// It stands in the CRM from the start: a screen reader announces only what changes in a place it already knows (round 4).
+if (document.body?.classList.contains('crm')) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
 export const toast = (msg, { tone = '', undo = null, undoText = '' } = {}) => {
   let t = $('.toast');
   if (!t) { t = document.createElement('div'); document.body.append(t); }

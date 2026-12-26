@@ -92,11 +92,22 @@ test('side panel: the key I and the button; closed is remembered beside the emai
   expect(await page.evaluate(() => document.querySelectorAll('[inert]').length)).toBe(0);
 });
 
-test('side panel: on a laptop it lies over the list and the email stays readable', async ({ page }) => {
+test('side panel: on a laptop it fits beside the list and the email; with the names in the menu it lies over the list', async ({ page }) => {
   test.skip(!wide(page), 'a phone has the sheet');
   await page.setViewportSize({ width: 1280, height: 720 });
   await start(page, [SAM]);
   await row(page, 'What is included?').click();
+  // Round 4: the menu is folded to icons here, so the four columns stand side by side.
+  await expect(side(page)).toHaveAttribute('data-mode', 'beside');
+  const [l, m, s] = [await page.locator('.mx-list').boundingBox(), await page.locator('.mx-thread').boundingBox(), await side(page).boundingBox()];
+  expect(l.x + l.width).toBeLessThanOrEqual(m.x + 1); expect(m.x + m.width).toBeLessThanOrEqual(s.x + 1); expect(s.x + s.width).toBeLessThanOrEqual(1280);
+  expect(m.width).toBeGreaterThanOrEqual(470);
+  // A long letter scrolls to its end beside the panel, and a short one still fills the pane.
+  const tall = () => page.evaluate(() => { const t = document.querySelector('.mx-thread'); return { cut: t.scrollHeight - t.clientHeight, fills: t.clientHeight >= document.querySelector('.mx-read').clientHeight }; });
+  expect(await tall()).toEqual({ cut: 0, fills: true });
+  await page.locator('.mx-text').first().evaluate((el) => { el.append(Object.assign(document.createElement('div'), { style: 'height:3000px' })); });
+  expect(await tall()).toEqual({ cut: 0, fills: true });
+  await page.locator('[data-menu-fold]').click();
   await expect(side(page)).toHaveCount(0);
   await toggle(page).click();
   await expect(side(page)).toHaveAttribute('data-mode', 'over');

@@ -22,13 +22,14 @@ import { bindMentions, sheetDrag, stageDialog } from './crm-quick.js';
 import { candidates, theirs, domain, ownersOf } from './mail-crm.js';
 
 const KEY = 'bp-mail-side', ROOM = 800; // the conversation needs about 490 px beside a panel of 300
-const LIST = 320; // the list gives its spare width to the panel
+const LIST = 320, FOLDERS = 192; // the list gives its spare width to the panel
+const TIGHT = { list: 300, folders: 140, room: 770 }; // a laptop: all four columns, each a little narrower (css .is-tight)
 let wanted = null; // beside the conversation: open until someone closes it (kept in this browser)
 const isWanted = () => { if (wanted === null) { try { wanted = localStorage.getItem(KEY) !== 'closed'; } catch { wanted = true; } } return wanted; };
 const want = (on) => { wanted = on; try { localStorage.setItem(KEY, on ? 'open' : 'closed'); } catch { /* private mode: for this page only */ } };
 let shown = false; // over the list, as a drawer or a sheet: only when asked for
 let cur = null; // the panel of the open conversation: { key, el, t, o, pid, at, focus, more }
-let read = null, mode = 'beside', wrap = null;
+let read = null, mode = 'beside', wrap = null, tight = false;
 
 export const sideButton = (t) => (t.spam ? '' : `<button type="button" class="ms-btn" data-ms-toggle data-mx-key="i" aria-expanded="false" aria-controls="mail-side" title="${esc(tr('Project and people beside the email'))} (I)">${ico.panel}<span>${tr('Details')}</span></button>`);
 const svg = (d) => `<svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -345,7 +346,13 @@ function toggle(on = !isOpen(), focus = true) {
 const listOf = (frame) => $('.mx-col', frame) || $('.mx-list', frame); // the list with its header, where it has one
 function where() {
   if (innerWidth < 768) return 'sheet';
-  const list = listOf(read.parentElement), w = list?.getClientRects().length ? list.offsetWidth : 0;
+  const frame = read.parentElement;
+  tight = false;
+  if (innerWidth >= 1240 && /auto|scroll/.test(getComputedStyle(read).overflowY)) {
+    const all = frame.clientWidth; if (all - FOLDERS - LIST >= ROOM) return 'beside';
+    tight = all - TIGHT.folders - TIGHT.list >= TIGHT.room; return tight ? 'beside' : 'over';
+  }
+  const list = listOf(frame), w = list?.getClientRects().length ? list.offsetWidth : 0;
   return read.offsetWidth + Math.max(0, w - LIST) >= ROOM ? 'beside' : w ? 'over' : 'sheet';
 }
 // The page under a sheet waits: neither the keyboard nor a screen reader goes there.
@@ -354,7 +361,7 @@ function place() {
   const c = cur; if (!c || !read?.isConnected) return;
   mode = where();
   const open = isOpen(), frame = read.parentElement, list = listOf(frame);
-  frame.classList.toggle('has-side', open && mode === 'beside');
+  frame.classList.toggle('has-side', open && mode === 'beside'); frame.classList.toggle('is-tight', open && mode === 'beside' && tight);
   // A reading pane that scrolls by itself: the panel is as tall as the pane, not as the window.
   frame.classList.toggle('is-pane', /auto|scroll/.test(getComputedStyle(read).overflowY));
   if (list) list.inert = open && mode === 'over';
@@ -383,14 +390,14 @@ function fit() {
   cur.el.style.cssText = `left:${r.left}px;width:${r.width}px;top:${top}px;height:${Math.max(240, innerHeight - top - 16, Math.min(r.bottom, innerHeight) - top)}px`;
 }
 addEventListener('scroll', fit, { passive: true });
-const seen = new ResizeObserver(() => requestAnimationFrame(() => { if (read?.isConnected && cur) { if (where() !== mode) place(); else fit(); } }));
+const seen = new ResizeObserver(() => requestAnimationFrame(() => { if (read?.isConnected && cur) { const was = tight; if (where() !== mode || was !== tight) place(); else fit(); } }));
 const chosen = new Map(); // which of several fitting projects is shown, by conversation
 
 // t: the open conversation (null: none). o: { projects, team, me, list, contacts, all, others(pid), canStart, start(), again(),
 // file(project), reply(pid, doc), write(address, pid), supplierish(address) }.
 export function bindSide(root, t, o) {
   seen.disconnect(); read = root;
-  if (!t || t.spam) { cur?.el.remove(); cur = null; if (wrap) { still(false); wrap.remove(); wrap = null; } shown = shown && mode === 'over'; root.parentElement?.classList.remove('has-side'); return; }
+  if (!t || t.spam) { cur?.el.remove(); cur = null; if (wrap) { still(false); wrap.remove(); wrap = null; } shown = shown && mode === 'over'; root.parentElement?.classList.remove('has-side', 'is-tight'); return; }
   const fits = t.projects.filter((id) => o.projects.some((p) => p.id === id));
   const pid = fits.length < 2 ? fits[0] || null : fits.includes(chosen.get(t.id)) ? chosen.get(t.id) : candidates(t, o).find((x) => fits.includes(x.p.id))?.p.id || fits[0];
   const from = t.sender || [...t.ms].reverse().find((m) => theirs(m).length) || t.last, addr = theirs(from)[0] || '', name = from.direction === 'in' && !OUR.test(from.from_addr) ? from.from_name || '' : '';

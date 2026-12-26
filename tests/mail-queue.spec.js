@@ -25,6 +25,8 @@ const start = async (page, mails = [], { contacts = [], hash = '#/mail', path = 
 };
 // What is checked here is the finished conversation itself, so it stays open ("Stay on it from now on"); going on to the
 // next one, which is how it starts, has its own tests in mail-side.spec.js.
+// On a phone the rarer actions stand behind "More" in the bar at the bottom (round 4).
+const more = async (page) => { if (page.viewportSize().width < 768) await page.locator('.mx-acts .mx-more > summary').click(); };
 test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('bp-mail-after', 'stay'); }); });
 
 test('mail queue: opens on who waits for us, the longest first, across mailboxes; the overdue ones are said', async ({ page }) => {
@@ -141,7 +143,7 @@ test('mail queue: Polish labels, no sideways scroll', async ({ page }) => {
   const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(await over()).toBeLessThanOrEqual(0);
   await row(page, 'Drzwi').click();
-  await expect(page.locator('[data-mx-handled]')).toHaveAttribute('aria-label', 'Nie wymaga odpowiedzi');
+  await expect(page.locator('[data-mx-handled]')).toHaveAttribute('aria-label', /Nie wymaga odpowiedzi$/);
   await page.locator('[data-mc="state"] > summary').click();
   expect(await over()).toBeLessThanOrEqual(0);
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/queue-open-${page.viewportSize().width}.png` });
@@ -208,7 +210,7 @@ test('mail spam: one click moves the sender’s emails out of the queue; undo, "
     { h: 4, who: 'jo@example.com', subject: 'Sliding doors' },
   ]);
   const settle = (n) => expect(page.locator('.mx-row')).toHaveCount(n);
-  const mark = async (subject) => { await page.locator('.mx-row').filter({ has: page.getByText(subject, { exact: true }) }).click(); await page.locator('[data-mx-spam]').click(); };
+  const mark = async (subject) => { await page.locator('.mx-row').filter({ has: page.getByText(subject, { exact: true }) }).click(); await more(page); await page.locator('[data-mx-spam]').click(); };
   await settle(3);
   await mark('Batteries');
   await expect(page.locator('.toast')).toContainText('Moved to Spam, with every other email from ann@ads.example');
@@ -257,11 +259,11 @@ test('mail spam: the next email of a marked sender goes there by itself; people 
   await row(page, 'Question').click();
   // The bar of actions fits, down to the narrowest phone.
   if (!wide(page)) { const size = page.viewportSize(); await page.setViewportSize({ width: 320, height: 640 }); expect(await page.locator('.mx-acts .mx-more').evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(320); if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/spam-bar-320-${size.width}.png` }); await page.setViewportSize(size); }
-  await page.locator('[data-mx-spam]').click();
+  await more(page); await page.locator('[data-mx-spam]').click();
   await expect(page.locator('.toast')).toContainText('We know this sender');
   await expect(page.locator('[data-mx-state]')).toContainText('Waiting for us');
   await back(page);
-  await row(page, 'Batteries').click(); await page.locator('[data-mx-spam]').click();
+  await row(page, 'Batteries').click(); await more(page); await page.locator('[data-mx-spam]').click();
   await expect(row(page, 'Batteries')).toHaveCount(0);
   await page.evaluate((k) => {
     const s = JSON.parse(localStorage.getItem(k)), at = (h) => new Date(Date.now() - h * 3600e3).toISOString(), old = s.mail.find((m) => m.subject === 'Batteries');
@@ -280,7 +282,7 @@ test('mail spam: the next email of a marked sender goes there by itself; people 
 
 test('mail spam: in Polish', async ({ page }) => {
   await start(page, [{ h: 30, who: 'ann@ads.example', subject: 'Batteries' }], { path: '/pl/admin.html' });
-  await row(page, 'Batteries').click(); await page.locator('[data-mx-spam]').click();
+  await row(page, 'Batteries').click(); await more(page); await page.locator('[data-mx-spam]').click();
   await expect(page.locator('.toast')).toContainText('Przeniesione do spamu razem z innymi mailami od ann@ads.example');
   await q(page, 'spam').click(); await row(page, 'Batteries').click();
   await expect(page.locator('[data-mx-state]')).toContainText('trafiają tu wszystkie maile od ann@ads.example');

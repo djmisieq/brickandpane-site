@@ -1624,26 +1624,10 @@ body.crm .mx-msg:last-child .mx-msg-acts{display:none}
   body.crm .mx-msg-b{padding:0 14px 16px}
   body.crm .mx-pin{padding:12px 14px}
   /* The main actions on the bottom edge, over the menu bar, within reach of a thumb. */
-  body.crm .mx-acts{position:sticky;bottom:calc(73px + env(safe-area-inset-bottom));z-index:5;order:9;padding:10px 12px;border:0;border-top:1px solid var(--card-line);background:var(--card);box-shadow:0 -6px 16px rgba(28,27,26,.08);flex-wrap:nowrap}
   body.crm .mx-thread{display:flex;flex-direction:column;overflow:visible}
-  body.crm .mx-acts .btn{flex:none}
   body.crm .mx-pin{order:8}
-  body.crm .mx-acts .btn:not([data-mx-act=reply]) span{display:none}
-  body.crm .mx-acts .btn:not([data-mx-act=reply]){width:var(--ctl-h-sm,40px);padding:0;justify-content:center}
   body.crm .mx-more-m{top:auto;bottom:calc(100% + 6px)}
 }
-/* With the Spam button the bar holds six actions: on a narrow phone they are all icons. */
-@media (max-width:430px){
-  body.crm .mx-acts:has([data-mx-spam]){gap:4px;padding-inline:8px;--ctl-h-sm:min(44px,calc((100vw - 76px)/6))}
-  body.crm .mx-acts:has([data-mx-spam]) [data-mx-act=reply]{width:var(--ctl-h-sm,40px);padding:0;justify-content:center}
-  body.crm .mx-acts:has([data-mx-spam]) [data-mx-act=reply] span{display:none}
-}
-
-@media (max-width:374px){
-  body.crm .mx-acts [data-mx-act=reply]{width:var(--ctl-h-sm);padding:0;justify-content:center}
-  body.crm .mx-acts [data-mx-act=reply] span{display:none}
-}
-
 /* Attachment chips: the kind of file in colour, the name, the size. */
 body.crm .mx-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 body.crm .mx-chip{display:inline-flex;align-items:center;gap:10px;max-width:min(100%,320px);min-height:44px;padding:6px 12px 6px 6px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;font-size:.8125rem;cursor:pointer;text-align:left;transition:border-color .15s,background-color .15s,box-shadow .15s}
@@ -2908,3 +2892,171 @@ body.crm .has-side .mx-acts .mf-do span{display:none}
   body.crm .task-mail{display:inline-flex;align-items:center;min-height:44px}
 }
 @media print{body.crm .mf{display:none}}
+
+/* ===== Phone, laptop and speed of Email (round 4, 26.12.2026): js/portal/mail-phone.js, menu-fold.js ===== */
+/* Rows out of sight are not laid out: a queue of 180 opens as fast as one of 10. The height stands for a row until it is seen. */
+@media screen{
+  body.crm .mx-li{content-visibility:auto;contain-intrinsic-size:auto var(--mx-rh-now,var(--mx-rh,54px))}
+  body.crm .mx-rows{--mx-rh:81px;--mx-rs:99px}
+  body.crm .is-dense .mx-rows{--mx-rh:61px;--mx-rs:95px}
+  body.crm .mx-li.has-sug{contain-intrinsic-size:auto var(--mx-rs-now,var(--mx-rs))}
+}
+@media screen and (min-width:1100px) and (min-height:440px){
+  body.crm .mx-rows{--mx-rh:53px;--mx-rs:59px}
+  body.crm .mx-row-own{margin-block:-1px} /* 18 px in a line of 17: every row is as tall as the next, so nothing shifts */
+  body.crm .is-dense .mx-rows{--mx-rh:39px;--mx-rs:62px}
+}
+@media screen and (min-width:1100px) and (min-height:440px) and (pointer:coarse){body.crm .mx-rows,body.crm .is-dense .mx-rows{--mx-rs:97px}}
+
+/* What is chosen beside the list: one filled place. "All email" is the head of its folders, a mailbox has a tick. */
+body.crm .mx-side .mx-toggle.is-parent.is-on{background:transparent;color:var(--ink);font-weight:700}
+body.crm .mx-side .mx-toggle.is-box.is-on{background:transparent;color:var(--ink);font-weight:700}
+body.crm .mx-side .mx-toggle.is-box.is-on::after{content:"";flex:none;width:11px;height:6px;margin:-4px 3px 0 auto;border:solid var(--accent);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+
+/* The earlier emails of a conversation, behind one line. */
+body.crm .mx-early{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 20px;border:0;border-bottom:1px solid var(--card-line);background:var(--crm-bg);color:var(--ink-2);font:inherit;font-size:.8125rem;font-weight:600;text-align:left;cursor:pointer}
+body.crm .mx-early:hover{color:var(--ink)}
+body.crm .mx-early::before{content:"";flex:none;width:7px;height:7px;margin:-3px 4px 0 6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+body.crm .mx-early:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body.crm .mx-early[hidden],body.crm .mp-b,body.crm .mp-ok{display:none}
+@media screen{body.crm .mx-msgs:not(.is-all) .is-early{display:none}}
+@media print{body.crm .mx-early{display:none}}
+@media (pointer:coarse){
+  body.crm .mx-early{min-height:44px}
+  body.crm :is(.mc-chip,.mc-btn,.mc-start,.mc-i,.mc-day,.mc-o,.mc-on input,.ms-btn){min-height:44px}
+  body.crm .mc-open{width:44px}
+  body.crm .mc-project>.mc-m{top:48px}
+  body.crm .mx-askp label{min-height:44px}
+}
+body.crm .mx-askp label{display:flex;align-items:center;gap:10px;margin:0}
+body.crm .mx-askp input{flex:none;width:20px;height:20px;margin:0}
+
+/* Sliding a row: what will happen shows behind it. */
+body.crm .mp-back{position:absolute;inset:0;display:flex;align-items:center;gap:8px;padding:0 20px;background:var(--track);color:var(--ink-2);font-size:.8125rem;font-weight:700}
+body.crm .mp-back.is-left{flex-direction:row-reverse}
+body.crm .mp-back.is-far{background:var(--c-ok-bg);color:var(--c-ok-fg)}
+body.crm .mp-back.is-left.is-far{background:var(--c-warn-bg);color:var(--c-warn-fg)}
+body.crm .mx-li.is-sliding .mx-row{background:var(--card)}
+body.crm .mx-li.is-sliding>:is(.mx-rm,.mx-sug){visibility:hidden}
+body.crm .mp-hint{display:none;margin:4px 20px 8px}
+@media (hover:none){body.crm .mx-li{touch-action:pan-y pinch-zoom}body.crm .mp-hint{display:block}}
+
+@media screen and (max-width:767px){
+  /* Reading: the conversation has the whole screen, the way back stays on top, the actions at the bottom edge. */
+  body.crm:has(.mx.is-reading) :is(.appbar,.side-nav){display:none}
+  body.crm:has(.mx.is-reading) main{padding-bottom:0}
+  body.crm .mx.is-reading{padding:0;gap:0}
+  body.crm .mx.is-reading .mx-notes{margin:8px 12px}
+  body.crm .is-reading .mx-thread{min-height:100dvh;border:0;border-radius:0;box-shadow:none}
+  body.crm .is-reading .mx-msgs{flex:1 0 auto;align-content:start}
+  body.crm .mx-th-h{position:sticky;top:0;z-index:7;align-items:center;gap:4px;padding:4px 8px;background:var(--card);border-bottom:1px solid var(--card-line)}
+  body.crm .mx-th-h.is-long{position:static}
+  body.crm .mx-th-title h2{font-size:1.0625rem}
+  body.crm .mx-back{margin:0;min-width:44px;min-height:44px}
+  body.crm .ms-btn{margin:0;border-color:transparent}
+  /* Two rows over the email instead of four: what it is about, then who and until when. The rest is in the bar below. */
+  body.crm .mc{display:grid;gap:6px;margin:8px 12px}
+  body.crm .mc-row{display:flex;flex-wrap:wrap;gap:6px}
+  body.crm .mc-row:empty{display:none}
+  body.crm .mc-open{display:none}
+  body.crm .mx-more-m .mc-next>*{display:none}
+  body.crm .mx-more-m .mc-next::before{content:"";flex:none;width:8px;height:8px;margin:0 7px 0 3px;border:solid currentColor;border-width:1.7px 1.7px 0 0;transform:rotate(45deg)}
+  body.crm .mx-more-m .mc-next::after{content:attr(title);white-space:normal}
+  body.crm .mc-project{flex:1 1 128px}
+  body.crm .mc-stage{flex:0 1 auto;min-width:0;max-width:calc(56% - 6px)}
+  body.crm .mc-project.is-open-q{flex:0 0 auto}
+  body.crm .mc-guess{flex:1 1 0;min-width:0}
+  body.crm .mc-project.is-open-q:not([open]):has(~.mc-guess) .mc-v{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mc-person{flex:0 0 auto}
+  body.crm .mc-person.is-open-q:not([open]) .mc-v{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mc-state{flex:1 1 0;min-width:0}
+  body.crm .mc-chip{justify-content:space-between}
+  body.crm .mc-c.mc-c[open]{flex:1 1 100%;max-width:none}
+  body.crm .mc-c[open]{scroll-margin-top:60px}
+  /* What was just done, and the next one, on one line each. */
+  body.crm .mn{gap:0 12px;padding:4px 14px}
+  body.crm .mn p{min-height:28px}
+
+  body.crm .mx-acts.mx-acts{position:sticky;bottom:0;z-index:6;order:9;display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;margin-top:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--card-line);background:var(--card);box-shadow:0 -6px 16px rgba(28,27,26,.08)}
+  body.crm .mx-acts>:is(.btn,.mc-done),body.crm .mx-acts>.mx-more>summary{display:flex;flex-direction:column;flex:1 1 auto;align-items:center;justify-content:center;gap:2px;width:auto;min-width:44px;height:50px;min-height:50px;padding:0 4px;border:0;border-radius:var(--r-s);background:none;box-shadow:none;color:var(--ink);font-size:.6875rem;font-weight:600;line-height:1.2;white-space:nowrap}
+  body.crm .mx-acts>.btn[data-mx-act=reply]{flex-grow:1.4;background:var(--accent);color:#fff}
+  html[data-theme=dark] body.crm .mx-acts>.btn[data-mx-act=reply]{color:var(--card)}
+  body.crm .mx-acts>:is(.btn,.mc-done) .ico{display:block;width:21px;height:21px}
+  body.crm .mx-acts>:is(.btn,.mc-done):active{background-color:var(--track)}
+  body.crm .mx-acts>.btn[data-mx-act=reply]:active{background:var(--accent);filter:brightness(.92)}
+  body.crm .mx-acts>.mc-done>span{display:none}
+  body.crm .mx-acts>.mc-done::after{content:attr(data-short)}
+  body.crm .mx-acts>.mx-more{display:flex;flex:1 1 auto;margin:0}
+  body.crm .mx-more-m{right:6px;bottom:calc(100% + 6px);min-width:min(280px,calc(100vw - 24px));max-height:70dvh}
+  body.crm .mx-more{position:static}
+  body.crm .mx-more-m :is(.btn,.linkish,.mc-next){display:flex;justify-content:flex-start;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 10px;border:0;border-radius:var(--r-s);background:none;box-shadow:none;color:var(--ink);font-size:.875rem;font-weight:500;text-align:left}
+  body.crm:has(.mx.is-reading) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
+  body.crm:has(.mx.is-reading .mx-more[open]) .toast{top:60px;bottom:auto} /* not over the menu */
+  body.crm .toast-btn{flex:none}
+
+  /* The list: the search and the tools on one line, so the first emails come sooner. */
+  body.crm .mx-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mx-head{flex-wrap:wrap;gap:4px}
+  body.crm .mx-search{order:0;flex:1 1 0;min-width:96px}
+  body.crm .mx .mx-search input#mx-q{min-height:44px;padding-right:8px;text-overflow:ellipsis}
+  body.crm .mx-new{width:44px;padding:0;justify-content:center}
+  body.crm .mx-new span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mx-head [data-sync-details]>summary{padding:0}
+  body.crm .mx-head:has(#mx-q:focus) :is([data-mx-sync],.mx-set-btn){display:none}
+  body.crm .mx-lh{margin-bottom:2px}
+  body.crm .mx-lh-f:has(.mx-lh-n){flex:1 1 0}
+
+  /* Filters and the view: a sheet from the bottom, over the menu bar. */
+  body.crm .mx-lh:has(:is(.mx-filt,.mx-view)[open]){z-index:60}
+  body.crm :is(.mx-filt,.mx-view)[open]>summary::before{content:"";position:fixed;inset:0;z-index:60;background:rgba(24,22,20,.45);cursor:default}
+  body.crm :is(.mx-filt-m,.mx-view-m){position:fixed;inset:auto 0 0;z-index:61;width:auto;max-width:none;max-height:82dvh;overflow-y:auto;overscroll-behavior:contain;padding:14px 12px 0;border:0;border-radius:20px 20px 0 0;animation:a-up .22s var(--ease)}
+  body.crm .mp-ok{display:block;position:sticky;bottom:0;margin:8px -12px 0;padding:8px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--card-line);background:var(--card)}
+  body.crm .mp-ok .btn{display:flex;justify-content:center;width:100%;min-height:48px;background:var(--accent);color:#fff;font-weight:700}
+  html[data-theme=dark] body.crm .mp-ok .btn{color:var(--card)}
+}
+@media (max-width:359px){
+  body.crm .mx-c-foot{gap:2px;padding-inline:8px}
+  body.crm .mx-c-foot .btn:last-child{min-width:0;padding-inline:10px}
+  body.crm .mx-acts>:is(.btn,.mc-done){padding:0 1px;min-width:40px;font-size:.625rem}
+  body.crm .mx-acts>.mx-more{flex:0 0 36px}
+  body.crm .mx-acts>.mx-more>summary{min-width:36px}
+}
+
+/* A computer: the menu as icons in Email (menu-fold.js). */
+body.crm .side-fold{display:none}
+@media (min-width:1100px){
+  body.crm .side-fold:not([hidden]){display:flex;align-items:center;gap:10px;width:100%;min-height:36px;margin:0 0 8px;padding:0 8px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:.8125rem;text-align:left;cursor:pointer}
+  body.crm .side-fold:hover{background:var(--ctrl-hover);color:var(--ink)}
+  body.crm .side-fold:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  body.crm.menu-icons{--side-w:60px}
+  .menu-icons .side-nav{padding-inline:8px;overflow-x:hidden}
+  .menu-icons .side-brand{justify-content:center;padding-inline:0}
+  .menu-icons .side-foot{padding-inline:0}
+  .menu-icons :is(.side-brand>span,.side-t,.side-fold>span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.menu-icons :is(.side-list a,.side-more,.side-fold){position:relative;justify-content:center;gap:0;padding-inline:0}
+  .menu-icons .side-fold .ico{transform:rotate(180deg)}
+  body.menu-icons .side-list .seg-count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;font-size:.625rem;line-height:16px;box-shadow:0 0 0 2px var(--card)}
+  .menu-icons .side-more .side-dot{position:absolute;top:6px;right:8px}
+  .menu-icons .side-foot .lang-switch{display:grid;justify-content:center}
+}
+/* Beside the panel a long conversation was cut at the bottom of the pane: its row takes the whole letter now. */
+body.crm .has-side.is-pane>.mx-read{grid-template-rows:max-content}
+/* Folders, list, conversation and panel side by side on a laptop (mail-side.js TIGHT). */
+@media screen and (min-width:1240px) and (min-height:440px){
+  body.crm .mx:has(>.is-tight){--mx-side:140px}
+  body.crm .mx-body.is-tight{--mx-lw:300px}
+  body.crm .is-tight>.mx-read{grid-template-columns:minmax(0,1fr) 284px;gap:8px}
+  body.crm .is-tight .mx-side{padding-inline:6px}
+  body.crm .is-tight .mx-side .mx-toggle{padding-inline:6px 4px}
+  body.crm .is-tight .mx-side .mx-it{white-space:normal;line-height:1.2}
+  body.crm .is-tight .mc{margin-inline:14px}
+  body.crm .is-tight .mc-state{flex:0 1 auto;min-width:0}
+  body.crm .is-tight .mc-row .mc-done{width:36px;padding:0;justify-content:center}
+  body.crm .is-tight .mc-row .mc-done span{display:none}
+  body.crm .is-tight .mc-row .mc-done .ico{display:block}
+  body.crm .is-tight :is(.mx-th-h,.mx-acts,.mx-msg-h){padding-inline:14px}
+  body.crm .is-tight .mx-msg-b{padding-inline:14px}
+}
+
+/* "Give to" stands in the bar on a phone, so not once more behind More. */
+@media (max-width:767px){body.crm .mx-more-m [data-mf-do=give]{display:none}}
