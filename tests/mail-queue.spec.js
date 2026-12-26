@@ -90,7 +90,7 @@ test('mail queue: an answer sent from Zimbra can be called the full one; a templ
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mailSettings = { 'u-tom': { signature: '', templates: [{ name: 'Photos', text: 'Could you send us photos of the opening?' }] } }; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
   await page.goto('about:blank'); await page.goto('/admin.html#/mail/q-2');
   await page.locator('.mx-acts [data-mx-act="reply"]').click();
-  await page.locator('[data-mx-tpl]').selectOption({ label: 'Photos' });
+  await page.locator('[data-mw-insert] > summary').click(); await page.locator('[data-mx-tpl]').selectOption({ label: 'Photos' });
   await page.locator('[data-mx-review]').click();
   await expect(page.locator('[data-mx-fullreply]')).toBeChecked();
 });

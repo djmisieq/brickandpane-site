@@ -5,11 +5,17 @@
 // Files go BY REFERENCE: an attachment of an email already in the CRM or a document of the project. Nothing is
 // uploaded from the computer here (it would copy files the CRM already keeps; put a new file in Documents first).
 // What is typed is a draft of its own (mail-drafts.js) until it is sent or discarded; several can wait at once.
+// An answer opens under the conversation it belongs to (10 rounds of the mail, round 3, 26.12.2026): the email, the list
+// and the project panel stay in use beside it; a new email, a narrow screen and "open large" have the panel over the page.
+// Addresses, checks and facts of the project: mail-write.js; what happens after sending: mail-after.js.
 import { store } from './store.js';
 import { esc, ago, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
 import { invalid, clearForm, askText } from './flows.js';
+import { ICON } from './icons.js';
+import { EMAIL, addressesIn, didYouMean, ownText, answerText, checks, projectFacts, looksPolish } from './mail-write.js';
+import { afterHtml, bindAfter, planOf, runAfter } from './mail-after.js';
 import { begin, reopen, keep, push, check, remove, removeById, drafts, draftsOf, syncDrafts, setOpen, isFull, isSending, markSending } from './mail-drafts.js';
 
 // ---------- small shared parts (the Email view uses them too) ----------
@@ -71,8 +77,7 @@ export async function openAttachment(m, index) {
 
 // ---------- addresses ----------
 export const OUR = /@brickandpane\.co\.uk$/i;
-const EMAIL = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
-const splitAddrs = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean);
+const splitAddrs = (v) => addressesIn(v).ok;
 const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
 
 let boxes = null, all = null; // boxes: the mailboxes I may send from (mine and contact@); all: every company mailbox
@@ -89,19 +94,30 @@ let book = null, bookAt = 0;
 async function addressBook() {
   if (book && Date.now() - bookAt < 60e3) return book;
   await loadBoxes();
-  const [people, cos, mail, staff] = await Promise.all([
+  const [people, cos, mail, staff, contacts] = await Promise.all([
     store.listPeople ? store.listPeople().catch(() => []) : [], store.listCompanies ? store.listCompanies().catch(() => []) : [], store.listMail ? store.listMail({}).catch(() => []) : [],
-    store.listStaff ? store.listStaff().catch(() => []) : [],
+    store.listStaff ? store.listStaff().catch(() => []) : [], store.listMailContacts ? store.listMailContacts().catch(() => []) : [],
   ]);
-  const m = new Map();
-  const add = (email, name, sub = '', rank = 2) => { const e = String(email || '').trim(); if (!EMAIL.test(e) || m.has(e.toLowerCase())) return; m.set(e.toLowerCase(), { email: e, name: name || '', sub, rank }); };
+  const m = new Map(), low = (a) => String(a || '').trim().toLowerCase();
+  // Who it is, once and for all: ours, a supplier (marked in Email, or a company of that kind), somebody else.
+  const isSup = (e) => contacts.some((c) => c.kind === 'supplier' && (c.match === e || (c.match.startsWith('@') && e.endsWith(c.match)))) || cos.some((c) => c.kind === 'supplier' && low(c.email) === e);
+  const add = (email, name, sub = '', rank = 2, saved = false) => { const e = String(email || '').trim(), was = m.get(low(e)); if (!EMAIL.test(e)) return; if (was) { was.name ||= name || ''; was.saved ||= saved; return; } const kind = OUR.test(e) ? 'team' : isSup(low(e)) ? 'supplier' : ''; m.set(low(e), { email: e, name: name || '', sub: kind === 'supplier' ? tr('Supplier') : sub, rank, kind, saved, wrote: false, pids: new Set() }); };
   const who = (addr) => { const local = addr.split('@')[0].toLowerCase(); return staff.find((s) => String(s.full_name || '').toLowerCase().split(/\s+/)[0] === local)?.full_name || ''; };
   (all || []).forEach((a) => add(a, /^contact@/i.test(a) ? 'Brick & Pane' : who(a), tr('Brick & Pane team'), 0));
-  people.forEach((p) => add(p.email, p.full_name, p.job_title || ''));
-  cos.forEach((c) => add(c.email, c.name, tr('Company')));
-  mail.forEach((x) => { if (x.direction === 'in') add(x.from_addr, x.from_name); else (x.to_addrs || []).forEach((a) => add(a, '')); });
+  people.forEach((p) => add(p.email, p.full_name, [p.job_title, cos.find((c) => c.id === p.company_id)?.name].filter(Boolean).join(', '), 2, true));
+  cos.forEach((c) => add(c.email, c.name, tr('Company'), 2, true));
+  contacts.filter((c) => !c.match.startsWith('@')).forEach((c) => add(c.match, c.label || '', c.kind === 'client' ? tr('Client') : '', 2, true));
+  // Not delivered: the newest email of ours in such a conversation, and only when it went to one address (else we cannot say which).
+  const lost = new Map(); mail.filter((x) => x.queue?.reason === 'bounced' && x.direction === 'out').forEach((x) => { const t = x.queue.thread_id; if (!lost.has(t) || lost.get(t).sent_at < x.sent_at) lost.set(t, x); });
+  mail.forEach((x) => {
+    const them = x.direction === 'in' ? [x.from_addr] : [...(x.to_addrs || []), ...(x.cc_addrs || [])];
+    them.forEach((a) => { add(a, x.direction === 'in' ? x.from_name : ''); const b = m.get(low(a)); if (!b) return; (x.projects || []).forEach((id) => b.pids.add(id)); if (x.direction === 'in') b.wrote = true; else if (lost.get(x.queue?.thread_id) === x && !OUR.test(a) && them.filter((y) => !OUR.test(y)).length === 1) b.bounced = true; });
+  });
+  // They wrote to us from it: then the address works, whatever happened to one email.
+  m.forEach((b) => { if (b.wrote) b.bounced = false; });
   book = [...m.values()]; bookAt = Date.now(); return book;
 }
+const known = (addr) => book?.find((x) => x.email.toLowerCase() === String(addr).toLowerCase()) || null;
 // The people on a project, by address (rank 1), kept for a minute per project.
 const projBook = new Map();
 async function projectAddrs(pid) {
@@ -221,6 +237,7 @@ async function loadSettings() { if (!store.mailSettings) return; try { const v =
 // fresh: a new email although a draft of this one exists (asked for in the draft itself).
 export async function compose(opts = {}) {
   const { mode = 'new', m = null, pid = null, pidLabel = '', to = '', thread = null, threadIds = null, seenIds = null, subject: subj0 = '', text: text0 = '', lead = '', attach = [], forSupplier = false, order = null, fresh = false } = opts;
+  if (intoOpen(opts)) return;
   if (wrap) close();
   await Promise.all([loadDrafts(true), loadSettings(), store.getUser().then((u) => { myEmail = String(u?.email || '').toLowerCase(); }).catch(() => {})]);
   // Reply where I have a draft opens that draft. An email that comes written (a quotation, an order) or a forward is a new
@@ -239,7 +256,7 @@ export async function compose(opts = {}) {
   const cut = (t, n) => { const s = String(t || ''); return s.length > n ? `${s.slice(0, n).replace(/\n[^\n]*$/, '')}\n[${tr('… earlier text left out')}]` : s; };
   const quote = (t) => cut(t, 20000).split('\n').map((l) => `> ${l}`).join('\n');
   let answersTo = null;
-  let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0; // a new email may come written (an order to a supplier)
+  let toL = splitAddrs(to), ccL = [], subject = subj0, text = text0, tail = '', others = []; // a new email may come written (an order to a supplier)
   if (m && (mode === 'reply' || mode === 'replyAll')) {
     // Relative to me, not to where the CRM filed it (BP-K-63): the answer goes to whoever wrote it — a colleague too —
     // unless I wrote it, then to the people I wrote to. Mine = the mailbox I send from and my own address.
@@ -249,9 +266,10 @@ export async function compose(opts = {}) {
     toL = mine(m.from_addr) ? (m.to_addrs || []).filter((a) => !mine(a)) : asked.length ? asked : [m.from_addr];
     if (asked.length && !mine(m.from_addr)) answersTo = { from: m.from_addr, to: asked };
     if (!toL.length) toL = [...(m.to_addrs || [])];
-    if (mode === 'replyAll') ccL = uniq([...(m.to_addrs || []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => low(t) === low(a)));
+    others = uniq([...(m.to_addrs || []), ...(m.cc_addrs || [])]).filter((a) => !mine(a) && !toL.some((t) => low(t) === low(a)));
+    if (mode === 'replyAll') ccL = others;
     subject = /^\s*re\s*:/i.test(subj) ? subj : `Re: ${subj}`;
-    text = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`;
+    text = tail = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`; // kept apart from what I write, folded
   } else if (m && mode === 'forward') {
     subject = /^\s*(fwd?|fw)\s*:/i.test(subj) ? subj : `Fwd: ${subj}`;
     text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${cut(m.body_text, 45000)}`;
@@ -271,7 +289,7 @@ export async function compose(opts = {}) {
     asksFull: !!m && mode !== 'forward' && mode !== 'new' && m.queue?.ball === 'us' && !m.queue.reason.startsWith('supplier_'), full: false,
     thread: thread || (m ? m.id : null), threadIds: threadIds || null, seenIds: seenIds || threadIds || null, forSupplier, known: uniq([...toL, ...ccL]).map((a) => a.toLowerCase()), project_id: project, project_label: pidLabel, mailAtts: atts, picks: Object.fromEntries(atts.map((a) => [a.key, mode === 'forward' && !(m.attachments[a.index] || {}).inline])), copy_me: false, step: 'edit', showCc: ccL.length > 0, attach,
   };
-  Object.assign(draft, { answersTo, askProject, send_id: crypto.randomUUID(), order });
+  Object.assign(draft, { answersTo, askProject, send_id: crypto.randomUUID(), order, tail, others, tid: m?.queue?.thread_id || null, conv: uniq([...(m?.projects || []), m?.manual_project, m?.project_id]), party: m ? (mode === 'forward' ? '' : m.direction === 'in' ? who : (m.to_addrs || [])[0] || '') : '', pl: !!m && looksPolish(m.body_text) });
   if (project && !pidLabel) { const p = (await store.listProjects().catch(() => [])).find((x) => x.id === project); if (p) draft.project_label = `${p.ref} · ${p.name}`; }
   if (wrap) close(); // opened meanwhile
   st = begin(draft); note = mine ? { kind: 'other', id: mine.d.id, at: mine.d.at } : null;
@@ -287,6 +305,9 @@ function openDraft(id, say = null) {
 }
 export async function resume(id) {
   await Promise.all([loadDrafts(), loadSettings()]);
+  // An answer waiting in Drafts opens where it belongs: under its conversation, when Email has room for that.
+  const d = drafts().find((x) => x.id === id);
+  if (d?.thread && d.mode !== 'new' && !d.big && wide() && $('[data-mx-read]') && !paneOf(d)) { location.hash = `#/mail/${encodeURIComponent(d.thread)}`; for (let i = 0; i < 40 && !paneOf(d); i += 1) await new Promise((go) => { setTimeout(go, 50); }); }
   if (!openDraft(id)) toast(tr('This draft is no longer here: it was sent or discarded in another window.'), { tone: 'error' });
 }
 // Which draft this is, and what happened to it elsewhere: said at the top, in both steps.
@@ -306,6 +327,77 @@ function drawNote() {
   $('[data-dnote="open"]', p)?.addEventListener('click', () => resume(note.id));
 }
 const drawSaved = () => { const el = $('[data-mx-saved]', wrap || document.createElement('div')); if (el) el.textContent = tr(st.server === 'saved' ? 'Draft saved: it opens on your other devices too' : 'Draft saved in this browser'); };
+
+// ---------- under the open conversation ----------
+// On a computer an answer sits at the foot of the reading pane. The pane is drawn again at any moment (a new email, a
+// colleague's change): the composer's own element is taken aside first and put back after, with its cursor and its text.
+const wide = () => matchMedia('(min-width:1100px)').matches;
+const holds = (d, id) => !!d && d.mode !== 'new' && !!d.thread && (d.thread === id || (d.threadIds || []).includes(id));
+const paneOf = (d) => { const el = wide() && $('[data-mx-read] [data-mx-thread]'); return el && holds(d, el.dataset.mxThread) ? el : null; };
+const docked = () => !!wrap?.classList.contains('is-docked');
+let aside = null, was = null;
+const move = (to, el) => { try { if (!to.moveBefore || !el.isConnected) throw 0; to.moveBefore(el, null); } catch { to.append(el); } }; // moveBefore keeps the cursor and the undo history (Chrome 133, Firefox 144)
+export function holdReply() {
+  if (!docked() || !wrap.isConnected) return;
+  const el = document.activeElement, scrolls = [$('.mx-c-body', wrap), $('#mx-c-text', wrap)].filter(Boolean).map((x) => [x, x.scrollTop]);
+  was = { read: $('[data-mx-read]')?.scrollTop || 0, el: wrap.contains(el) ? el : null, // without the answer the pane is shorter and its scroll is cut: put back with it
+    at: el?.matches?.('textarea, input:not([type]), input[type=text]') ? [el.selectionStart, el.selectionEnd] : null, scrolls };
+  if (!aside) { aside = document.createElement('div'); aside.className = 'visually-hidden'; }
+  document.body.append(aside); move(aside, wrap);
+}
+// t: the conversation now in the pane (null: none). Another one is there: the answer closes, and waits as a draft.
+export function settleReply(t) {
+  const pane = $('[data-mx-read] [data-mx-thread]');
+  if (docked()) {
+    if (t && pane && holds(st, t.id)) {
+      if (wrap.parentElement !== pane) move(pane, wrap);
+      if (was) $('[data-mx-read]').scrollTop = was.read;
+      was?.scrolls.forEach(([x, y]) => { if (x.scrollTop !== y) x.scrollTop = y; });
+      // Also when the focus stayed: after the move Chrome keeps it but drops the cursor, and then what is typed is lost.
+      if (was?.el?.isConnected) { was.el.focus({ preventScroll: true }); if (was.at) was.el.setSelectionRange(...was.at); }
+    } else close({ focus: false });
+  }
+  was = null; aside?.remove(); drawDraftLine(t);
+}
+addEventListener('hashchange', () => { if (docked() && !/^#\/mail(?![\w-])/.test(location.hash)) close({ focus: false }); });
+matchMedia('(min-width:1100px)').addEventListener('change', (e) => { if (docked() && !e.matches) relay(); });
+// The email being answered comes to the top of what the open answer leaves free: on a laptop that is little room.
+function showAnswered(pane) {
+  const read = pane.closest('[data-mx-read]'), msg = st && $(`[data-mail="${CSS.escape(String(st.reply_to))}"]`, pane); if (!read || !msg || !docked()) return;
+  const top = msg.getBoundingClientRect().top - read.getBoundingClientRect().top; if (msg.getBoundingClientRect().bottom > wrap.getBoundingClientRect().top) read.scrollTop += top;
+}
+// The same email in the other place: under the conversation, or large over the page.
+function relay() { const text = $('#mx-c-text', wrap), at = text && [text.selectionStart, text.selectionEnd]; takeTyped(); wrap.remove(); unlock(); wrap = null; open(); const now = $('#mx-c-text', wrap); if (now && at) { now.focus({ preventScroll: true }); now.setSelectionRange(...at); } }
+// What the panel beside the email, a button or a key asks for while this very answer is open goes into it.
+function intoOpen({ mode: want = 'new', m, pid, lead = '', attach = [], fresh }) {
+  if (!docked() || !st || fresh || !m || st.reply_to !== m.id || !['reply', 'replyAll'].includes(want)) return false;
+  const names = attach.length;
+  if (names && pid && st.project_id && st.project_id !== pid && Object.keys(st.picks).some((k) => k.startsWith('doc:') && st.picks[k])) { toast(tr('This answer already has files of {ref}. Take them off first, or send them in another email.', { ref: st.project_label || tr('another project') }), { tone: 'error' }); return true; }
+  const d = st; if (st.step === 'review') st.step = 'edit';
+  if (want === 'replyAll') addOthers();
+  if (names) {
+    if (pid && pid !== st.project_id) { st.project_id = pid; st.askedProject = pid; st.project_label = st.askProject?.find((p) => p.id === pid)?.label || ''; if (!st.project_label) store.listProjects().then((ps) => { const p = ps.find((x) => x.id === pid); if (p && st === d) { d.project_label = `${p.ref} · ${p.name}`; $('#mx-c-project', wrap).value = d.project_label; headSays(); } }).catch(() => {}); }
+    st.attach = [...(st.attach || []), ...attach];
+    if (lead && !answerText(written(st))) st.text = `${lead}${st.text.startsWith('\n') ? '' : '\n\n'}${st.text}`;
+    changed();
+    loadDocs(st.project_id).then((docs) => { const got = docs.filter((x) => attach.includes(x.id)); toast(got.length ? tr('Attached to your answer: {name}.', { name: got.map((x) => x.title).join(', ') }) : tr('Not attached: this file is no longer in the project’s Documents.'), { tone: got.length ? 'ok' : 'error' }); });
+  }
+  draw(); return true;
+}
+function addOthers() {
+  const more = (st.others || []).filter((a) => ![...st.to, ...st.cc].some((x) => x.toLowerCase() === a.toLowerCase()));
+  st.mode = 'replyAll'; if (!more.length) return;
+  st.cc.push(...more); st.showCc = true; changed();
+}
+// The answer that waits here: its first words and the way back to it, instead of a mark to be looked for.
+function drawDraftLine(t = drawDraftLine.t) {
+  drawDraftLine.t = t; const box = $('[data-mw-draft]'); if (!box || !t) return;
+  const d = draftsOf(t.ms.map((m) => m.id)).find((x) => x.id !== st?.id && !isSending(x.id)); box.hidden = !d; if (!d) { box.innerHTML = ''; return; }
+  const says = answerText(written(d)).replace(/\s+/g, ' ').slice(0, 140), html = `<p>${MI.pen}<span><strong>${tr('Your draft')}</strong> · ${esc(ago(d.at))}<span class="mw-dl">${esc(says || tr('No text yet.'))}</span></span></p><button type="button" class="btn btn-sm" data-mw-go>${tr('Go on writing')}</button>`;
+  if (box._html === html && box.innerHTML) return; box._html = html; box.innerHTML = html;
+  $('[data-mw-go]', box).addEventListener('click', () => resume(d.id));
+}
+document.addEventListener('mx:draft', () => drawDraftLine());
 
 // ---------- the panel ----------
 let wrap = null;
@@ -348,18 +440,19 @@ function drawPens() {
   if (!p) { p = document.createElement('p'); p.className = 'mx-warn mx-pens'; p.dataset.mxPens = ''; p.setAttribute('role', 'status'); head.after(p); }
   if (p.textContent !== penText) p.textContent = penText;
 }
-function close({ stay = true } = {}) {
+// An address typed and not yet made a chip belongs to the draft too.
+const takeTyped = () => $$('[data-rcpt]', wrap).forEach((row) => { const input = $('input', row), more = splitAddrs(input.value).filter((a) => EMAIL.test(a) && !st[row.dataset.rcpt].includes(a)); input.value = ''; if (more.length) { st[row.dataset.rcpt].push(...more); changed(st); } });
+const unlock = () => { $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); }); document.body.classList.remove('mx-compose-open'); };
+function close({ stay = true, focus = true } = {}) {
   if (!wrap) return;
   replying(false); penText = '';
-  // An address typed and not yet made a chip belongs to the draft too.
-  if (stay) $$('[data-rcpt]', wrap).forEach((row) => { const input = $('input', row), more = splitAddrs(input.value).filter((a) => EMAIL.test(a) && !st[row.dataset.rcpt].includes(a)); input.value = ''; if (more.length) { st[row.dataset.rcpt].push(...more); changed(st); } });
+  if (stay) takeTyped();
   const d = st; st = null; setOpen(null); note = null;
   if (stay && unsaved(d)) sendUp(d).catch(() => {}); // only looked at: nothing to save, so no newer version for another window
   document.dispatchEvent(new CustomEvent('mx:draft'));
-  const back = wrap._back;
-  $$('[data-mx-inert]').forEach((el) => { el.inert = false; el.removeAttribute('data-mx-inert'); });
-  wrap.remove(); wrap = null; document.body.classList.remove('mx-compose-open');
-  if (back?.isConnected) back.focus({ preventScroll: true });
+  const back = wrap._back, inPane = docked();
+  unlock(); wrap.remove(); wrap = null;
+  if (focus) (back?.isConnected && back !== document.body ? back : inPane ? $('[data-mx-read] [data-mx-act="reply"]') : null)?.focus({ preventScroll: true }); // the pane was drawn again meanwhile: its Reply button
 }
 function open() {
   // A new composer or a resumed draft must see files added since the last email.
@@ -367,17 +460,32 @@ function open() {
   setOpen(st);
   const back = document.activeElement;
   if (!wrap) {
-    wrap = document.createElement('div'); wrap.className = 'mx-cwrap'; wrap._back = back;
-    wrap.innerHTML = `<div class="mx-cbg" data-mx-close aria-hidden="true"></div><section class="mx-compose" role="dialog" aria-modal="true" aria-labelledby="mx-c-h" data-mx-compose></section>`;
-    document.body.append(wrap);
-    [...document.body.children].forEach((el) => { if (el !== wrap && !el.inert && el.tagName !== 'SCRIPT' && !el.classList.contains('toast')) { el.inert = true; el.setAttribute('data-mx-inert', ''); } });
-    document.body.classList.add('mx-compose-open');
-    replying(true);
-    $('[data-mx-close]', wrap).addEventListener('click', () => close());
+    const pane = st.big ? null : paneOf(st);
+    wrap = document.createElement('div'); wrap.className = `mx-cwrap${pane ? ' is-docked' : ''}`; wrap._back = back; ui = {};
+    wrap.innerHTML = `${pane ? '' : '<div class="mx-cbg" data-mx-close aria-hidden="true"></div>'}<section class="mx-compose" ${pane ? 'role="region"' : 'role="dialog" aria-modal="true"'} aria-labelledby="mx-c-h" data-mx-compose></section>`;
+    (pane || document.body).append(wrap); if (pane) requestAnimationFrame(() => showAnswered(pane));
+    if (!pane) {
+      [...document.body.children].forEach((el) => { if (el !== wrap && !el.inert && el.tagName !== 'SCRIPT' && !el.classList.contains('toast')) { el.inert = true; el.setAttribute('data-mx-inert', ''); } });
+      document.body.classList.add('mx-compose-open');
+    }
+    if (!beatKey) replying(true);
+    drawDraftLine(); keyboardRoom(); addressBook().then(() => { if (wrap && st) $$('[data-rcpt]', wrap).forEach((r) => r.refreshRecipients?.()); }).catch(() => {});
+    $('[data-mx-close]', wrap)?.addEventListener('click', () => close());
     wrap.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.target.closest('[data-linker]:has(.linker-list:not([hidden]))') && !e.target.closest('.mx-rcpt.is-suggesting')) { e.preventDefault(); close(); }
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && st?.step === 'edit') { e.preventDefault(); toReview(); }
+      const menu = e.target.closest('.mw-menu[open]');
+      if (e.key === 'Escape' && menu) { e.preventDefault(); e.stopPropagation(); menu.open = false; $('summary', menu).focus(); return; }
+      // Back one step: from the check to the text, from the text to the conversation (the draft stays).
+      if (e.key === 'Escape' && !e.target.closest('[data-linker]:has(.linker-list:not([hidden]))') && !e.target.closest('.mx-rcpt.is-suggesting')) { e.preventDefault(); e.stopPropagation(); if (st?.step === 'review' && !$('[data-mx-edit]', wrap)?.disabled) { st.step = 'edit'; draw(); } else close(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.repeat) return; if (st?.step === 'edit') toReview(); else sendByKey(); return; }
+      // Enter held down, or a letter with the focus on a button: not a shortcut of the page around it.
+      if (e.key === 'Enter' && st?.step === 'review') { if (e.repeat) e.preventDefault(); else if (e.target.matches('input')) { e.preventDefault(); if (e.target.matches('[name="ma-move"]')) sendByKey(); } }
+      if (docked() && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation();
     });
+    // Files dropped anywhere on the email are attached by the same rules as those picked from the computer.
+    const files = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+    wrap.addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); if (st?.step === 'edit') $('.mx-compose', wrap).classList.add('is-drop'); });
+    wrap.addEventListener('dragleave', (e) => { if (!wrap.contains(e.relatedTarget)) $('.mx-compose', wrap).classList.remove('is-drop'); });
+    wrap.addEventListener('drop', (e) => { $('.mx-compose', wrap).classList.remove('is-drop'); if (!files(e)) return; e.preventDefault(); if (st?.step === 'edit') addFiles([...e.dataTransfer.files]); });
     // Pulled down by its handle on a phone, it closes (the draft stays).
     const panel = $('.mx-compose', wrap); let y0 = null, dy = 0;
     panel.addEventListener('touchstart', (e) => { if (!e.target.closest('.mx-c-grip, .mx-c-head') || e.target.closest('button')) return; y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
@@ -387,13 +495,29 @@ function open() {
   draw();
 }
 
-const chip = (a, kind) => `<span class="mx-rchip" data-addr="${esc(a)}"><span>${esc(a)}</span><button type="button" class="mx-rchip-x" data-rcpt-del="${esc(kind)}" aria-label="${esc(tr('Remove {who}', { who: a }))}">×</button></span>`;
+// The text above the quoted history; the history itself is kept apart (st.tail) until somebody unfolds it. A draft written
+// on by an older page has no tail that fits: then all of it is the text, as before.
+const tailOf = (d) => (d.tail && String(d.text).endsWith(d.tail) ? d.tail : '');
+const written = (d) => { const t = tailOf(d); return t ? d.text.slice(0, -t.length) : String(d.text || ''); };
+const compact = () => st.mode !== 'new' && !st.big;
+let ui = {}; // what is unfolded in the form: { det, files }
+let on = []; // the projects, for the check screen
+// On a phone the keyboard lies over the page: the sheet ends above it, so the buttons stay under the thumb.
+const vv = window.visualViewport;
+function keyboardRoom() { if (wrap && !docked()) wrap.style.setProperty('--kb', `${vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0}px`); }
+vv?.addEventListener('resize', keyboardRoom); vv?.addEventListener('scroll', keyboardRoom);
+// Who it is, for a chip and for the check: the name we know, and what they are to us.
+const roleOf = (a, onIt = new Set()) => { const b = known(a), low = String(a).toLowerCase(); return OUR.test(a) ? tr('Brick & Pane team') : b?.kind === 'supplier' ? tr('Supplier') : onIt.has(low) || (st.project_id && b?.pids.has(st.project_id)) ? tr('on this project') : b ? b.sub : ''; };
+const nameTag = (a) => { const n = known(a)?.name; return n && n.toLowerCase() !== String(a).toLowerCase() ? `<b>${esc(n)}</b> <span class="mw-ad">${esc(a)}</span>` : esc(a); };
+
+const other = (kind) => (kind === 'to' ? 'cc' : 'to');
+const chip = (a, kind) => `<span class="mx-rchip${didYouMean(a, book || []) || known(a)?.bounced ? ' is-odd' : ''}" data-addr="${esc(a)}" draggable="true" title="${esc([a, roleOf(a)].filter(Boolean).join(' · '))}"><button type="button" class="mw-chip" data-rcpt-chip aria-label="${esc(tr(kind === 'to' ? '{who}: move to Cc' : '{who}: move to To', { who: [known(a)?.name, a].filter((x, i, l) => x && l.indexOf(x) === i).join(' ') }))}">${nameTag(a)}</button><button type="button" class="mw-mv" data-rcpt-mv tabindex="-1" aria-hidden="true" data-t="${esc(tr(kind === 'to' ? 'to Cc' : 'to To'))}"></button><button type="button" class="mx-rchip-x" data-rcpt-del="${esc(kind)}" aria-label="${esc(tr('Remove {who}', { who: a }))}">×</button></span>`;
 const rcptField = (kind, label) => `<div class="mx-rrow" data-rcpt="${kind}">
     <label class="mx-rl" for="mx-c-${kind}">${esc(tr(label))}</label>
     <div class="mx-rcpt">${st[kind].map((a) => chip(a, kind)).join('')}<input id="mx-c-${kind}" type="text" inputmode="email" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mx-c-${kind}-list" ${kind === 'to' && !st.to.length ? `placeholder="${esc(tr('Name or email address'))}"` : ''}></div>
     ${kind === 'to' && !st.showCc ? `<button type="button" class="mx-ccbtn" data-mx-cc>${tr('Cc')}</button>` : ''}
     <ul class="linker-list mx-sugg" role="listbox" id="mx-c-${kind}-list" hidden></ul>
-  </div>`;
+  </div><p class="mw-odd" data-odd="${kind}" role="status" hidden></p>`;
 
 // To a supplier (BP-R4-16): documents for the client (quotations, what the client sees) are behind "Show all".
 const clientDoc = (d) => d.kind === 'quote' || d.visible_to_client || /^(Quotation|Oferta)\b/i.test(d.title || '');
@@ -421,8 +545,8 @@ function totalSize(docs = docsNow) {
   return { n, bytes };
 }
 const chosen = () => [
-  ...st.mailAtts.filter((a) => st.picks[a.key]).map((a) => ({ ref: { kind: 'mail', message_id: a.message_id, index: a.index }, name: a.name, size: a.size, type: a.type })),
-  ...(docsNow || []).filter((d) => st.picks[`doc:${d.id}`]).map((d) => ({ ref: { kind: 'doc', document_id: d.id }, name: d.title, size: d.size_bytes, type: d.mime || '' })),
+  ...st.mailAtts.filter((a) => st.picks[a.key]).map((a) => ({ key: a.key, ref: { kind: 'mail', message_id: a.message_id, index: a.index }, name: a.name, size: a.size, type: a.type })),
+  ...(docsNow || []).filter((d) => st.picks[`doc:${d.id}`]).map((d) => ({ key: `doc:${d.id}`, ref: { kind: 'doc', document_id: d.id }, name: d.title, size: d.size_bytes, type: d.mime || '' })),
 ];
 
 function selectRequestedDocs(docs) {
@@ -437,91 +561,154 @@ function draw() {
   const panel = $('.mx-compose', wrap);
   if (st.step === 'review') { drawReview(panel); return; }
   const opts = (boxes || []).map((a) => `<option value="${esc(a)}" ${a === st.from ? 'selected' : ''}>${esc(a)}</option>`).join('');
-  panel.innerHTML = `<form class="mx-cform" data-mx-form novalidate>
+  const small = compact(), tail = tailOf(st), rest = st.mode === 'reply' ? (st.others || []).filter((a) => ![...st.to, ...st.cc].some((x) => x.toLowerCase() === a.toLowerCase())) : [];
+  const tpl = templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : '';
+  const answers = small && !docked() ? answered(tail) : '';
+  panel.innerHTML = `<form class="mx-cform${small ? ' is-small' : ''}" data-mx-form novalidate>
     <span class="mx-c-grip" aria-hidden="true"></span>
     <header class="mx-c-head"><h2 id="mx-c-h">${tr(mode())}</h2>
+      ${small ? `<button type="button" class="mw-det" data-mw-det aria-expanded="${!!ui.det}" aria-controls="mw-det" title="${esc(tr('Mailbox, subject and project'))}"><span data-mw-says></span></button>` : ''}
       <span class="mx-c-saved note" data-mx-saved>${tr('Draft saved in this browser')}</span>
-      <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}" title="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
+      ${st.mode !== 'new' ? `<button type="button" class="icon-btn mw-big" data-mw-big aria-label="${esc(tr(st.big ? 'Back under the conversation' : 'Open large'))}" title="${esc(tr(st.big ? 'Back under the conversation' : 'Open large'))}">${st.big ? SHRINK : GROW}</button>` : ''}
+      <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}" title="${esc(tr('Close (the draft is kept)'))} (Esc)">${MI.close}</button></header>
     <div class="mx-c-body">
-      <div class="mx-rrow"><label class="mx-rl" for="mx-c-from">${tr('From')}</label><select id="mx-c-from" name="from" class="mx-from">${opts || `<option value="">${tr('No mailbox connected.')}</option>`}</select></div>
+      ${answers}
       ${rcptField('to', 'To')}
       ${st.showCc ? rcptField('cc', 'Cc') : ''}
-      <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
-      <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="10" placeholder="${esc(tr('Write your message…'))}">${esc(st.text)}</textarea></div>
+      ${rest.length ? `<p class="mw-others"><button type="button" class="linkish" data-mw-others title="${esc(rest.join(', '))}">${esc(tr('Add the others from the email in copy: {n}', { n: rest.length }))}</button></p>` : ''}
+      <div class="mw-fold" id="mw-det" ${small && !ui.det ? 'hidden' : ''}>
+        <div class="mx-rrow"><label class="mx-rl" for="mx-c-from">${tr('From')}</label><select id="mx-c-from" name="from" class="mx-from">${opts || `<option value="">${tr('No mailbox connected.')}</option>`}</select></div>
+        <div class="mx-rrow"><label class="mx-rl" for="mx-c-subj">${tr('Subject')}</label><input id="mx-c-subj" name="subject" maxlength="300" value="${esc(st.subject)}" class="mx-subj"></div>
+        ${small ? projectHtml() : ''}
+      </div>
       ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}</span></label>`).join('')}</fieldset>` : ''}
-      <div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>
-      ${templates.length ? `<div class="mx-tpl"><label for="mx-c-tpl">${tr('Template')}</label><select id="mx-c-tpl" data-mx-tpl><option value="">${tr('Choose a template…')}</option>${templates.map((x, i) => `<option value="${i}">${esc(x.name || tr('Template {n}', { n: i + 1 }))}</option>`).join('')}</select></div>` : `<p class="hint">${tr('No templates yet. Add them in Email, under Settings.')}</p>`}
-      <div data-mx-atts-slot>${attsHtml(st.project_id ? null : [])}</div>
-      <label class="consent mx-copy"><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
+      <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="${small ? 5 : 10}" placeholder="${esc(tr('Write your message…'))}">${esc(written(st))}</textarea></div>
+      ${tail ? `<button type="button" class="mw-quote" data-mw-quote aria-label="${esc(tr('Show the quoted emails in the text'))}" title="${esc(tr('The emails quoted under your answer: show them in the text'))}">•••</button>` : ''}
+      <div data-mw-picked></div>
+      ${small ? '' : projectHtml()}
+      <div data-mx-atts-slot ${small && !ui.files ? 'hidden' : ''}>${attsHtml(st.project_id ? null : [])}</div>
+      <label class="consent mx-copy" ${small && !ui.files && !st.copy_me ? 'hidden' : ''}><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     </div>
     <footer class="mx-c-foot">
-      <button type="button" class="btn btn-sm btn-text" data-mx-discard>${tr('Discard')}</button>
-      <button type="submit" class="btn" data-mx-review>${tr('Review and send')}</button>
+      <div class="mw-tools">
+        ${small ? `<button type="button" class="mw-tool" data-mw-files aria-expanded="${!!ui.files}" title="${esc(tr('Attach a file'))}">${MI.clip}<span>${tr('Attach')}</span></button>` : ''}
+        <details class="mw-menu" data-mw-insert><summary class="mw-tool" title="${esc(tr('Insert from the project'))}">${ICON.plus}<span>${tr('Insert')}</span></summary><div class="mw-menu-m">${tpl}<div data-mw-facts role="group" aria-label="${esc(tr('Insert from the project'))}"></div></div></details>
+        <button type="button" class="mw-tool" data-mx-discard>${tr('Discard')}</button></div>
+      <button type="submit" class="btn" data-mx-review title="Ctrl Enter">${tr('Review and send')}</button>
     </footer>
   </form>`;
-  bind(panel); drawPens(); drawNote(); drawSaved();
+  bind(panel); drawPens(); drawNote(); drawSaved(); headSays(); drawPicked(panel); drawOdd();
   const d0 = st, initialProject = st.project_id;
   loadDocs(initialProject).then((docs) => {
-    if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit') return;
+    if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit' || !panel.isConnected) return;
     docsNow = docs;
     if (docsOf.has(initialProject)) selectRequestedDocs(docs);
-    const slot = $('[data-mx-atts-slot]', panel);
-    if (slot) { slot.innerHTML = attsHtml(docs); bindAtts(panel); }
+    setAtts(panel, docs);
   });
-  const first = !st.to.length ? '#mx-c-to' : '#mx-c-text';
-  const f = $(first, panel); f?.focus({ preventScroll: true });
-  if (first === '#mx-c-text' && f) f.setSelectionRange(0, 0);
+  const f = $(!st.to.length ? '#mx-c-to' : '#mx-c-text', panel), said = answerText(written(st));
+  f?.focus({ preventScroll: true });
+  // The cursor goes on where the person's own words end, above the signature.
+  if (st.to.length && f) { const at = said ? f.value.indexOf(said) + said.length : 0; f.setSelectionRange(at, at); }
+}
+const svg18 = (d) => svg(d); const GROW = svg18('<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>'), SHRINK = svg18('<path d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6"/>');
+const projectHtml = () => `<div class="mx-c-project">${linker({ id: 'mx-c-project', label: tr('Project (the email is filed there)'), kinds: ['project'], name: 'project', value: st.project_id || '', text: st.project_label || '', placeholder: tr('Type a reference, a name or a site…') })}</div>`;
+// The email being answered, for a sheet that covers it: made from the quoted history, so it is there with a draft too.
+function answered(tail) {
+  const [who = '', ...lines] = tail.trim().split('\n'), body = lines.map((l) => l.replace(/^> ?/, '')).join('\n').trim();
+  return body ? `<details class="mw-src"><summary><span>${esc(body.replace(/\s+/g, ' ').slice(0, 160))}</span></summary><div><p class="note">${esc(who.replace(/:$/, ''))}</p>${esc(body)}</div></details>` : '';
+}
+// The line in the head of a small form: from which mailbox and on which project it goes, unfolded with a click.
+function headSays() { const el = $('[data-mw-says]', wrap); if (el) el.innerHTML = `${esc(st.from || tr('No mailbox connected.'))} · ${st.project_id ? `<b>${esc((st.project_label || tr('Project')).split(' · ')[0])}</b>${esc((st.project_label || '').includes(' · ') ? ` ${st.project_label.split(' · ').slice(1).join(' · ')}` : '')}` : `<span class="mw-nop">${tr('Not on a project')}</span>`}`; }
+function unfold(what, onIt = true) {
+  ui[what] = onIt; const box = $(what === 'det' ? '#mw-det' : '[data-mx-atts-slot]', wrap), b = $(what === 'det' ? '[data-mw-det]' : '[data-mw-files]', wrap);
+  if (!b) return; box.hidden = !onIt; b.setAttribute('aria-expanded', String(onIt));
+  if (what === 'files') { $('.mx-copy', wrap).hidden = !onIt && !st.copy_me; drawPicked($('.mx-compose', wrap)); } // the open list says "over 10 MB" itself
+}
+// What goes with the email, on the form itself, also when the list of files is folded.
+function drawPicked(panel) {
+  const box = $('[data-mw-picked]', panel); if (!box) return;
+  const files = compact() ? chosen() : [], total = files.reduce((n, a) => n + (a.size || 0), 0);
+  const html = files.length ? `<ul class="mw-picked" aria-label="${esc(tr('Attachments'))}">${files.map((a) => `<li>${fileBadge(a)}<span>${esc(a.name)}</span><span class="note">${esc(fmtSize(a.size))}</span><button type="button" class="mx-rchip-x" data-unpick="${esc(a.key)}" aria-label="${esc(tr('Do not send {name}', { name: a.name }))}">×</button></li>`).join('')}</ul>${total > LIMIT && !ui.files ? `<p class="mx-warn">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}` : '';
+  if (box._html === html) return; box._html = html; box.innerHTML = html;
+  $$('[data-unpick]', box).forEach((b) => b.addEventListener('click', () => { st.picks[b.dataset.unpick] = false; changed(); setAtts(panel, docsNow); $('#mx-c-text', panel)?.focus({ preventScroll: true }); }));
+}
+function setAtts(panel, docs) { const slot = $('[data-mx-atts-slot]', panel); if (!slot) return; slot.innerHTML = attsHtml(docs); bindAtts(panel); drawPicked(panel); }
+// An address that looks like a slip, or one that did not take our email before: a question under the field, in the check too.
+function drawOdd() {
+  ['to', 'cc'].forEach((kind) => {
+    const el = $(`[data-odd="${kind}"]`, wrap); if (!el) return;
+    const bad = st[kind].map((a) => ({ a, like: didYouMean(a, book || []) })).find((x) => x.like), lost = !bad && st[kind].find((a) => known(a)?.bounced);
+    el.hidden = !bad && !lost; if (el.hidden) { el.textContent = ''; return; }
+    el.innerHTML = bad ? `${esc(tr('Did you mean {addr}?', { addr: bad.like }))} <button type="button" class="linkish" data-fix>${tr('Change it')}</button>` : esc(tr('An earlier email to this address was not delivered: {list}.', { list: lost }));
+    $('[data-fix]', el)?.addEventListener('click', () => { st[kind] = uniq(st[kind].map((x) => (x === bad.a ? bad.like : x))); changed(); $(`[data-rcpt="${kind}"]`, wrap).refreshRecipients(); $('#mx-c-text', wrap)?.focus({ preventScroll: true }); });
+  });
+}
+// Facts of the project under "Insert": the sentence is on the button, so one sees what goes in before it does.
+async function drawFacts(menu) {
+  const box = $('[data-mw-facts]', menu), d = st, pid = d.project_id;
+  if (!pid) { box.innerHTML = `<p class="hint">${tr('Choose the project first: dates, payments and the quotation come from it.')}</p>`; return; }
+  if (!box.childElementCount) box.innerHTML = `<p class="hint">${tr('Loading…')}</p>`;
+  await addressBook().catch(() => {});
+  const supplier = d.forSupplier || [...d.to, ...d.cc].some((a) => known(a)?.kind === 'supplier');
+  const list = await Promise.all([supplier ? null : currentOffer(pid)]).then(([offer]) => projectFacts(pid, { pl: d.pl, supplier, offer })).catch(() => null);
+  if (st !== d || !box.isConnected) return;
+  box.innerHTML = list ? `${list.map((x, i) => `<button type="button" class="mw-fact" data-i="${i}"><strong>${esc(x.label)}</strong><span>${esc(x.text)}</span></button>`).join('')}${supplier ? `<p class="hint">${tr('It goes to a supplier: the client’s prices and payments are not offered here.')}</p>` : ''}` : `<p class="hint">${tr('Something went wrong. Please try again.')}</p>`;
+  $$('[data-i]', box).forEach((b) => b.addEventListener('click', () => { menu.open = false; insert(list[+b.dataset.i].text); }));
+}
+// At the cursor, as a line of its own when the cursor stands on one.
+function insert(text) {
+  const t = $('#mx-c-text', wrap), a = t.selectionStart, before = t.value.slice(0, a), gap = before && !/\s$/.test(before) ? ' ' : '';
+  t.focus({ preventScroll: true });
+  if (!document.execCommand?.('insertText', false, gap + text)) t.setRangeText(gap + text, a, t.selectionEnd, 'end'); // the first way can be undone with Ctrl Z
+  st.text = t.value + tailOf(st); changed(); drawSaved();
+}
+const noProject = () => { toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' }); unfold('det'); const p = $('.mx-c-project input[data-linker-input]', wrap); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true }); };
+function showUpload(panel, mine) {
+  const busy = uploading.has(mine), review = $('[data-mx-review]', panel), input = $('[data-mx-upload]', panel);
+  if (!review || !input) return;
+  review.disabled = input.disabled = busy;
+  review.setAttribute('aria-busy', String(busy));
+  review.textContent = tr(busy ? 'Uploading attachments…' : 'Review and send');
+}
+// From the computer (BP-K-08), picked, dropped or pasted: the file is filed in the project's Documents, team only, then
+// attached by reference. mine: the email the file was meant for, even when another one is open by the time it is uploaded.
+async function addFiles(files, mine = st) {
+  if (!files.length) return;
+  if (uploading.has(mine)) { toast(tr('Uploading attachments…')); return; }
+  const panel = $('.mx-compose', wrap);
+  if (!mine.project_id) { noProject(); return; }
+  const big = files.find((f) => f.size > 50e6); if (big) { toast(tr('{name} is over 50 MB.', { name: big.name }), { tone: 'error' }); return; }
+  const pid = mine.project_id;
+  uploading.add(mine); showUpload(panel, mine);
+  try {
+    const ids = await store.uploadFiles(pid, files, { kind: 'other', visible: false });
+    docsOf.delete(pid);
+    const docs = await loadDocs(pid);
+    // Different revisions often have identical filenames. Only attach the new records.
+    if (mine !== st || mine.dead || mine.project_id !== pid || mine.step !== 'edit' ||
+        ids?.length !== files.length || !ids.every((id) => docs.some((doc) => doc.id === id))) {
+      toast(tr('Files saved in Documents, but not attached.'), { tone: 'error' });
+      return;
+    }
+    ids.forEach((id) => { mine.picks[`doc:${id}`] = true; });
+    changed(mine);
+    toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
+  } catch (err) {
+    docsOf.delete(pid);
+    toast(tr(err.message), { tone: 'error' });
+  } finally {
+    uploading.delete(mine);
+    if (mine === st && mine.step === 'edit' && panel.isConnected) { showUpload(panel, mine); redrawAtts(panel); }
+  }
 }
 function bindAtts(panel) {
   const mine = st;
-  const showUpload = () => {
-    const busy = uploading.has(mine);
-    const review = $('[data-mx-review]', panel);
-    const input = $('[data-mx-upload]', panel);
-    if (!review || !input) return;
-    review.disabled = input.disabled = busy;
-    review.setAttribute('aria-busy', String(busy));
-    review.textContent = tr(busy ? 'Uploading attachments…' : 'Review and send');
-  };
-  showUpload();
-  // From the computer (BP-K-08): the file is filed in the project's Documents, team only, then attached by reference.
+  showUpload(panel, mine);
   // Said before the file window opens, not after a file has been picked.
-  $('[data-mx-upload]', panel)?.addEventListener('click', (e) => {
-    if (st.project_id) return;
-    e.preventDefault(); toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' });
-    const p = $('.mx-c-project input[data-linker-input]', panel); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true });
-  });
-  $('[data-mx-upload]', panel)?.addEventListener('change', async (e) => {
-    const st = mine; // the email the file was picked for, even when another one is open by the time it is uploaded
-    const files = [...e.target.files]; e.target.value = '';
-    if (!files.length) return;
-    if (!st.project_id) { toast(tr('Choose the project first: the file is kept in its Documents and attached from there.'), { tone: 'error' }); return; }
-    const big = files.find((f) => f.size > 50e6); if (big) { toast(tr('{name} is over 50 MB.', { name: big.name }), { tone: 'error' }); return; }
-    const pid = st.project_id;
-    uploading.add(st); showUpload();
-    try {
-      const ids = await store.uploadFiles(pid, files, { kind: 'other', visible: false });
-      docsOf.delete(pid);
-      const docs = await loadDocs(pid);
-      // Different revisions often have identical filenames. Only attach the new records.
-      if (st !== now() || st.dead || st.project_id !== pid || st.step !== 'edit' ||
-          ids?.length !== files.length || !ids.every((id) => docs.some((doc) => doc.id === id))) {
-        toast(tr('Files saved in Documents, but not attached.'), { tone: 'error' });
-        return;
-      }
-      ids.forEach((id) => { st.picks[`doc:${id}`] = true; });
-      changed(st);
-      toast(tr('Added to the project’s Documents and attached.'), { tone: 'ok' });
-    } catch (err) {
-      docsOf.delete(pid);
-      toast(tr(err.message), { tone: 'error' });
-    } finally {
-      uploading.delete(st);
-      if (st === now() && st.step === 'edit' && panel.isConnected) { showUpload(); redrawAtts(panel); }
-    }
-  });
-  $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; const slot = $('[data-mx-atts-slot]', panel); slot.innerHTML = attsHtml(docsNow); bindAtts(panel); });
-  $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; changed(); const slot = $('[data-mx-atts-slot]', panel); const y = slot.scrollTop; slot.innerHTML = attsHtml(docsNow); slot.scrollTop = y; bindAtts(panel); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
+  $('[data-mx-upload]', panel)?.addEventListener('click', (e) => { if (!st.project_id) { e.preventDefault(); noProject(); } });
+  $('[data-mx-upload]', panel)?.addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files, mine); });
+  $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; setAtts(panel, docsNow); });
+  $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; changed(); setAtts(panel, docsNow); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
 }
 // Changed by hand: a draft from here on, with a new "send once" number (0085).
 const now = () => st;
@@ -539,9 +726,17 @@ function bind(panel) {
   const f = $('[data-mx-form]', panel);
   const saved = $('[data-mx-saved]', panel);
   const touch = () => { if (d !== st) return; changed(); drawSaved(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
-  f.from.addEventListener('change', () => { st.from = f.from.value; touch(); });
+  f.from.addEventListener('change', () => { st.from = f.from.value; touch(); headSays(); });
   f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
-  f.text.addEventListener('input', () => { st.text = f.text.value; touch(); });
+  f.text.addEventListener('input', () => { st.text = f.text.value + tailOf(st); touch(); });
+  // A picture or a file from the clipboard is a file, not text: it goes where dropped files go.
+  f.text.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])]; if (!files.length || e.clipboardData.getData('text/plain')) return; e.preventDefault(); addFiles(files.map((x) => (/^image\.\w+$/.test(x.name) ? new File([x], `${tr('Pasted picture')} ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.${x.name.split('.').pop()}`, { type: x.type }) : x))); });
+  $('[data-mw-det]', panel)?.addEventListener('click', () => { unfold('det', !ui.det); if (ui.det) f.from.focus({ preventScroll: true }); });
+  $('[data-mw-files]', panel)?.addEventListener('click', () => { unfold('files', !ui.files); if (ui.files) { const slot = $('[data-mx-atts-slot]', panel); slot.scrollIntoView({ block: 'nearest' }); $('input:not(:disabled)', slot)?.focus({ preventScroll: true }); } });
+  $('[data-mw-big]', panel)?.addEventListener('click', () => { st.big = !st.big; relay(); });
+  $('[data-mw-others]', panel)?.addEventListener('click', () => { if (!commitTyped(f)) return; addOthers(); draw(); });
+  $('[data-mw-quote]', panel)?.addEventListener('click', () => { const at = f.text.selectionStart; st.tail = ''; f.text.value = st.text; $('[data-mw-quote]', panel).remove(); f.text.focus({ preventScroll: true }); f.text.setSelectionRange(at, at); if (st.touched) saveDraft(); });
+  const menu = $('[data-mw-insert]', panel); menu.addEventListener('toggle', () => { if (menu.open) drawFacts(menu); });
   f.copy_me.addEventListener('change', () => { st.copy_me = f.copy_me.checked; touch(); });
   $('[data-mx-x]', panel).addEventListener('click', () => close());
   // Discard asks once more when something is typed (BP-MAIL-07): the first click turns the button into a confirmation.
@@ -562,7 +757,7 @@ function bind(panel) {
       st.askedProject = st.project_id;
       $$('[name="askp"]', panel).forEach((r) => { r.checked = r.value === st.project_id; });
     }
-    touch(); redrawAtts(panel);
+    touch(); redrawAtts(panel); headSays();
   });
   // Editing the project text invalidates the pick, including its documents.
   $('[data-linker-input]', lk).addEventListener('input', (e) => {
@@ -573,19 +768,19 @@ function bind(panel) {
     st.project_id = null; st.attach = []; st.allDocs = false;
     st.askedProject = null;
     $$('[name="askp"]', panel).forEach((r) => { r.checked = false; });
-    touch(); redrawAtts(panel);
+    touch(); redrawAtts(panel); headSays();
   });
   bindAtts(panel);
   $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { if (!commitTyped(f)) { $$('[name=askp]', f).forEach((el) => { el.checked = el.value === st.askedProject; }); return; } const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
   // A template fills the text above the quoted history (BP-K-10).
-  $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value; touch(); e.target.value = ''; f.text.focus(); });
+  $('[data-mx-tpl]', panel)?.addEventListener('change', (e) => { const t = templates[+e.target.value]; if (!t) return; if (t.text.includes('?')) st.full = true; /* a question to the client is a full answer (0078) */ f.text.value = `${t.text}${f.text.value.startsWith('\n') ? '' : '\n'}${f.text.value}`; st.text = f.text.value + tailOf(st); touch(); e.target.value = ''; e.target.closest('details').open = false; f.text.focus(); });
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
 }
 function redrawAtts(panel) {
   const slot = $('[data-mx-atts-slot]', panel), d = st; docsNow = null;
-  slot.innerHTML = attsHtml(st.project_id ? null : []);
+  slot.innerHTML = attsHtml(st.project_id ? null : []); drawPicked(panel);
   const pid = st.project_id;
-  loadDocs(pid).then((docs) => { if (d !== st || st.project_id !== pid || st.step !== 'edit' || !slot.isConnected) return; docsNow = docs; if (slot.isConnected) { slot.innerHTML = attsHtml(docs); bindAtts(panel); } });
+  loadDocs(pid).then((docs) => { if (d !== st || st.project_id !== pid || st.step !== 'edit' || !slot.isConnected) return; docsNow = docs; setAtts(panel, docs); });
 }
 // Recipients as chips: type a name or an address, pick from the CRM's people and companies; Enter, a comma or
 // leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
@@ -593,32 +788,49 @@ function bindRcpt(row, touch) {
   const st = now(), kind = row.dataset.rcpt, input = $('input', row), list = $('.mx-sugg', row), box = $('.mx-rcpt', row);
   let items = [], active = -1, itemsFor = ''; // itemsFor: the text the list was made for
   const shut = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); box.classList.remove('is-suggesting'); active = -1; };
+  // One address or many (pasted from another mail client, with names and brackets); a broken one stays in the field, said.
   const add = (addr) => {
-    const a = String(addr || '').trim().replace(/[,;]+$/, '');
+    const a = String(addr || '').trim().replace(/[,;]+$/, ''), { ok, bad } = addressesIn(a);
     if (!a) return true;
-    if (!EMAIL.test(a)) { invalid(input, tr('“{addr}” is not an email address.', { addr: a })); return false; }
-    if (!st[kind].some((x) => x.toLowerCase() === a.toLowerCase())) st[kind].push(a);
-    touch(); return true;
+    ok.forEach((x) => { if (!st[kind].some((y) => y.toLowerCase() === x.toLowerCase())) st[kind].push(x); });
+    if (ok.length) touch();
+    if (!ok.length || bad.length) { if (ok.length) { redraw(); input.value = bad.join(' '); } invalid(input, tr('“{addr}” is not an email address.', { addr: bad.join(', ') || a })); return false; }
+    return true;
   };
-  const redraw = () => { $$('.mx-rchip', box).forEach((c) => c.remove()); input.insertAdjacentHTML('beforebegin', st[kind].map((a) => chip(a, kind)).join('')); input.placeholder = kind === 'to' && !st.to.length ? tr('Name or email address') : ''; bindDel(); };
+  const redraw = () => { $$('.mx-rchip', box).forEach((c) => c.remove()); input.insertAdjacentHTML('beforebegin', st[kind].map((a) => chip(a, kind)).join('')); input.placeholder = kind === 'to' && !st.to.length ? tr('Name or email address') : ''; bindDel(); drawOdd(); };
+  // From To to Cc and back: by a press of the button a chosen chip shows, by Enter on the chip, or dragged over.
+  const shift = (a) => { const to = other(kind); st[kind] = st[kind].filter((x) => x !== a); if (!st[to].some((x) => x.toLowerCase() === a.toLowerCase())) st[to].push(a); st.showCc = st.showCc || to === 'cc'; touch(); draw(); $(`[data-rcpt="${to}"] [data-addr="${CSS.escape(a)}"] [data-rcpt-chip]`, wrap)?.focus({ preventScroll: true }); };
   const bindDel = () => $$('[data-rcpt-del]', box).forEach((b) => { b.onclick = () => { const a = b.closest('.mx-rchip').dataset.addr; st[kind] = st[kind].filter((x) => x !== a); touch(); redraw(); input.focus(); }; });
   row.refreshRecipients = redraw;
+  box.addEventListener('click', (e) => {
+    const c = e.target.closest('.mx-rchip'); if (!c || e.target.closest('[data-rcpt-del]')) return;
+    if (e.target.closest('[data-rcpt-mv]') || !e.detail) shift(c.dataset.addr); else $('[data-rcpt-chip]', c).focus({ preventScroll: true });
+  });
+  box.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.mx-rchip'); if (!c) return; e.dataTransfer.setData('text/x-bp-rcpt', JSON.stringify([kind, c.dataset.addr])); e.dataTransfer.effectAllowed = 'move'; });
+  const ours = (e) => [...e.dataTransfer.types].includes('text/x-bp-rcpt');
+  row.addEventListener('dragover', (e) => { if (ours(e)) { e.preventDefault(); row.classList.add('is-over'); } });
+  row.addEventListener('dragleave', () => row.classList.remove('is-over'));
+  row.addEventListener('drop', (e) => { row.classList.remove('is-over'); if (!ours(e)) return; e.preventDefault(); const [from, a] = JSON.parse(e.dataTransfer.getData('text/x-bp-rcpt')); if (from !== kind) $(`[data-rcpt="${from}"]`, wrap).shiftRecipient(a); });
+  row.shiftRecipient = shift;
   const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.classList.toggle('is-active', i === active); li.setAttribute('aria-selected', String(i === active)); if (i === active) input.setAttribute('aria-activedescendant', li.id); });
   const suggest = async () => {
     const q = input.value.trim().toLowerCase();
-    if (q.length < 1) { shut(); return; }
     const [book0, projSet] = await Promise.all([addressBook(), projectAddrs(st.project_id)]);
-    if (input.value.trim().toLowerCase() !== q) return; // typed on while the book loaded: a newer call draws the list
+    if (input.value.trim().toLowerCase() !== q || !input.isConnected || document.activeElement !== input) return; // typed on while the book loaded: a newer call draws the list
     itemsFor = q;
-    items = rankBook(book0.filter((x) => !st[kind].some((a) => a.toLowerCase() === x.email.toLowerCase())), q, projSet).slice(0, 6);
+    const free = book0.filter((x) => ![...st.to, ...st.cc].some((a) => a.toLowerCase() === x.email.toLowerCase()));
+    // Nothing typed yet: the people of this project and of this email, the likely ones, before a letter is typed.
+    items = q ? rankBook(free, q, projSet).slice(0, 6) : free.filter((x) => projSet.has(x.email.toLowerCase()) || (st.others || []).some((a) => a.toLowerCase() === x.email.toLowerCase()) || (st.project_id && x.rank > 0 && x.pids.has(st.project_id))).slice(0, 6).map((x) => ({ ...x, rank: 1 }));
     if (!items.length) { shut(); return; }
-    list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt${x.rank === 2 ? ' is-outside' : ''}" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.rank === 1 ? tr('on this project') : x.sub, x.rank === 2 ? tr('outside the company and the project') : ''].filter(Boolean).join(' · '))}</span></li>`).join('');
+    list.innerHTML = items.map((x, i) => `<li role="option" id="mx-c-${kind}-o${i}" data-i="${i}" class="linker-opt${x.rank === 2 ? ' is-outside' : ''}" aria-selected="false"><span class="linker-t">${esc(x.name || x.email)}</span><span class="linker-s">${esc([x.name ? x.email : '', x.rank === 1 ? tr(st.project_id && (projSet.has(x.email.toLowerCase()) || x.pids.has(st.project_id)) ? 'on this project' : 'in this conversation') : x.sub, x.rank === 1 && x.kind === 'supplier' ? tr('Supplier') : '', x.rank === 2 ? tr('outside the company and the project') : ''].filter(Boolean).join(' · '))}</span></li>`).join('');
     // Someone outside is never highlighted by itself: Enter then takes only what is typed (BP-R4-01).
-    list.hidden = false; input.setAttribute('aria-expanded', 'true'); box.classList.add('is-suggesting'); active = items[0].rank < 2 ? 0 : -1; mark();
+    list.hidden = false; input.setAttribute('aria-expanded', 'true'); box.classList.add('is-suggesting'); active = q && items[0].rank < 2 ? 0 : -1; mark();
     if (active < 0) input.removeAttribute('aria-activedescendant');
   };
   const pick = (x) => { if (!x) return; add(x.email); input.value = ''; shut(); redraw(); input.focus(); };
   input.addEventListener('input', () => { if (/[,;]\s*$/.test(input.value)) { if (add(input.value)) { input.value = ''; redraw(); } shut(); return; } clearTimeout(input._t); input._t = setTimeout(suggest, 80); });
+  input.addEventListener('focus', () => { if (!input.value) { clearTimeout(input._t); input._t = setTimeout(suggest, 80); } });
+  input.addEventListener('paste', (e) => { const v = e.clipboardData?.getData('text/plain') || ''; if (!/[,;\n<]/.test(v) || !v.includes('@')) return; e.preventDefault(); if (add(v)) { input.value = ''; redraw(); } shut(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' && !list.hidden) { e.preventDefault(); active = Math.min(active + 1, items.length - 1); mark(); }
     else if (e.key === 'ArrowUp' && !list.hidden) { e.preventDefault(); active = Math.max(active - 1, 0); mark(); }
@@ -627,6 +839,7 @@ function bindRcpt(row, touch) {
     else if (e.key === 'Enter' && !(e.ctrlKey || e.metaKey)) {
       e.preventDefault(); clearTimeout(input._t);
       const q = input.value.trim().toLowerCase(), fresh = !list.hidden && active >= 0 && itemsFor === q;
+      if (!q) { shut(); return; }
       if (EMAIL.test(q) && !(fresh && items[active]?.email.toLowerCase() === q)) { if (add(input.value)) { input.value = ''; shut(); redraw(); } }
       else if (fresh) pick(items[active]);
       else if (add(input.value)) { input.value = ''; shut(); redraw(); }
@@ -643,7 +856,7 @@ function bindRcpt(row, touch) {
 // What is still typed in a recipient field counts too (no chip made yet).
 function commitTyped(f) {
   let ok = true, more = false;
-  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const parts = splitAddrs(v); const bad = parts.find((p) => !EMAIL.test(p)); if (bad) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].some((a) => a.toLowerCase() === p.toLowerCase())) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; row.refreshRecipients(); });
+  $$('[data-rcpt]', f).forEach((row) => { const input = $('input', row), v = input.value.trim(); if (!v) return; const { ok: parts, bad } = addressesIn(v); if (bad.length || !parts.length) { invalid(input, tr('“{addr}” is not an email address.', { addr: bad[0] || v })); ok = false; return; } parts.forEach((p) => { if (!st[row.dataset.rcpt].some((a) => a.toLowerCase() === p.toLowerCase())) { st[row.dataset.rcpt].push(p); more = true; } }); input.value = ''; row.refreshRecipients(); });
   if (more) changed(); return ok;
 }
 async function portalAudience(pid) {
@@ -661,17 +874,20 @@ async function toReview() {
   if (uploading.has(d)) { toast(tr('Uploading attachments…')); return; }
   clearForm(f);
   if (!commitTyped(f)) return;
-  if (!st.from) { invalid(f.from, tr('No mailbox connected.')); return; }
+  if (!st.from) { unfold('det'); invalid(f.from, tr('No mailbox connected.')); return; }
   if (!st.to.length) { draw(); invalid($('#mx-c-to', wrap), tr('Add a recipient.')); return; }
+  // The server takes neither (mail-send): said at the field, before the check and not after Send.
+  if (!st.subject.trim()) { unfold('det'); invalid(f.subject, tr('Write a subject.')); return; }
+  if (!st.text.trim()) { invalid(f.text, tr('Write the message.')); return; }
   const projectInput = $('.mx-c-project [data-linker-input]', f);
-  if (!st.project_id && projectInput.value.trim()) { invalid(projectInput, tr('Choose the project from the list.')); return; }
+  if (!st.project_id && projectInput.value.trim()) { unfold('det'); invalid(projectInput, tr('Choose the project from the list.')); return; }
   if (st.askProject && st.askedProject == null && !st.project_id) { const box = $('[data-mx-askp]', wrap); box?.classList.add('is-invalid'); box?.scrollIntoView({ block: 'center' }); $('input', box)?.focus({ preventScroll: true }); toast(tr('Choose the project this email is about, or “None of them”.'), { tone: 'error' }); return; }
   const pid = st.project_id, revision = st.send_id;
-  const [docs, projSet] = await Promise.all([loadDocs(pid), projectAddrs(pid)]);
+  const [docs, projSet, , projects] = await Promise.all([loadDocs(pid), projectAddrs(pid), addressBook().catch(() => {}), store.listProjects().catch(() => [])]);
   if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || uploading.has(d) || !f.isConnected) return;
   if (pid && !docsOf.has(pid)) return; // A failed document lookup must not silently drop attachments.
   if (pid) selectRequestedDocs(docs);
-  docsNow = docs;
+  docsNow = docs; on = projects;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));
   // The email recipients establish eligibility, but the whole project can read the copy.
   const readers = pid && !st.forSupplier && st.mode !== 'forward' && store.portalReaders ? await store.portalReaders(pid, [...st.to, ...st.cc]).catch(() => null) : [];
@@ -684,70 +900,76 @@ async function toReview() {
   st.copyTooLong = !!audience && (body.length > 10000 || !st.text.includes(body));
   st.portalWho = audience?.names || [];
   st.portalUnavailable = !readers || (!!readers.length && !audience);
-  st.step = 'review'; st.replyOk = false; draw();
+  st.here = [...projSet];
+  st.step = 'review'; st.replyOk = false; seenAt = Date.now(); draw();
 }
+// The key that opened the check does not also send: a moment to see what is there, and a press of its own.
+let seenAt = 0;
+function sendByKey() { const b = $('[data-mx-send]', wrap); if (b && !b.disabled && Date.now() - seenAt > 500) b.click(); }
 
-// What the person wrote themselves: before the quoted or forwarded email, without "> " lines.
-const ownText = (text) => String(text || '').split(/^\s*(?:-{4,}.*-{4,}|On .{4,200} wrote:)\s*$/m)[0].replace(/^\s*>.*$/gm, '').trim();
-// The answer alone, for the portal: without the signature and the email it answers.
-const answerText = (text) => ownText(text).split(/^-- ?$/m)[0].trim();
 function drawReview(panel) {
-  const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0);
-  const asks = st.asksFull && [...st.to, ...st.cc].some((a) => !OUR.test(a));
+  const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0), all = [...st.to, ...st.cc], here = new Set(st.here || []);
+  const asks = st.asksFull && all.some((a) => !OUR.test(a));
   const line = (label, v) => `<div class="mx-rv-row"><dt>${esc(tr(label))}</dt><dd>${v}</dd></div>`;
   // The price rule (0083): what this email does to the project's stage, said before it goes.
-  const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = [...st.to, ...st.cc].some((a) => !OUR.test(a)) && !st.forSupplier;
-  const offers = client ? quotesIn.filter(isOffer) : [];
-  const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${esc(a)}</span>`).join(' ');
-  const tooMuch = total > LIMIT || files.length > 10;
+  const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = all.some((a) => !OUR.test(a)) && !st.forSupplier;
+  const offers = client ? quotesIn.filter(isOffer) : [], project = on.find((p) => p.id === st.project_id) || null;
+  const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${nameTag(a)}${roleOf(a, here) ? `<span class="mw-role${known(a)?.kind === 'supplier' ? ' is-sup' : ''}">${esc(roleOf(a, here))}</span>` : ''}</span>`).join(' ');
+  const tooMuch = total > LIMIT || files.length > 10 || all.length > 10, own = written(st), tail = tailOf(st);
+  const odd = all.map((a) => [a, didYouMean(a, book || [])]).filter(([, like]) => like);
   const warns = [
     st.answersTo && st.answersTo.to.some((a) => st.to.includes(a)) ? tr('The answer goes to {to}: the sender, {from}, asked for answers there.', { to: st.answersTo.to.join(', '), from: st.answersTo.from }) : '',
+    all.length > 10 ? tr('Up to 10 recipients in one email.') : '',
     files.length > 10 ? tr('Up to 10 attachments.') : '',
     st.unclear ? tr(st.unclear) : '', // said until it is sent or discarded, also when opened again
-    !st.subject.trim() ? tr('There is no subject.') : '',
-    !ownText(st.text) ? tr('There is no message of your own.') : '',
+    !ownText(own) ? tr('There is no message of your own.') : '',
+    ...odd.map(([a, like]) => tr('{addr}: did you mean {like}?', { addr: a, like })),
+    ...checks({ text: own, files, quotes: quotesIn, to: st.to, cc: st.cc, people: known, pid: st.project_id, here, conv: st.conv || [], ref: (st.project_label || '').split(' · ')[0], projects: on }),
     total > LIMIT ? tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.') : '',
-    [...st.to, ...st.cc].some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
+    all.some((a) => !OUR.test(a)) ? '' : tr('Every recipient is at Brick & Pane.'),
     ...(client ? quotesIn.filter((d) => !isOffer(d)).map((d) => tr(d.superseded_at ? '“{name}” was replaced or withdrawn: it is not the current quotation, and the stage will not change.' : '“{name}” has no amount, so the project’s stage will not change.', { name: d.title })) : []),
     (st.outside || []).length ? tr('Outside Brick & Pane and this project: {list}. Check the address before you send.', { list: st.outside.join(', ') }) : '',
   ].filter(Boolean);
-  panel.innerHTML = `<div class="mx-cform mx-review" data-mx-review-step>
+  // After an answer to a supplier nobody waits for the client; a mail to a client may: then a reminder is offered.
+  const toSup = st.forSupplier || all.some((a) => known(a)?.kind === 'supplier'), waits = client && !toSup && st.mode !== 'forward';
+  const subject = st.subject.replace(/^\s*((re|fwd?|odp|pd)\s*:\s*)+/i, '').trim();
+  panel.innerHTML = `<div class="mx-cform mx-review${compact() ? ' is-small' : ''}" data-mx-review-step>
     <span class="mx-c-grip" aria-hidden="true"></span>
     <header class="mx-c-head"><h2 id="mx-c-h" tabindex="-1">${tr('Check and send')}</h2>
+      <p class="mx-rv-lead">${tr('Nothing has gone yet.')}</p>
       <button type="button" class="icon-btn" data-mx-x aria-label="${esc(tr('Close (the draft is kept)'))}">${MI.close}</button></header>
     <div class="mx-c-body">
-      <p class="mx-rv-lead">${tr('Nothing has gone yet. Check who gets it and what goes with it, then press Send.')}</p>
+      ${warns.length ? `<div role="alert"><ul class="mx-warn" id="mx-rv-warn">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
       <dl class="mx-rv">
-        ${line('From', esc(st.from))}
         ${line('To', pills(st.to))}
         ${st.cc.length ? line('Cc', pills(st.cc)) : ''}
+        ${line('Attachments', files.length ? `<ul class="mx-rv-files">${files.map((a) => `<li>${fileBadge(a)}<span>${esc(a.name)}</span><span class="note">${esc(fmtSize(a.size))}</span></li>`).join('')}</ul>${files.length > 1 ? `<span class="mx-pill">${tr('{n} files · {size}', { n: files.length, size: fmtSize(total) })}</span>` : ''}` : `<span class="note">${tr('None')}</span>`)}
         ${line('Subject', `<strong>${esc(st.subject || tr('(no subject)'))}</strong>`)}
+        ${line('From', `<span>${esc(st.from)}</span><span class="note">${tr('A copy goes into its Sent folder.')}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</span>`)}
         ${line('Project', st.project_id ? esc(st.project_label || tr('Project')) : `<span class="note">${tr('Not filed on a project')}</span>`)}
-        ${offers.length ? line('Quote', offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>') + `<br><span class="note" data-mx-offer>${tr('When this goes, the project moves to “Quote issued”, if it was earlier.')}</span>`) : ''}
-        ${line('Attachments', files.length ? `<ul class="mx-rv-files">${files.map((a) => `<li>${fileBadge(a)}<span>${esc(a.name)}</span><span class="note">${esc(fmtSize(a.size))}</span></li>`).join('')}</ul><span class="mx-pill">${tr('{n} files · {size}', { n: files.length, size: fmtSize(total) })}</span>` : `<span class="note">${tr('None')}</span>`)}
+        ${offers.length ? line('Quote', `<span>${offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>')}<br><span class="note" data-mx-offer>${tr('When this goes, the project moves to “Quote issued”, if it was earlier.')}</span></span>`) : ''}
       </dl>
-      ${warns.length ? `<ul class="mx-warn" role="alert">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-      <div class="mx-rv-text" aria-label="${esc(tr('Message'))}">${esc(st.text.replace(/^\s*\n/, ''))}</div>
-      ${asks ? files.length ? `<p class="note">${tr('With a file attached it counts as the full answer: then it waits for the client.')}</p>` : `<label class="consent mx-full"><input type="checkbox" data-mx-fullreply ${st.full ? 'checked' : ''}> <span><strong>${tr('This is the full answer')}</strong><br>${tr('Not ticked: only an acknowledgement, and the client stays in “Waiting for us”.')}</span></label>` : ''}
-      ${st.portalUnavailable && answerText(st.text) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
+      <div class="mx-rv-text" role="group" aria-label="${esc(tr('Message'))}">${esc(own.replace(/^\s*\n/, '').replace(/\s+$/, ''))}${tail ? `<details class="mw-rest"><summary>${tr('and the emails quoted under it')}</summary>${esc(tail.trim())}</details>` : ''}</div>
+      ${st.portalUnavailable && answerText(own) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
       ${st.copyTooLong ? `<p class="mx-warn" role="status">${tr('To copy to the portal, keep the reply together above the quote and within 10,000 characters.')}</p>` : ''}
-      ${!st.copyTooLong && (st.portalWho || []).length && answerText(st.text) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
-      <p class="note">${tr('A copy goes into the Sent folder of {box}.', { box: st.from })}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</p>
+      ${!st.copyTooLong && (st.portalWho || []).length && answerText(own) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
+      ${afterHtml(st, { asks, files: files.length, waits, project, taskTitle: [st.party || known(st.to[0])?.name || st.to[0], subject].filter(Boolean).join(': ').slice(0, 300) })}
     </div>
     <footer class="mx-c-foot">
-      <button type="button" class="btn btn-sm btn-ghost" data-mx-edit>${MI.pen}<span>${tr('Edit')}</span></button>
-      <button type="button" class="btn" data-mx-send ${tooMuch ? 'disabled' : ''}>${MI.send}<span>${tr('Send now')}</span></button>
+      <button type="button" class="btn btn-sm btn-ghost" data-mx-edit title="Esc">${MI.pen}<span>${tr('Edit')}</span></button>
+      <button type="button" class="btn" data-mx-send title="Ctrl Enter" ${warns.length ? 'aria-describedby="mx-rv-warn"' : ''} ${tooMuch ? 'disabled' : ''}>${MI.send}<span>${tr('Send now')}</span></button>
     </footer>
   </div>`;
+  bindAfter(panel, st, { project, save: () => saveDraft() });
   $('[data-mx-x]', panel).addEventListener('click', () => close());
   $('[data-mx-edit]', panel).addEventListener('click', () => { st.step = 'edit'; draw(); });
   $('[data-mx-toportal]', panel)?.addEventListener('change', (e) => { st.toPortal = e.target.checked; saveDraft(); });
-  $('[data-mx-fullreply]', panel)?.addEventListener('change', (e) => { st.full = e.target.checked; saveDraft(); });
   const btn = $('[data-mx-send]', panel);
-  btn.addEventListener('click', async () => {
-    const d = st;
+  btn.addEventListener('click', async (e) => {
+    if (e.detail > 1) return; // the second half of a double click on "Review and send", which stood in the same place
+    const d = st, plan = planOf(panel, d, project);
     // Keep the reviewed message stable while checking other tabs and sending.
-    const locked = $$('[data-mx-edit], [data-mx-toportal], [data-mx-fullreply]', panel).filter((el) => !el.disabled);
+    const locked = $$('[data-mx-edit], [data-mx-toportal], [data-ma] :is(input, select)', panel).filter((el) => !el.disabled);
     const label = $('span', btn), before = label.textContent;
     const unlock = () => {
       locked.forEach((el) => { el.disabled = false; });
@@ -795,8 +1017,9 @@ function drawReview(panel) {
       const st0 = d, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
       if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
-      remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); document.dispatchEvent(new CustomEvent('mx:sent', { detail: { thread: d.thread } })); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
+      remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); document.dispatchEvent(new CustomEvent('mx:sent', { detail: { thread: d.thread, ours: asks && !files.length && !st0.full } })); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
+      if (plan) runAfter(plan, { tid: d.mode === 'forward' ? null : d.tid, messageId: res?.message_id, pid: d.project_id, note: tr('After our email of {date} to {who}: “{subject}”', { date: fmtDate(new Date().toISOString(), true), who: d.to.join(', '), subject: d.subject }) }).catch((err) => toast(tr(err.message), { tone: 'error' }));
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (copy) publishCopy(copy);
     } catch (err) {
@@ -812,7 +1035,8 @@ function drawReview(panel) {
     } finally { markSending(d.id, false); }
   });
   drawPens(); drawNote();
-  $('#mx-c-h', panel).focus({ preventScroll: true });
+  // On the one thing left to say (whose move it is: the arrows change it), else on Send. Enter sends from both.
+  ($('[name="ma-move"]:checked', panel) || (tooMuch ? $('#mx-c-h', panel) : btn)).focus({ preventScroll: true });
 }
 
 // A retry never calls sendMail. Only an opaque delivery id is kept in this browser.

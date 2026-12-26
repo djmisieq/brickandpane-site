@@ -17,7 +17,8 @@ let done = null; // just finished by this person: { id, said, till }
 let note = null; // the line on the screen: { at, said, from, next, went }
 let wentAt = 0;
 
-export const finished = (t, said) => { done = { id: t.id, said, till: Date.now() + 8000 }; };
+// on: answered, but still waiting for us (an acknowledgement), so it stays in the list: the person goes on all the same.
+export const finished = (t, said, on = false) => { done = { id: t.id, said, on, till: Date.now() + 8000 }; };
 // Was this conversation left behind by going on from it? Then its Undo brings it back on the screen.
 export const wentFrom = (id) => !!note?.went && note.from.id === id;
 
@@ -30,9 +31,10 @@ const next = (id, shown) => {
 export function step(sel, shown, key) {
   const ids = shown.map((t) => t.id);
   if (!sel || walk.key !== key) { walk = { key, ids }; if (sel && note?.at !== sel.id) note = null; return null; }
-  if (ids.includes(sel.id)) { walk.ids = ids; if (note && note.at !== sel.id) note = null; return null; }
+  const stays = ids.includes(sel.id), rest = stays ? shown.filter((t) => t.id !== sel.id) : shown;
+  if (stays && !(done?.on && done.id === sel.id && Date.now() < done.till && goesOn() && rest.length)) { walk.ids = ids; if (note && note.at !== sel.id) note = null; return null; }
   if (!walk.ids.includes(sel.id)) return null; // opened by a link: it never was in this list
-  const to = next(sel.id, shown), f = done?.id === sel.id && Date.now() < done.till ? done : null;
+  const to = next(sel.id, rest), f = done?.id === sel.id && Date.now() < done.till ? done : null;
   if (f && goesOn()) {
     done = null; wentAt = Date.now(); walk.ids = ids;
     note = { at: to, said: f.said, from: { id: sel.id }, went: true };
@@ -58,5 +60,6 @@ export function bindNext(root, open) {
   $('[data-mn-next]', root)?.addEventListener('click', (e) => open(e.currentTarget.dataset.mnNext));
   $('[data-mn-how]', root)?.addEventListener('click', (e) => { const on = e.currentTarget.dataset.mnHow === 'next', to = note.next?.id; keep(on); if (on && to) open(to); else e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'mn-ok', textContent: tr(on ? 'The next one opens by itself from now on.' : 'From now on it stays open.') })); });
 }
-// A double click, or E held down, must not finish the conversation that has just come under the hand as well.
-document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn]')) { e.preventDefault(); e.stopPropagation(); } }, true);
+// A double click, or E held down, must not finish the conversation that has just come under the hand as well. What opens
+// or belongs to an answer finishes nothing, and is let through at once: R straight after sending is the usual way on.
+document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn], [data-mx-act], [data-mx-do], [data-mx-offer-reply], [data-mw-go], [data-ms="attach"], .mx-more > summary, .mx-cwrap')) { e.preventDefault(); e.stopPropagation(); } }, true);

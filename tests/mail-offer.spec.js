@@ -65,7 +65,7 @@ test('mail offer: a replaced revision or a PDF without an amount says so and lea
   await page.locator('.mx-acts [data-mx-act="reply"]').click();
   const c = page.locator('[data-mx-compose]');
   await c.locator('#mx-c-text').fill('Our questions are attached.');
-  await c.locator('[data-pick="doc:doc-0"]').check(); await c.locator('[data-pick="doc:doc-1"]').check();
+  await c.locator('[data-mw-files]').click(); await c.locator('[data-pick="doc:doc-0"]').check(); await c.locator('[data-pick="doc:doc-1"]').check();
   await c.locator('[data-mx-review]').click();
   await expect(c.locator('.mx-warn')).toContainText('“Old quotation” was replaced or withdrawn');
   await expect(c.locator('.mx-warn')).toContainText('“Sizes and questions” has no amount');

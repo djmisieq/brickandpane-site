@@ -254,7 +254,7 @@ test('next: put off goes on too; a conversation that left the list by itself sta
   await expect(page.locator('#mx-subj')).toHaveText('Third');
 });
 
-test('next: an answer sent goes on when it hands the client over, and stays when the client still waits', async ({ page }) => {
+test('next: an answer sent goes on, also when it only acknowledges and the client still waits', async ({ page }) => {
   await start(page, THREE);
   const send = async (full) => {
     await page.locator('[data-mx-act="reply"]').first().click();
@@ -264,8 +264,12 @@ test('next: an answer sent goes on when it hands the client over, and stays when
   };
   await row(page, 'First').click();
   await send(false);
-  await expect(page.locator('[data-mx-state]')).toContainText('An answer was promised');
-  await expect(page.locator('#mx-subj')).toHaveText('First');
+  // Round 3: it stays in the queue, and the person goes on all the same; the line says so and leads back.
+  await expect(page.locator('#mx-subj')).toHaveText('Second');
+  await expect(page.locator('[data-mn]')).toContainText('“First”: sent, still waiting for us.');
+  if (!wide(page)) await page.locator('[data-mx-back]').click();
+  await expect(row(page, 'First')).toContainText('an answer was promised');
+  await row(page, 'First').click(); await expect(page.locator('[data-mx-state]')).toContainText('An answer was promised');
   await send(true);
   await expect(page.locator('#mx-subj')).toHaveText('Second');
   await expect(page.locator('[data-mn]')).toContainText('“First”: sent.');

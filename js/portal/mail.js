@@ -13,7 +13,7 @@ import { sideButton, bindSide } from './mail-side.js';
 import { step, finished, wentFrom, nextLine, bindNext } from './mail-next.js';
 import { threads } from './mail-threads.js';
 import { orderBadge } from './costs.js';
-import { renderPendingCopies, compose as openComposer, currentOffer, offerText, draftList, loadDrafts, isOffer, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
+import { renderPendingCopies, compose as openComposer, currentOffer, offerText, draftList, loadDrafts, holdReply, settleReply, isOffer, openAttachment, fileBadge, fmtSize, MI, loadBoxes } from './mail-compose.js';
 import { drafts, draftsOf } from './mail-drafts.js';
 import { bulkRules, bulkSync, bulkBind, bulkBusy, bulkHead, bulkBar, bulkRow } from './mail-bulk.js';
 import { strip, bindStrip, returnTo } from './mail-crm.js';
@@ -101,7 +101,7 @@ const resumeBtn = (cls = 'btn btn-sm btn-ghost') => { const n = drafts().length;
 const draftMark = (t) => (draftsNow.length && draftsOf(t.ms.map((m) => m.id), draftsNow).length ? `<span class="mx-pill is-draft" data-mx-draft>${tr('Draft')}</span>` : '');
 let rowsNow = [], draftsNow = []; // the conversations and the drafts of the last drawing
 // An answer sent from the open conversation finishes it, when it leaves the list with that (mail-next.js decides).
-document.addEventListener('mx:sent', (e) => { const t = e.detail.thread && e.detail.thread === drawnFor && rowsNow.find((x) => x.id === drawnFor); if (t) finished(t, tr('“{subject}”: sent.', { subject: t.subject || tr('(no subject)') })); });
+document.addEventListener('mx:sent', (e) => { const t = e.detail.thread && e.detail.thread === drawnFor && rowsNow.find((x) => x.id === drawnFor); if (t) finished(t, tr(e.detail.ours ? '“{subject}”: sent, still waiting for us.' : '“{subject}”: sent.', { subject: t.subject || tr('(no subject)') }), vs.queue === 'us' && !vs.q); });
 document.addEventListener('mx:draft', () => {
   draftsNow = drafts(); const n = draftsNow.length;
   $$('[data-mx-resume]').forEach((b) => { b.hidden = !n; $('[data-mx-drafts-n]', b).textContent = n; });
@@ -487,7 +487,7 @@ function pane(t, projects) {
     <p class="mx-proj" data-mx-order hidden></p>
     ${made && t.projects.includes(made.id) ? `<form class="mx-made" data-mx-made><label for="mx-made-name">${esc(tr('Project {ref} started. Its name:', { ref: made.ref }))}</label><input id="mx-made-name" name="name" maxlength="200" required value="${esc(made.editName ?? made.name)}" ${made.saving ? 'readonly' : ''}><button class="btn btn-sm" type="submit" ${made.saving ? 'disabled' : ''}>${tr('Save')}</button></form>` : ''}
     <div class="mx-acts" role="toolbar" aria-label="${esc(tr('Actions'))}">
-      ${[['reply', 'Reply', MI.reply, 'btn btn-sm'], ['replyAll', 'Reply all', MI.replyAll], ['forward', 'Forward', MI.forward]].map(([k, l, ic, cls = 'btn btn-sm btn-ghost']) => `<button type="button" class="${cls}" data-mx-act="${k}" aria-label="${esc(tr(l))}" title="${esc(tr(l))}">${ic}<span aria-hidden="true">${tr(l)}</span></button>`).join('')}
+      ${[['reply', 'Reply', MI.reply, 'btn btn-sm'], ['replyAll', 'Reply all', MI.replyAll], ['forward', 'Forward', MI.forward]].map(([k, l, ic, cls = 'btn btn-sm btn-ghost']) => `<button type="button" class="${cls}" data-mx-act="${k}" ${k === 'forward' ? 'data-mx-key="f"' : ''} aria-label="${esc(tr(l))}" title="${esc(tr(l))} (${{ reply: 'R', replyAll: 'A', forward: 'F' }[k]})">${ic}<span aria-hidden="true">${tr(l)}</span></button>`).join('')}
       ${canSpam(t) ? `<button type="button" class="btn btn-sm btn-ghost" data-mx-spam aria-label="${esc(tr('Spam'))}" title="${esc(tr('Spam: this email and every other one from {who}', { who: t.sender.from_addr }))}">${MI.spam}<span aria-hidden="true">${tr('Spam')}</span></button>` : ''}
       <details class="mx-more"><summary class="icon-btn" aria-label="${esc(tr('More'))}" title="${esc(tr('More'))}">${ICON.more}</summary>
         <div class="mx-more-m">
@@ -501,6 +501,7 @@ function pane(t, projects) {
     </div>
     <p class="mx-replying" data-mx-replying role="status" hidden></p>
     <div class="mx-msgs">${t.ms.map((m, i) => msgHtml(m, shown(m, i), t)).join('')}</div>
+    <div class="mw-draft" data-mw-draft hidden></div>
   </article>`;
 }
 
@@ -622,6 +623,7 @@ export async function mailView(app, switcher) {
       ${accounts.length > 1 ? `<div class="mx-accounts" role="group" aria-label="${esc(tr('Mailbox'))}">${boxesSeg.map(([v, l]) => item('account', v, (inAllMail || !!vs.q) && vs.account === v, l)).join('')}</div>` : ''}</div></div>`;
   const filters = vs.queue !== 'all' && !vs.q ? (vs.queue === 'us' ? seg('who', [['mine', tr('Mine')], ['free', tr('Nobody’s')], ['all', tr('Everyone')]], tr('Whose')) : '')
     : `<div class="mx-toggles">${toggle('unread', tr('Unread'), nUnread)}${toggle('mine', tr('Mine'), nMine)}${vs.unread || vs.mine || (vs.account && accounts.length > 1) ? `<button type="button" class="linkish" data-mx-reset title="${esc(tr('Clear all filters'))}">${tr('Clear')}</button>` : ''}</div>`;
+  holdReply(); // an answer being written under the conversation outlives the drawing
   app.innerHTML = `
     <div class="container-wide section-tight mx${sel ? ' is-reading' : ''}${denseClass()}" data-mx>
       <div class="mx-head"><h1 class="app-h1 mx-h1">${tr('Email')}</h1>
@@ -720,7 +722,7 @@ export async function mailView(app, switcher) {
       if (location.hash !== a.getAttribute('href')) history.pushState({ mx: 1 }, '', a.getAttribute('href'));
       const t = all.find((x) => x.id === a.dataset.thread);
       $$('.mx-row', app).forEach((r) => { r.classList.toggle('is-sel', r === a); if (r === a) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
-      $('[data-mx-read]', app).innerHTML = pane(t, projects);
+      holdReply(); $('[data-mx-read]', app).innerHTML = pane(t, projects);
       $('[data-mx]', app).classList.add('is-reading');
       drawnFor = t.id;
       bindPane(t);
@@ -760,7 +762,7 @@ export async function mailView(app, switcher) {
   async function openConv(id) { history.replaceState(history.state, '', `#/mail/${id}`); await again(); $('#mx-subj', app)?.focus({ preventScroll: true }); if (matchMedia('(max-width:1099px)').matches) scrollTo(0, 0); }
   function bindPane(t) {
     const read = $('[data-mx-read]', app);
-    clearInterval(replyTimer);
+    clearInterval(replyTimer); settleReply(t);
     if (!t) { bindSide(read, null); bindNext(read, openConv); return; }
     // Opening a conversation reads it, for me only (0061); the list shows it at once, without a redraw.
     const fresh = t.ms.filter((m) => m.unread);
