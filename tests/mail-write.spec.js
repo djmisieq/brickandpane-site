@@ -105,7 +105,7 @@ test('write: Ctrl Enter checks, Ctrl Enter sends; holding it or a double click n
   await expect(page.locator('[data-mx-review-step]')).toBeVisible(); expect(await sent(page)).toHaveLength(0);
   await expect(page.locator('.mx-rv-text')).toContainText('Thank you, we will write tomorrow.'); await expect(page.locator('[data-ma-us]')).toBeFocused();
   await page.keyboard.press('Escape'); await expect(text(page)).toBeFocused();
-  await page.locator('[data-mx-review]').dblclick(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); await page.waitForTimeout(400); expect(await sent(page)).toHaveLength(0);
+  await page.locator('[data-mx-review]').dblclick(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); await page.waitForTimeout(700); /* the keys send only after half a second on the check screen */ expect(await sent(page)).toHaveLength(0);
   await page.locator('[data-ma-us]').focus(); await page.keyboard.press('ArrowLeft'); await expect(page.locator('[data-mx-fullreply]')).toBeChecked();
   await page.keyboard.press('Control+Enter'); await expect(c(page)).toHaveCount(0);
   const [m, ...rest] = await sent(page); expect(rest).toHaveLength(0);
