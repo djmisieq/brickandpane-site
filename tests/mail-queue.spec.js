@@ -124,7 +124,8 @@ test('mail queue: mine, nobody’s and everyone’s; the project, its stage and 
   const ref = await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); const p = s.projects.find((x) => !['completed', 'closed', 'on_hold'].includes(x.stage)); p.assignee_id = 'u-kate'; s.additionalProjectOwners = { [p.id]: 'u-tom' }; s.mail[0].project_id = p.id; localStorage.setItem(k, JSON.stringify(s)); return p.ref; }, KEY);
   await page.goto('about:blank'); await page.goto('/admin.html#/mail');
   await expect(row(page, 'On my project').locator('.mx-ptag')).toContainText(`${ref} · `);
-  await expect(row(page, 'On my project').locator('.mx-who .avatar')).toHaveCount(2);
+  await expect(row(page, 'On my project').locator('.mx-who .avatar')).toHaveCount(1); // Kate
+  await expect(row(page, 'On my project').locator('.mx-who .mx-me')).toHaveText('me'); // and me
   await page.locator('[data-mx-who="mine"]').click();
   await expect(page.locator('.mx-row-subj')).toHaveText(['On my project']);
   await page.locator('[data-mx-who="free"]').click();

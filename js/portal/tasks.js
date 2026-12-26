@@ -30,6 +30,15 @@ export const nextWorkday = () => { let n = 1; for (;;) { const d = new Date(Date
 export const taskLate = (t) => !t.done_at && t.due_on && t.due_on < isoDay(0);
 export const taskDue = (t) => !t.done_at && t.due_on && t.due_on <= isoDay(0);
 
+// A task made from an email carries its number at the end of its note: [email:ID], or [email:ID word] when the note is what
+// a colleague wrote while handing the email over (mail-follow.js). Shown as a link, never as text.
+const MARK = /\s*\[email:([^\]\s]+)( word)?\]\s*$/;
+export const mailOf = (t) => (String(t?.note || '').match(MARK) || [])[1] || null;
+export const isWord = (t) => !!(String(t?.note || '').match(MARK) || [])[2];
+export const plainNote = (s) => String(s || '').replace(MARK, '');
+export const taskNote = (t) => plainNote(t?.note);
+export const withMail = (text, id, word = false) => `${String(text || '').slice(0, 3800)}\n[email:${id}${word ? ' word' : ''}]`;
+
 export async function loadTasks(where) { return store.listTasks ? store.listTasks(where).catch(() => null) : null; }
 
 // opts.project: the project's ref and name, shown when the list mixes projects (My work).
@@ -41,7 +50,8 @@ export function item(t, staff, opts = {}) {
     <label class="task-check"><input type="checkbox" data-task-done ${t.done_at ? 'checked' : ''} aria-label="${esc(tr('Done: {task}', { task: t.title }))}"><span><strong>${esc(taskTitle(t))}</strong>${t.rule_id ? ` <span class="tag tag-auto" title="${esc(tr('Made by an automation rule'))}">${tr('auto')}</span>` : ''}
       <span class="note">${esc(tr(KINDS[t.kind] || 'Task'))}${when ? ` · ${esc(when)}` : ''}${who ? ` · ${esc(who)}` : ''}</span>
       ${opts.project ? `<a class="note task-proj" href="${esc(opts.href)}">${esc(opts.project)}</a>` : ''}
-      ${t.note ? `<span class="note task-note">${esc(t.note)}</span>` : ''}</span></label>
+      ${taskNote(t) ? `<span class="note task-note">${esc(taskNote(t))}</span>` : ''}
+      ${mailOf(t) ? `<a class="note task-proj task-mail" href="#/mail/${esc(mailOf(t))}">${tr('Open the email')}</a>` : ''}</span></label>
     <button type="button" class="q-icon" data-task-del aria-label="${esc(tr('Delete task: {task}', { task: t.title }))}" title="${esc(tr('Delete task'))}">×</button>
     ${checklist(t)}
     ${t.done_at ? '' : `<details class="task-edit"><summary class="note">${tr('Change')}</summary><form class="task-form" data-task-edit novalidate>

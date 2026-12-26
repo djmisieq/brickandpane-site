@@ -122,11 +122,11 @@ test('mail bulk: on a project by typing; Undo gives back each email’s own plac
   expect(await db(page, 'return s.mail.map((m) => [m.id, m.project_id, !!m.auto_off])')).toEqual(before);
 });
 
-test('mail bulk: handed to a person, me first; they hear once about a conversation; Undo', async ({ page }) => {
+test('mail bulk: handed to a person, colleagues first; they hear once about a conversation; Undo', async ({ page }) => {
   await start(page, [{ subject: 'Doors', who: 'a@example.com', h: 30 }, { subject: 'Re: Doors', who: 'a@example.com', h: 29, assignee_id: 'u-tom', in_reply_to: '<q-0@demo>' }, { subject: 'Re: Doors', who: 'a@example.com', h: 28, in_reply_to: '<q-1@demo>' }, { subject: 'Windows', h: 27 }]);
   await tick(page, 'Doors', 'Windows');
   await act(page, 'owner').click();
-  await expect(page.locator('dialog.mxp .mxp-o').first()).toContainText('(me)');
+  await expect(page.locator('dialog.mxp .mxp-o').first()).toContainText('Kate Nowak'); await expect(page.locator('dialog.mxp .mxp-o').nth(1)).toContainText('(me)'); // for oneself there is "Take it" (T)
   await page.locator('dialog.mxp .mxp-o', { hasText: 'Kate' }).click();
   await expect(toast(page)).toContainText('answers 2 conversations now and has been told.');
   await expect(page.locator('.mx-list .mx-who', { hasText: 'Kate' })).toHaveCount(2);
@@ -229,7 +229,7 @@ test('mail bulk: one row without opening it: closed, mine, put off, on a project
   await expect(page.locator('.mx-row-subj').first()).toHaveText('Two');
   await press('Two', 'me');
   await expect(toast(page)).toContainText('1 conversation is yours to answer.');
-  await expect(li(page, 'Two').locator('.mx-who')).toContainText('Tom');
+  await expect(li(page, 'Two').locator('.mx-who')).toHaveText('me');
   await expect(li(page, 'Two').locator('[data-mx-quick="me"]')).toHaveCount(0); // mine already
   await press('Three', 'later');
   await page.locator('[data-mxp-day="1"]').click();
