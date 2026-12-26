@@ -274,8 +274,8 @@ function bind(c) {
         }
         case 'kind': {
           const kind = b.dataset.kind, dom = kind === 'supplier' && domain(c.addr), match = dom ? `@${dom}` : c.addr;
-          await store.addMailContact({ match, kind, label: (facts.company?.name || (dom ? '' : c.name) || '').slice(0, 120), project_id: null });
-          toast(tr(kind === 'supplier' ? 'Marked as a supplier: {who}' : kind === 'client' ? 'Marked as a client: {who}' : 'Marked as other: {who}', { who: match }), { tone: 'ok', undo: undo(async () => { const x = (await store.listMailContacts()).find((y) => y.match === match); if (x) await store.deleteMailContact(x.id); }) });
+          const id = await store.addMailContact({ match, kind, label: (facts.company?.name || (dom ? '' : c.name) || '').slice(0, 120), project_id: null });
+          toast(tr(kind === 'supplier' ? 'Marked as a supplier: {who}' : kind === 'client' ? 'Marked as a client: {who}' : 'Marked as other: {who}', { who: match }), { tone: 'ok', undo: undo(() => store.deleteMailContact(id)) });
           await o.again(); break;
         }
         default:

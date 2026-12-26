@@ -34,7 +34,11 @@ async function render(fromStore = false) {
     place = at;
   }
   const app = page;
-  user = await store.getUser();
+  try { user = await store.getUser(); } catch (err) {
+    // No connection is not a sign-out: what is on the screen stays; an empty page says why.
+    if (!fromStore) { app.innerHTML = `<div class="container section-tight"><p class="callout tone-danger" role="alert">${esc(tr(err.message))} <button type="button" class="btn btn-sm btn-ghost" data-retry>${tr('Try again')}</button></p></div>`; app.querySelector('[data-retry]').addEventListener('click', () => render()); }
+    return;
+  }
   if (!user) { location.href = `login.html?next=${encodeURIComponent('portal.html' + (/^#\/[\w/-]*$/.test(location.hash) ? location.hash : ''))}`; return; }
   // Once per visit, before the new-project form reads the list.
   await (listSynced ||= store.syncList ? store.syncList() : Promise.resolve(0));

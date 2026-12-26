@@ -26,7 +26,10 @@ export const bulkBusy = () => jobs > 0; // the list is drawn once, after the las
 // that went through, so Undo is right also when the rest failed.
 const each = (ts) => ts.map((t) => [t]);
 const some = (n) => (ts) => Array.from({ length: Math.ceil(ts.length / n) }, (_, i) => ts.slice(i * n, (i + 1) * n)); // one call takes many
-const fileOn = async (ts, p, did) => { const was = whereNow(ts).filter((r) => r.project_id !== p.id), ids = new Set(was.map((r) => r.id)); if (!was.length) return; await store.fileMail(goesTo(ts, p).filter((r) => ids.has(r.id))); did(() => store.fileMail(was)); };
+// The server takes a hundred emails in one request. Each hundred has its own way back at once: when the second one fails,
+// Undo still covers the first (it was changed, and nothing on the screen said so).
+const parts = async (list, go) => { for (const x of some(100)(list)) await go(x); };
+const fileOn = (ts, p, did) => { const to = new Map(goesTo(ts, p).map((r) => [r.id, r])); return parts(whereNow(ts).filter((r) => r.project_id !== p.id), async (was) => { await store.fileMail(was.map((r) => to.get(r.id))); did(() => store.fileMail(was)); }); };
 const outside = (t) => (t.sender ? t.sender.from_addr.toLowerCase() : '');
 const group = (list, key) => [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map()).values()];
 const ACTS = {
@@ -63,11 +66,11 @@ const ACTS = {
   },
   archive: {
     can: (t) => !t.archived && !t.spam, why: 'in the archive already, or in Spam', said: (n) => tr('{n} conversations archived in the CRM. Nothing moves in Zimbra.', { n }),
-    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.archived_at).map((m) => m.id)); await store.archiveMail(ids, true); did(() => store.archiveMail(ids, false)); },
+    units: some(25), run: (ts, _, did) => parts(ts.flatMap((t) => t.ms.filter((m) => !m.archived_at).map((m) => m.id)), async (ids) => { await store.archiveMail(ids, true); did(() => store.archiveMail(ids, false)); }),
   },
   hide: {
     can: (t) => !t.projects.length && !t.dismissed && !t.spam, why: 'on a project, or hidden already', said: (n) => tr('{n} conversations are not for the CRM: hidden from the queues, still in All email.', { n }),
-    units: some(25), run: async (ts, _, did) => { const ids = ts.flatMap((t) => t.ms.filter((m) => !m.dismissed).map((m) => m.id)); await store.dismissMail(ids, true); did(() => store.dismissMail(ids, false)); },
+    units: some(25), run: (ts, _, did) => parts(ts.flatMap((t) => t.ms.filter((m) => !m.dismissed).map((m) => m.id)), async (ids) => { await store.dismissMail(ids, true); did(() => store.dismissMail(ids, false)); }),
   },
   // Who the sender is: a supplier with the whole company, the others by the address.
   kind: {

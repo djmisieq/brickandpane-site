@@ -2983,3 +2983,44 @@ test('mail_extras (0104): one answer says what the separate questions said; a pr
   await as(S); assert.equal((await db.query('select id from public.mail_messages where id = $1', [c.id])).rows.length, 0); assert.equal(await ask(), null);
   await db.exec('reset role; set role anon'); await fails('select public.mail_extras($1)', [[a.id]]);
 });
+
+test('Email: what a click changes and its Undo, by the staff role (round 5): contacts, archive, hide, filing, a free owner, tasks, bookings, people', async () => {
+  const { mail, db, as, fails } = await queue(), one = async (sql, p) => (await db.query(sql, p)).rows;
+  const kate = '66666666-6666-6666-6666-666666666666';
+  await db.exec(`reset role; insert into auth.users (id, email) values ('${kate}', 'kate@brickandpane.co.uk')`); await db.query("update public.profiles set role = 'staff' where id = $1", [kate]);
+  const P = (await one("insert into public.projects (name, owner_id, assignee_id) values ('House', $1, $2) returning id", [A, S]))[0].id;
+  const a = await mail({ at: '2026-06-02T10:00:00Z' }), b = await mail({ at: '2026-06-03T10:00:00Z', from: 'two@home.test' }), ids = [a.id, b.id];
+  await db.query('update public.mail_messages set assignee_id = $2, auto_off = true where id = $1', [b.id, kate]);
+  const look = async () => (await one('select id, project_id, auto_off, dismissed, archived_at, assignee_id, handled_at, handled_by from public.mail_messages where id = any($1) order by sent_at', [ids]));
+  const was = await look();
+  await as(S);
+  const change = async (set, back) => { assert.equal((await one(`update public.mail_messages set ${set} where id = any($1) returning id`, [ids])).length, 2, set); for (const [sql, p] of back) await db.query(sql, p); assert.deepEqual(await look(), was, `Undo of ${set}`); };
+  await change('archived_at = now()', [['update public.mail_messages set archived_at = null where id = any($1)', [ids]]]);
+  await change('dismissed = true', [['update public.mail_messages set dismissed = false where id = any($1)', [ids]]]);
+  await change(`handled_at = now(), handled_by = '${S}'`, [['update public.mail_messages set handled_at = null, handled_by = null where id = any($1)', [ids]]]);
+  // Back where each one was: one by the address, one taken off by hand.
+  await change(`project_id = '${P}', auto_off = false`, [['update public.mail_messages set project_id = null, auto_off = false where id = $1', [a.id]], ['update public.mail_messages set project_id = null, auto_off = true where id = $1', [b.id]]]);
+  // Opening a reply takes only what nobody has: the colleague keeps theirs.
+  assert.deepEqual((await one('update public.mail_messages set assignee_id = $2 where id = any($1) and assignee_id is null returning id', [ids, S])).map((r) => r.id), [a.id]);
+  assert.equal((await look())[1].assignee_id, kate);
+  await fails("update public.mail_messages set subject = 'x' where id = $1", [a.id]); await fails('delete from public.mail_messages where id = $1', [a.id]);
+  // A known contact: its kind, name and project, never the address itself; a removed one gives back no row.
+  const c = (await one("insert into public.mail_contacts (match, kind, label, project_id) values ('eve@home.test', 'client', 'Eve', $1) returning id", [P]))[0].id;
+  assert.equal((await one("update public.mail_contacts set kind = 'supplier', label = '', project_id = null where id = $1 returning id", [c])).length, 1);
+  await fails("update public.mail_contacts set match = 'x@home.test' where id = $1", [c]);
+  await db.query('delete from public.mail_contacts where id = $1', [c]); assert.equal((await one("update public.mail_contacts set kind = 'client' where id = $1 returning id", [c])).length, 0);
+  // A task and a booking, changed, put back, taken away.
+  const t = (await one("insert into public.tasks (title, kind, note, due_on, assignee_id, project_id, request_id, done_at, done_by) values ('Answer', 'task', '', current_date, $1, $2, null, null, null) returning id", [kate, P]))[0].id;
+  assert.equal((await one('update public.tasks set done_at = now(), done_by = $2 where id = $1 returning id', [t, S])).length, 1); assert.equal((await one("update public.tasks set title = 'x', project_id = null where id = $1 returning id", [t])).length, 1);
+  const k = (await one("insert into public.project_bookings (project_id, kind, starts_on, ends_on, crew_company_id, staff_id, note) values ($1, 'survey', '2027-01-04', '2027-01-04', null, $2, '') returning id", [P, S]))[0].id;
+  assert.equal((await one("update public.project_bookings set kind = 'delivery', starts_on = '2027-01-05', ends_on = '2027-01-05', crew_company_id = null, staff_id = null, note = 'n' where id = $1 returning id", [k])).length, 1);
+  for (const [table, id] of [['tasks', t], ['project_bookings', k]]) { await db.query(`delete from public.${table} where id = $1`, [id]); assert.equal((await one(`select id from public.${table} where id = $1`, [id])).length, 0); }
+  // The company of a sender, the person in it, and both taken back.
+  const co = (await one("insert into public.companies (name, kind, website) values ('Okna', 'supplier', 'okna.test') returning id"))[0].id, pe = (await one("insert into public.people (full_name, email, company_id) values ('Jan', 'jan@okna.test', $1) returning id", [co]))[0].id;
+  assert.equal((await one('update public.people set company_id = null where id = $1 returning id', [pe])).length, 1);
+  await db.query('delete from public.people where id = $1', [pe]); await db.query('delete from public.companies where id = $1', [co]); assert.equal((await one('select id from public.companies where id = $1', [co])).length, 0);
+  // A client can do none of it.
+  await as(C);
+  assert.equal((await one('update public.mail_messages set archived_at = now() where id = any($1) returning id', [ids])).length, 0);
+  await fails("insert into public.mail_contacts (match, kind) values ('z@home.test', 'client')"); await fails("insert into public.tasks (title) values ('x')");
+});
