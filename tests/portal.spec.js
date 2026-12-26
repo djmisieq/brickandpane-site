@@ -621,7 +621,7 @@ test('live mode offers only the sign-in providers switched on in Supabase', asyn
   await expect(page.locator('[data-demo]')).toBeHidden();
   await signup.locator('[data-provider="google"]').click();
   await expect(page).toHaveURL(/kgnjyyzjmyilorgaeabc\.supabase\.co\/auth\/v1\/authorize\?provider=google/);
-  expect(decodeURIComponent(page.url())).toContain('redirect_to=http://127.0.0.1:4173/portal.html');
+  expect(decodeURIComponent(page.url())).toContain(`redirect_to=${new URL('/portal.html', test.info().project.use.baseURL).href}`);
   await page.goto('/404.html'); // back on our origin to read what was stored before the redirect
   expect(await page.evaluate(() => localStorage.getItem('bp-oauth-account-type'))).toBe('homeowner');
 });
@@ -640,7 +640,7 @@ test('OAuth from a deep link returns to a URL without a fragment and keeps the r
     await page.locator(`[data-signin] [data-provider="${provider}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/auth/v1/authorize[?]provider=${provider}`));
     const redirect = new URL(page.url()).searchParams.get('redirect_to');
-    expect(redirect).toBe('http://127.0.0.1:4173/admin.html');
+    expect(redirect).toBe(new URL('/admin.html', test.info().project.use.baseURL).href);
     await page.goto('/404.html');
     expect(JSON.parse(await page.evaluate(() => localStorage.getItem('bp-auth-return')))).toMatchObject({ path: '/admin.html', hash: '#/enquiries' });
   }
