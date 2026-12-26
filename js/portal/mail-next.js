@@ -58,5 +58,5 @@ export function bindNext(root, open) {
   $('[data-mn-next]', root)?.addEventListener('click', (e) => open(e.currentTarget.dataset.mnNext));
   $('[data-mn-how]', root)?.addEventListener('click', (e) => { const on = e.currentTarget.dataset.mnHow === 'next', to = note.next?.id; keep(on); if (on && to) open(to); else e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'mn-ok', textContent: tr(on ? 'The next one opens by itself from now on.' : 'From now on it stays open.') })); });
 }
-// A double click, or E held down, must not finish the conversation that has just come under the hand as well.
-document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn]')) { e.preventDefault(); e.stopPropagation(); } }, true);
+// A double click, or E held down, must not finish the conversation that has just come under the hand as well. Answering it at once is fine.
+document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn], [data-mx-act], [data-mx-do]')) { e.preventDefault(); e.stopPropagation(); } }, true);
