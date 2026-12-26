@@ -20,7 +20,8 @@ const memo = new Map();
 const cached = (key, ms, read) => { const hit = memo.get(key); if (hit && Date.now() - hit.at < ms) return hit.p.then((x) => (Array.isArray(x) ? x.slice() : x)); const p = read(); memo.set(key, { at: Date.now(), p }); p.catch(() => memo.delete(key)); return p.then((x) => (Array.isArray(x) ? x.slice() : x)); };
 const forget = (...keys) => keys.forEach((k) => memo.delete(k));
 const listeners = new Set();
-const emit = () => listeners.forEach((cb) => cb());
+let gen = 0; // counts the changes, here and from the server: an answer from before a change is not shared after it
+const emit = () => { gen += 1; listeners.forEach((cb) => cb()); };
 // Who is writing a reply (0084): its own listeners, so a colleague's open reply never redraws the page.
 const penListeners = new Set();
 let channel = null, dropped = false;
@@ -365,31 +366,9 @@ export const store = {
     const rows = (await Promise.all(Array.from({ length: Math.ceil(want / 1000) }, (_, i) => sb.rpc('mail_list', { pid, unassigned, lim: want }).range(i * 1000, i * 1000 + 999).then(ok)))).flatMap((x) => x || []);
     // Whoever waits for us stays on the list however old the email is (0078): the list itself holds the newest ones.
     if (!pid && !unassigned && rows.length >= want) { const have = new Set(rows.map((m) => m.id)); (await every(() => sb.rpc('mail_waiting'))).forEach((m) => { if (!have.has(m.id)) rows.push(m); }); }
-    // Whose move each conversation is (0078). Before the migration there is no answer and the screen goes by who wrote last.
-    // Asked in parts: one answer of the server holds 1000 rows at most.
-    const parts = Array.from({ length: Math.ceil(rows.length / 800) }, (_, i) => rows.slice(i * 800, (i + 1) * 800).map((m) => m.id));
-    const statesP = Promise.all(parts.map((ids) => sb.rpc('mail_states', { ids }).then(ok))).then((all) => new Map(all.flatMap((r) => r || []).map((s) => [s.message_id, s])));
-    // The CRM's own state of each email (0053, 0061) and who has read it; the team inbox needs both (C1, C5).
-    const ids = rows.map((m) => m.id), extra = new Map(), reads = new Map(), boxes = new Map();
-    const { data: { user } } = await authUser();
-    // What is in Spam (0081). Asked apart: without the migration only this answer is empty, the newest 1000 are enough.
-    const spamP = pid ? [] : sb.from('mail_messages').select('id, spam_at').not('spam_at', 'is', null).order('spam_at', { ascending: false }).limit(1000).then(({ data }) => data || []);
-    // Reminders a person set (0089): a few rows. Without the migration there are none.
-    const remindP = pid ? [] : sb.from('mail_threads').select('id, remind_at').not('remind_at', 'is', null).limit(1000).then(({ data }) => data || []);
-    // All parts at once (audit 24.12.2026: one after another made the list wait for ten answers in a row).
-    await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
-      const part = ids.slice(i * 100, (i + 1) * 100);
-      const [x, r, b] = await Promise.all([
-        sb.from('mail_messages').select('id, handled_at, handled_by, assignee_id, seen_in_mailbox, answered_in_mailbox, in_mailbox, archived_at, auto_off, reply_to_addrs').in('id', part).then(ok).then((d) => d || []),
-        sb.from('mail_reads').select('message_id, user_id, read_at').in('message_id', part).then(({ data }) => data || []),
-        sb.from('mail_message_boxes').select('message_id, folder, account:mail_accounts(address)').in('message_id', part).then(({ data }) => data || []), // 0066
-      ]);
-      b.forEach((m) => boxes.set(m.message_id, [...(boxes.get(m.message_id) || []), { account: String(m.account?.address || '').toLowerCase(), folder: m.folder }]));
-      x.forEach((m) => extra.set(m.id, m));
-      r.forEach((m) => reads.set(m.message_id, [...(reads.get(m.message_id) || []), m]));
-    }));
-    const states = await statesP, spam = new Map((await spamP).map((m) => [m.id, m.spam_at]));
-    const remind = new Map((await remindP).map((x) => [x.id, x.remind_at])); states.forEach((x) => { x.remind_at = remind.get(x.thread_id) || null; });
+    // The CRM's own state of each email, who read it, its mailboxes, whose move it is and the reminder: one answer (0104).
+    const [extras, { data: { user } }] = await Promise.all([rows.length ? sb.rpc('mail_extras', { ids: rows.map((m) => m.id) }).then(ok) : [], authUser()]);
+    const extra = new Map((extras || []).map((m) => [m.id, m]));
     const from0061 = Date.parse('2026-11-29T14:00:00Z'); // mail_read_from(): emails the CRM had before 0061 count as read
     // Direction from the mailbox and the folder (BP-MAIL-01): older rows marked every mail from @brickandpane.co.uk as
     // outgoing, so a colleague's mail in contact@'s INBOX showed only under Sent and Reply went to contact@ itself.
@@ -399,13 +378,13 @@ export const store = {
       const ours = (a) => String(a || '').toLowerCase().endsWith('@brickandpane.co.uk');
       const colleague = ours(from) && from !== box, external = [...(m.to_addrs || []), ...(m.cc_addrs || [])].some((a) => !ours(a));
       const out = from === box || m.folder === 'CRM' || /sent|wys[lł]ane/i.test(m.folder || '') || (colleague && external);
-      const e = extra.get(m.id) || {}, rd = reads.get(m.id) || [];
+      const e = extra.get(m.id) || {}, rd = e.readers || [], state = e.state || null;
       return {
-        ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: states.get(m.id)?.thread_id || null, queue: states.get(m.id) || null,
+        ...m, direction: out ? 'out' : 'in', internal: !out && colleague, thread_id: state?.thread_id || null, queue: state,
         handled_at: e.handled_at || null, handled_by: e.handled_by || null, assignee_id: e.assignee_id || null,
-        spam_at: spam.get(m.id) || null, archived_at: e.archived_at || null, auto_off: !!e.auto_off, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
-        readers: rd.map((x) => x.user_id), boxes: boxes.get(m.id) || [], reply_to_addrs: e.reply_to_addrs || [],
-        unread: !out && !rd.some((x) => x.user_id === user?.id) && Date.parse(m.sent_at || 0) >= from0061,
+        spam_at: e.spam_at || null, archived_at: e.archived_at || null, auto_off: !!e.auto_off, seen_in_mailbox: e.seen_in_mailbox ?? null, answered_in_mailbox: e.answered_in_mailbox ?? null, in_mailbox: e.in_mailbox ?? null,
+        readers: rd, boxes: (e.boxes || []).map((b) => ({ account: b.account || '', folder: b.folder })), reply_to_addrs: e.reply_to_addrs || [],
+        unread: !out && !rd.includes(user?.id) && Date.parse(m.sent_at || 0) >= from0061,
       };
     });
   },
@@ -833,3 +812,21 @@ store.flushQueue = async () => {
 addEventListener('online', () => store.flushQueue());
 if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 
+// One question, one request (26.12.2026: opening Email read the same list three times over). Parts of the screen that ask
+// for the same thing within three seconds share the answer, each with a copy of its own; any change in between, made here
+// or announced by the server, asks again.
+const shared = new Map();
+['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts'].forEach((name) => {
+  const read = store[name].bind(store);
+  store[name] = (...args) => {
+    const key = `${name} ${JSON.stringify(args)}`, hit = shared.get(key);
+    if (hit && hit.gen === gen && Date.now() - hit.at < 3000) return hit.p.then((x) => structuredClone(x));
+    const p = read(...args); shared.set(key, { gen, at: Date.now(), p }); p.catch(() => { if (shared.get(key)?.p === p) shared.delete(key); });
+    return p.then((x) => structuredClone(x));
+  };
+});
+const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^search/;
+Object.keys(store).filter((name) => typeof store[name] === 'function' && !READS.test(name)).forEach((name) => {
+  const write = store[name].bind(store);
+  store[name] = (...args) => { gen += 1; const r = write(...args); r?.finally?.(() => { gen += 1; }).catch(() => {}); return r; };
+});

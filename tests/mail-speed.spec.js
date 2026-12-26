@@ -1,0 +1,60 @@
+// Opening Email asks the server once for each thing (26.12.2026: it asked for the same list three times, in parts of a hundred).
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The store is the same on every size');
+  await page.route('**/js/portal/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = '';" }));
+  await page.goto('/login.html');
+});
+
+const run = (page) => page.evaluate(async () => {
+  const calls = {}, me = 'u1'; let handled = null;
+  const count = (k) => { calls[k] = (calls[k] || 0) + 1; };
+  const rows = Array.from({ length: 450 }, (_, i) => ({ id: `m${i}`, account: 'contact@brickandpane.co.uk', folder: 'INBOX', from_addr: 'client@example.test', to_addrs: ['contact@brickandpane.co.uk'], cc_addrs: [], subject: 'Doors', sent_at: '2026-12-20T10:00:00Z' }));
+  const answer = (data) => { const p = Promise.resolve({ data, error: null }); p.range = () => p; return p; };
+  const table = (name) => { const q = { then: (a, b) => { count(name); return Promise.resolve({ data: [], error: null }).then(a, b); } }; ['select', 'update', 'eq', 'in', 'is', 'not', 'order', 'limit', 'maybeSingle', 'single', 'insert'].forEach((k) => { q[k] = (v) => { if (k === 'update' && 'handled_at' in v) handled = v.handled_at; return q; }; }); return q; };
+  const user = { id: me };
+  window.supabase = { createClient: () => ({
+    auth: { onAuthStateChange() {}, getUser: async () => ({ data: { user } }), getSession: async () => ({ data: { session: { user } } }) },
+    from: table,
+    rpc: (name, args) => {
+      count(name);
+      if (name === 'mail_list') return answer(rows);
+      if (name === 'mail_extras') return answer(args.ids.map((id) => ({ id, handled_at: handled, assignee_id: id === 'm1' ? me : null, readers: id === 'm2' ? [me] : null, boxes: id === 'm3' ? [{ account: 'kate@brickandpane.co.uk', folder: 'INBOX' }] : null, spam_at: null, state: id === 'm4' ? { message_id: id, thread_id: 't4', ball: 'us', reason: 'new', remind_at: '2027-01-02T09:00:00Z' } : null })));
+      return answer(null);
+    },
+  }) };
+  const { store } = await import('/js/portal/store-supabase.js');
+  const [a, b, c] = await Promise.all([store.listMail({ lim: 500 }), store.listMail({ lim: 500 }), store.listMail({ lim: 500 })]);
+  a[0].subject = 'Changed by one screen';
+  const first = { ...calls };
+  await store.setMailAssignee(['m0'], me);
+  await store.listMail({ lim: 500 });
+  return { first, after: { ...calls }, n: a.length, own: b[0].subject === 'Doors' && c[0].subject === 'Doors',
+    assignee: b[1].assignee_id, unread: [b[1].unread, b[2].unread], boxes: b[3].boxes, thread: b[4].thread_id, ball: b[4].queue.ball, remind: b[4].queue.remind_at, none: b[5].queue };
+});
+
+test('three parts of the screen share one answer, each with its own copy; a change asks again', async ({ page }) => {
+  const r = await run(page);
+  expect(r.n).toBe(450);
+  expect(r.first).toEqual({ mail_list: 1, mail_extras: 1 });
+  expect(r.own).toBe(true);
+  expect(r.after.mail_list).toBe(2);
+  expect(r.after.mail_extras).toBe(2);
+});
+
+test('the one answer gives each email its person, readers, mailboxes, turn and reminder', async ({ page }) => {
+  const r = await run(page);
+  expect(r).toMatchObject({ assignee: 'u1', unread: [true, false], boxes: [{ account: 'kate@brickandpane.co.uk', folder: 'INBOX' }], thread: 't4', ball: 'us', remind: '2027-01-02T09:00:00Z', none: null });
+});
+
+test('the CRM page names its scripts in the head, so they load at once', async ({ page }) => {
+  const missing = await page.evaluate(async () => {
+    const d = new DOMParser().parseFromString(await (await fetch('/admin.html')).text(), 'text/html');
+    const named = [...d.querySelectorAll('link[rel=modulepreload]')].map((l) => l.getAttribute('href'));
+    const gone = []; for (const h of named) if (!(await fetch(`/${h}`)).ok) gone.push(h);
+    return { n: named.length, gone, store: named.includes('js/portal/store-supabase.js'), mail: named.includes('js/portal/mail.js') };
+  });
+  expect(missing).toMatchObject({ gone: [], store: true, mail: true });
+  expect(missing.n).toBeGreaterThan(25);
+});

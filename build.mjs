@@ -31,6 +31,9 @@ const appHead = (root, cf) => `<meta http-equiv="Content-Security-Policy" conten
 <script src="${root}js/portal/frame.js"></script>
 <script src="${root}js/vendor/supabase-js-2.45.4.js" defer></script>
 `;
+// The CRM's modules are named in the head, so the browser fetches them all at once instead of finding them one import
+// after another (26.12.2026). The live store is imported only once store.js runs, so it is added by hand.
+const crmModules = () => { const seen = new Set(), go = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of read(`./js/portal/${f}`).matchAll(/^(?:import|export)[^'"]*from '\.\/([\w-]+\.js)';/gm)) go(m[1]); }; go('admin.js'); go('store-supabase.js'); return [...seen]; };
 const url = (p) => new URL(p, import.meta.url);
 const read = (p) => readFileSync(url(p), 'utf8');
 const layout = read('./src/partials/layout.html');
@@ -220,7 +223,7 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       .replace('{{alternates}}', alternates)
       .replace('{{skip}}', L.skip)
       .replace('{{base}}', meta.base ? `<base href="${meta.base}">\n` : '')
-      .replace('{{head}}', () => (meta.head || '') + (file === 'admin.html' ? `<link rel="stylesheet" href="${L.root}css/crm.css">\n` : '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
+      .replace('{{head}}', () => (meta.head || '') + (file === 'admin.html' ? `<link rel="stylesheet" href="${L.root}css/crm.css">\n${crmModules().map((f) => `<link rel="modulepreload" href="${L.root}js/portal/${f}">\n`).join('')}` : '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
       .replace('{{header}}', nav)
       .replace('{{footer}}', footer
         .replace('{{actionHref}}', meta.actionHref || L.actionHref)
