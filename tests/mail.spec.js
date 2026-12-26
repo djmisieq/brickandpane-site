@@ -250,7 +250,7 @@ test('mail client: Polish labels', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await expect(page.locator('[data-mx-queue="us"]')).toContainText('Czeka na nas');
   await allMail(page);
-  await expect(page.locator('[data-mx-folder="in"]')).toHaveText('Odebrane');
+  await expect(page.locator('[data-mx-folder="in"] .mx-it')).toHaveText('Odebrane');
   await page.locator('.mx-row', { hasText: 'Offer for frames' }).click();
   await expect(page.locator('.mx-acts [data-mx-act="forward"]')).toContainText('Przekaż dalej');
   await page.locator('.mx-acts [data-mx-act="reply"]').click();

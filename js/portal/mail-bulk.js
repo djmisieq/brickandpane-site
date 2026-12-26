@@ -151,8 +151,9 @@ const BAR = [['done', 'No reply needed', MI.done], ['later', 'Put off…', ICON.
 export const bulkBar = () => `<div class="mx-bulk" role="group" aria-label="${esc(tr('Selected conversations'))}" data-mx-bulkbar hidden>
     <strong class="mx-bulk-n" data-mx-bulk-n></strong><button type="button" class="icon-btn mx-bulk-x" data-mx-bulk-clear aria-label="${esc(tr('Clear the selection'))}" title="${esc(tr('Clear the selection'))} (Esc)">${MI.close}</button>
     <div class="mx-bulk-a">${BAR.map(([k, l, ic]) => `<button type="button" class="btn btn-sm btn-ghost" data-mx-bulk="${k}">${ic}<span>${tr(l)}</span></button>`).join('')}</div></div>`;
-export const bulkHead = (n) => `<div class="mx-lh"><label class="mx-lh-all"><input type="checkbox" data-mx-all><span>${tr('Select all')}</span></label><span class="mx-lh-n">${esc(tr('{n} conversations', { n }))}</span>
-    <button type="button" class="btn btn-sm btn-ghost mx-lh-pick" data-mx-pick></button><span class="visually-hidden" role="status" data-mx-said></span></div>`;
+// filters: what narrows this queue, or how many there are; view: the menu with the groups (mail-frame.js).
+export const bulkHead = (n, filters, view) => `<div class="mx-lh">${n ? `<label class="mx-lh-all" title="${esc(tr('Select all'))} (Ctrl A)"><input type="checkbox" data-mx-all><span>${tr('Select all')}</span></label>` : ''}<div class="mx-lh-f">${filters || `<span class="mx-lh-n">${n ? esc(tr('{n} conversations', { n })) : ''}</span>`}</div>
+    ${view}${n ? '<button type="button" class="btn btn-sm btn-ghost mx-lh-pick" data-mx-pick></button><span class="visually-hidden" role="status" data-mx-said></span>' : ''}</div>`;
 // On a row: the tick in place of the initials, the quick actions over the date (a computer) or "⋯" (a touch screen).
 // They join the Tab order only on the row that has the focus: 58 rows must not mean 300 stops.
 const quick = (t, me) => [rules.canDone(t) && ['done', 'No reply needed', MI.done], ACTS.later.can(t) && ['later', 'Put off…', ICON.clock], !t.spam && me && t.assignee !== me && ['me', 'Assign to me', MI.person], !t.spam && ['project', t.projects.length ? 'Move to project' : 'Pin to project', MI.pin]].filter(Boolean);
@@ -173,15 +174,19 @@ function paint() {
   $$('button', bar).forEach((b) => { b.disabled = busy; });
   if (!all) return;
   all.checked = n > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length;
+  // A group: all of it, a part, none; a folded one shows here that some of it is ticked.
+  $$('[data-mx-gck]', app).forEach((b) => { const ts = groupOf(b), on = ts.filter((t) => chosen.has(t.id)).length; b.checked = on > 0 && on === ts.length; b.indeterminate = on > 0 && on < ts.length; b.closest('.mx-gh').classList.toggle('is-picked', on > 0); });
   const pick = $('[data-mx-pick]', app), said = $('[data-mx-said]', app), text = n ? tr('Selected: {n}', { n }) : '';
   pick.textContent = tr(picking ? 'Cancel' : 'Select'); pick.setAttribute('aria-pressed', String(picking));
   if (said.textContent !== text) said.textContent = text;
 }
+const groupOf = (b) => ctx.groups.find((g) => g.key === b.dataset.mxGck)?.items || [];
 function clear() { chosen.clear(); picking = false; anchor = null; paint(); }
 const set = (id, on) => { if (on) chosen.add(id); else chosen.delete(id); anchor = id; paint(); };
 // From the last ticked row (or the open conversation) to this one.
 function range(id, on = true) {
-  const ids = ctx.shown.map((t) => t.id), to = ids.indexOf(id), a = [anchor, $('.mx-row.is-sel', ctx.app)?.dataset.thread].map((x) => ids.indexOf(x)).find((i) => i >= 0) ?? to;
+  const ids = $$('.mx-li', ctx.app).map((li) => li.dataset.li), to = ids.indexOf(id), // what is in sight: not the folded groups
+    a = [anchor, $('.mx-row.is-sel', ctx.app)?.dataset.thread].map((x) => ids.indexOf(x)).find((i) => i >= 0) ?? to;
   ids.slice(Math.min(a, to), Math.max(a, to) + 1).forEach((x) => { if (on) chosen.add(x); else chosen.delete(x); });
   anchor = ids[a]; paint();
 }
@@ -194,7 +199,7 @@ export function bulkSync(key, shown) {
   const on = shown.filter((t) => t.ms.some((m) => chosen.has(m.id)));
   chosen.clear(); on.forEach((t) => chosen.add(t.id));
   // The keyboard stays on the tick, the row's button or the bar, as mail.js does for the row itself.
-  const f = document.activeElement?.closest?.('.mx-li :is(input, button), .mx-lh :is(input, button), .mx-bulk button'), name = f?.getAttributeNames().find((x) => x.startsWith('data-mx-'));
+  const f = document.activeElement?.closest?.('.mx-li :is(input, button), .mx-lh :is(input, button), .mx-gh input, .mx-bulk button'), name = f?.getAttributeNames().find((x) => x.startsWith('data-mx-'));
   held = f && { li: f.closest('.mx-li')?.dataset.li, q: `[${name}="${CSS.escape(f.getAttribute(name))}"]` };
 }
 export function bulkBind(c) {
@@ -206,6 +211,7 @@ export function bulkBind(c) {
   if (!list) return;
   $('[data-mx-all]', app).addEventListener('change', (e) => { const on = e.target.checked; chosen.clear(); if (on) c.shown.forEach((t) => chosen.add(t.id)); paint(); });
   $('[data-mx-pick]', app).addEventListener('click', () => { if (picking) clear(); else { picking = true; paint(); } });
+  $$('[data-mx-gck]', app).forEach((b) => b.addEventListener('change', () => { groupOf(b).forEach((t) => { if (b.checked) chosen.add(t.id); else chosen.delete(t.id); }); anchor = null; paint(); }));
   // A press with Shift would select the text between the rows.
   list.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
   list.addEventListener('click', (e) => {
@@ -240,7 +246,7 @@ export function bulkBind(c) {
     const li = e.target.closest('.mx-li'); if (!li) return;
     if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); c.shown.forEach((t) => chosen.add(t.id)); paint(); }
     // Shift with an arrow takes the next row in too; mail.js moves the focus.
-    if (e.shiftKey && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const next = li[e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling']; [li, next].filter(Boolean).forEach((x) => chosen.add(x.dataset.li)); anchor ??= li.dataset.li; paint(); }
+    if (e.shiftKey && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const lis = $$('.mx-li', app), next = lis[lis.indexOf(li) + (e.key === 'ArrowDown' ? 1 : -1)]; [li, next].filter(Boolean).forEach((x) => chosen.add(x.dataset.li)); anchor ??= li.dataset.li; paint(); }
   }, true);
   if (held?.li) $(`.mx-li[data-li="${CSS.escape(held.li)}"]`, app)?.classList.add('is-keys'); // a hidden button takes no focus
   if (held) { const root = held.li ? $(`.mx-li[data-li="${CSS.escape(held.li)}"]`, app) : app, el = root && $(held.q, root); (el || (held.li && root && $('.mx-row', root)))?.focus({ preventScroll: true }); held = null; }

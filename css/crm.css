@@ -1513,17 +1513,13 @@ body.crm .col-h{min-width:0}
    conversation side by side; a tablet or a phone: the list, then the conversation full width with a way back.
    The composer is a panel on the right on a computer and a bottom sheet on a phone. ===== */
 body.crm .mx{--mx-gap:16px}
-body.crm .mx-head{align-items:flex-end;gap:12px;flex-wrap:wrap}
-body.crm .mx-head-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-body.crm .mx-head-acts .btn .ico,body.crm .mx-acts .btn .ico,body.crm .mx-msg-acts .btn .ico,body.crm .mx-c-foot .btn .ico,body.crm .mx-inline-acts .btn .ico,body.crm .mx-panel-acts .btn .ico{width:18px;height:18px}
+body.crm .mx-acts .btn .ico,body.crm .mx-msg-acts .btn .ico,body.crm .mx-c-foot .btn .ico,body.crm .mx-inline-acts .btn .ico,body.crm .mx-panel-acts .btn .ico{width:18px;height:18px}
 body.crm .mx-settings{display:grid;gap:12px;margin:0 0 var(--mx-gap)}
 body.crm .mx-settings[hidden]{display:none}
-@media (min-width:900px){body.crm .mx-settings{grid-template-columns:1fr 1fr;align-items:start}}
+@media (min-width:900px){body.crm .mx-settings{grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}}
 body.crm .mx-settings .ctl{padding:16px;margin:0;background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
 
 /* Tools: search, mailbox, folder, the two filters. */
-body.crm .mx-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px}
-body.crm .mx-search{flex:1 1 260px;min-width:0}
 body.crm .mx .mx-search input#mx-q{width:100%;min-height:40px;border:1px solid var(--card-line);border-radius:999px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%236f6a62' stroke-width='1.8' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") no-repeat 14px 50%;padding:0 14px 0 40px;box-shadow:var(--shadow-1)}
 body.crm .mx-search input:focus{border-color:var(--accent)}
 body.crm .mx-seg{flex:none}
@@ -1533,12 +1529,6 @@ body.crm .mx-toggle:hover{border-color:var(--ctrl-line);color:var(--ink)}
 body.crm .mx-toggle.is-on{background:var(--tint-accent);border-color:var(--accent);color:var(--accent)}
 body.crm .mx-tn{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--track);color:var(--ink-2);font-size:.6875rem;font-weight:700}
 body.crm .mx-toggle.is-on .mx-tn{background:var(--accent);color:#fff}
-@media (max-width:767px){
-  body.crm .mx-tools{gap:8px}
-  body.crm .mx-search{flex-basis:100%}
-  body.crm .mx-head-acts .mx-set-btn span{display:none}
-  body.crm .mx-head-acts .mx-set-btn{width:var(--ctl-h-sm,32px);padding:0;justify-content:center}
-}
 
 /* The list and the reading pane. */
 body.crm .mx-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--mx-gap);align-items:start}
@@ -1546,23 +1536,14 @@ body.crm [data-sync-details]>summary{min-height:32px;padding-block:6px;cursor:po
 @media (pointer:coarse){body.crm [data-sync-details]>summary{min-height:44px;padding-block:12px}}
 body.crm .mx-list,body.crm .mx-thread,body.crm .mx-empty-pane{background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
 body.crm .mx-list{overflow:hidden}
-body.crm .mx-rows{list-style:none;margin:0;padding:0}
-body.crm .mx-rows>li+li{border-top:1px solid var(--card-line)}
-body.crm .mx-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"av who when" "av subj subj" "av snip snip" "av tags tags";column-gap:12px;row-gap:1px;padding:12px 14px 12px 12px;color:var(--ink);text-decoration:none;position:relative;transition:background-color .12s}
 body.crm .mx-row:hover{background:var(--ctrl-hover);color:var(--ink)}
 body.crm .mx-row.is-sel{background:var(--c2-sel,var(--tint-accent));box-shadow:inset 3px 0 0 var(--accent)}
 body.crm .mx-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-body.crm .mx-av{grid-area:av;width:40px;height:40px;font-size:13px;align-self:start}
-body.crm .mx-row-who{grid-area:who;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;color:var(--ink-2);display:flex;align-items:center;gap:6px}
-body.crm .mx-row.is-waiting .mx-row-who,body.crm .mx-row.is-waiting .mx-row-subj{color:var(--ink);font-weight:700}
 body.crm .mx-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
 body.crm .mx-n{flex:none;font-size:.75rem;font-weight:600;color:var(--muted)}
 body.crm .mx-row-when{grid-area:when;display:flex;align-items:center;gap:4px;font-size:.75rem;color:var(--muted);white-space:nowrap}
 body.crm .mx-clip .ico,body.crm .mx-msg-snip .ico{width:14px;height:14px;vertical-align:-2px}
-body.crm .mx-row-subj{grid-area:subj;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem;font-weight:600}
-body.crm .mx-row-snip{grid-area:snip;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;color:var(--muted)}
 body.crm .mx-you{color:var(--ink-2);font-weight:600}
-body.crm .mx-row-tags{grid-area:tags;min-width:0;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 body.crm .mx-ptag,body.crm .mx-ok,body.crm .mx-pill{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 9px;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.2;white-space:nowrap;text-decoration:none}
 body.crm .mx-ptag{background:var(--c-info-bg);color:var(--c-info-fg)}
 body.crm a.mx-ptag:hover{background:var(--c-info-fg);color:#fff}
@@ -1577,14 +1558,11 @@ body.crm .mx-empty-pane p{margin:0}
 
 /* Tablet and phone: one column; a conversation open = the conversation alone. */
 @media (max-width:1099px){
-  body.crm .mx.is-reading>:is(.mx-head,.mx-queues,.mx-tools,.mx-settings){display:none}
-  body.crm .mx.is-reading .mx-list{display:none}
+  body.crm .mx.is-reading>.mx-head,body.crm .mx.is-reading :is(.mx-side,.mx-settings,.mx-col){display:none}
   body.crm .mx:not(.is-reading) .mx-read{display:none}
 }
 /* Computer: two panes; the list scrolls by itself, the conversation stays in view beside it. */
 @media (min-width:1100px){
-  body.crm .mx-body{grid-template-columns:minmax(320px,400px) minmax(0,1fr)}
-  body.crm .mx-list{position:sticky;top:calc(var(--bar-h,56px) + 12px);max-height:calc(100dvh - var(--bar-h,56px) - 32px);overflow-y:auto;overscroll-behavior:contain}
   body.crm .mx-empty-pane{display:grid}
   body.crm .mx-back{display:none}
 }
@@ -1770,8 +1748,6 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
   body.crm .mx-c-saved{display:none}
   body.crm .mx-c-body{padding:0 16px 16px}
   body.crm .mx-c-text textarea{min-height:160px}
-  body.crm .mx-head-acts [data-mx-sync]{width:44px;padding:0;justify-content:center}
-  body.crm .mx-head-acts [data-mx-sync] span{display:none}
   body.crm .mx-c-foot{padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
   body.crm .mx-c-foot .btn:last-child{flex:1;min-height:48px;border-radius:999px}
   body.crm .mx-rl{width:52px}
@@ -1792,7 +1768,6 @@ body.crm .mx-rv-text{flex:none;margin:14px 0 10px;padding:14px 16px;border:1px s
   body.crm .mx-seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   body.crm .mx-seg::-webkit-scrollbar{display:none}
   body.crm .mx-seg button{flex:none;white-space:nowrap}
-  body.crm .mx-head-acts .mx-set-btn{width:44px;min-height:44px}
   body.crm .mx-list{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 }
 /* "You have an email not sent yet": a small card in the middle of the screen. */
@@ -1804,23 +1779,14 @@ body.crm .mx-ask-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-e
 body.crm .btn-text.is-danger{color:var(--c-danger-fg,#a1261b);font-weight:700}
 
 /* ===== Team inbox (0061, comprehensive test 29.11.2026: C1/C5/B5) ===== */
-body.crm .mx-row.is-unread .mx-row-who,body.crm .mx-row.is-unread .mx-row-subj{font-weight:800;color:var(--ink)}
-body.crm .mx-row.is-unread{background:color-mix(in srgb,var(--tint-accent) 45%,var(--card))}
+body.crm .mx-row.is-unread :is(.mx-row-who,.mx-row-subj){font-weight:750;color:var(--ink)}
 body.crm .mx-row .mx-dot{background:var(--accent)}
-body.crm .mx-wait{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-size:.6875rem;font-weight:700}
 /* The queue "Waiting for us" (0078) */
-body.crm .mx-queues{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-body.crm .mx-tn.is-late,body.crm .mx-toggle.is-on .mx-tn.is-late{background:var(--c-danger-fg,#a1261b);color:#fff}
-body.crm .mx-late-n{font-size:.8125rem;font-weight:700;color:var(--c-danger-fg,#a1261b)}
-body.crm .mx-wait.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-pill.is-bad{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-row-tags .mx-pill{min-height:20px;font-size:.6875rem}
 body.crm .mx-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 20px 12px;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem;font-weight:600}
 @media (max-width:767px){
   body.crm .mx-state{margin:0 14px 10px}
-  body.crm .mx-queues{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:2px 16px}
-  body.crm .mx-queues::-webkit-scrollbar{display:none}
-  body.crm .mx-queues .mx-toggle{flex:none;white-space:nowrap}
 }
 body.crm .mx-state.is-late{background:var(--c-danger-bg,#fbe9e7);color:var(--c-danger-fg,#a1261b)}
 body.crm .mx-state p{margin:0;flex:1 1 220px}
@@ -1839,8 +1805,7 @@ body.crm .mx-who{display:inline-flex;align-items:center;gap:4px;font-size:.75rem
 body.crm .mx-who-av{width:18px;height:18px;font-size:.5625rem}
 body.crm .mx-replying{margin:0 0 10px;padding:10px 14px;border-radius:var(--r-s);background:var(--c-warn-bg);color:var(--c-warn-fg);border:1px solid var(--c-warn-line);font-weight:600}
 body.crm .mx-gone{margin:6px 0 0;padding:8px 12px;border-radius:var(--r-s);background:var(--track);color:var(--ink-2);font-size:.8125rem}
-body.crm .mx-sync{font-size:.8125rem;white-space:nowrap}
-@media (max-width:767px){body.crm .mx-sync{display:none}}
+body.crm .mx-sync{font-size:.75rem;white-space:nowrap}
 
 /* Search in the app bar: the first hits while typing (BP-K-08). */
 body.crm .crm-gsearch{position:relative}
@@ -1879,7 +1844,7 @@ body.crm .mx-chip-save:hover{color:var(--accent);border-color:var(--accent)}
 body.crm .mx-att-up{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}
 @media print{
-  body.crm.mx-printing .appbar,body.crm.mx-printing .side-nav,body.crm.mx-printing .mx-head,body.crm.mx-printing .mx-tools,body.crm.mx-printing .mx-list,body.crm.mx-printing .mx-acts,body.crm.mx-printing .mx-msg-acts,body.crm.mx-printing .mx-settings,body.crm.mx-printing .offline-bar{display:none!important}
+  body.crm.mx-printing .appbar,body.crm.mx-printing .side-nav,body.crm.mx-printing .mx-head,body.crm.mx-printing :is(.mx-side,.mx-col,.mx-notes,.mx-split),body.crm.mx-printing .mx-acts,body.crm.mx-printing .mx-msg-acts,body.crm.mx-printing .mx-settings,body.crm.mx-printing .offline-bar{display:none!important}
   body.crm.mx-printing .mx-read{width:100%}
   body.crm.mx-printing details.mx-msg{display:block}
 }
@@ -1889,7 +1854,7 @@ body.crm .mx-tpl{display:flex;gap:8px;align-items:center;margin:8px 0}
   body.crm .mx-head-acts .btn{min-height:44px}
 }
 /* Round 3 (BP-R3-24): the settings panel closes from inside; its warnings read as their own line. */
-body.crm .mx-set-close{display:flex;justify-content:flex-end;margin-bottom:.5rem}
+body.crm .mx-set-close{grid-column:1/-1;display:flex;justify-content:flex-end}
 body.crm .mail-accounts .mx-line{display:block;margin-top:.15rem}
 body.crm .mx-held{margin-bottom:var(--s-s)}
 /* Round 3 (BP-K-21): at 400 px the "Also new" links wrap whole instead of being cut, and keep a 44 px target. */
@@ -1943,9 +1908,9 @@ body.crm .mx-offer-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 body.crm .mx-offer-pick p{margin:0;flex-basis:100%}
 /* What came through the client portal, above the conversations; the same on the project page and the board (0086). */
 body.crm .mx-portal{border-bottom:1px solid var(--card-line);background:var(--paper-2,transparent)}
-body.crm .mx-portal-h{margin:0;padding:10px 16px 4px;font-size:.8125rem;font-weight:700}
+body.crm .mx-portal-h{margin:0;padding:6px 12px 0;font-size:.75rem;font-weight:700;color:var(--ink-2)}
 body.crm .mx-portal ul{list-style:none;margin:0;padding:0}
-body.crm .mx-portal li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 16px 12px}
+body.crm .mx-portal li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:4px 12px 8px}
 body.crm .mx-portal li+li{border-top:1px solid var(--card-line)}
 body.crm .mx-portal-a{flex:1 1 220px;min-width:0;display:grid;gap:2px;color:inherit;text-decoration:none}
 body.crm .mx-portal-a:hover .mx-portal-w{text-decoration:underline}
@@ -2110,21 +2075,10 @@ body.crm .mc-none{padding:8px 10px;color:var(--ink-2)}
 }
 
 /* ===== Many conversations at once in the list of Email (js/portal/mail-bulk.js) ===== */
-/* More of the queue on a laptop: tighter rows, the owner's initials stay on the line of the project. */
-@media (min-width:1100px){
-  body.crm .mx-list .mx-row{padding:9px 12px}
-  body.crm .mx-list .mx-row-tags{gap:4px;margin-top:4px}
-  body.crm .mx-list .mx-row-tags :is(.mx-ptag,.mx-wait){font-size:.6875rem;padding-inline:7px}
-}
 body.crm .mx-li{position:relative}
-/* The line over the rows never changes its height, so ticking moves nothing under the mouse. */
-body.crm .mx-lh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px 0 24px;background:var(--card);border-bottom:1px solid var(--card-line);font-size:.8125rem;color:var(--ink-2)}
-body.crm .mx-lh-all{display:flex;align-items:center;gap:12px;min-height:40px;margin:0;padding-right:8px;font-size:.8125rem;font-weight:600;color:var(--ink-2);cursor:pointer}
-body.crm .mx-lh-all input{flex:none;width:18px;height:18px;margin:0}
-body.crm .mx-lh-n{margin-left:auto;color:var(--muted);white-space:nowrap}
 body.crm .mx-lh-pick{display:none}
 /* The tick takes the place of the initials. */
-body.crm .mx-ck{position:absolute;left:0;top:0;width:60px;height:64px;display:grid;place-items:center;opacity:0}
+body.crm .mx-ck{position:absolute;left:0;top:0;width:48px;height:100%;display:grid;place-items:center;opacity:0}
 body.crm .mx-ck input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 body.crm .mx-ck span{display:grid;place-items:center;width:22px;height:22px;border:2px solid var(--ink-2);border-radius:6px;background:var(--card);color:transparent;pointer-events:none}
 body.crm .mx-ck .ico{width:16px;height:16px;stroke-width:2.6}
@@ -2146,29 +2100,26 @@ body.crm .mx-q:focus-visible{outline:2px solid var(--accent);outline-offset:-2px
 body.crm .mx-q .ico{width:19px;height:19px}
 body.crm .mx-rm{display:none}
 body.crm .mx-li.is-keys .mx-quick{visibility:visible}
-body.crm .mx-li.is-keys .mx-row-when{visibility:hidden}
+body.crm .mx-li.is-keys :is(.mx-row-when,.mx-row-own){visibility:hidden}
 @media (hover:hover){
   body.crm .mx-li:hover .mx-ck{opacity:1}
   body.crm .mx-li:hover .mx-row .mx-av{opacity:0}
   body.crm .mx-li:hover .mx-quick{visibility:visible}
-  body.crm .mx-li:hover .mx-row-when{visibility:hidden}
+  body.crm .mx-li:hover :is(.mx-row-when,.mx-row-own){visibility:hidden}
 }
 @media (any-pointer:coarse){
-  body.crm .mx-lh-pick{display:inline-flex;min-height:44px;margin:4px 0}
+  body.crm .mx-lh-pick{display:inline-flex;min-height:44px}
 }
 /* A touch screen: "Select" starts ticking with the whole row; until then a tap opens the conversation. */
 @media (hover:none){
-  body.crm .mx-lh{padding-left:14px;min-height:52px}
   body.crm .mx:not(.is-tapping) .mx-lh-all{display:none}
-  body.crm .mx:not(.is-tapping) .mx-lh-n{margin:0 auto 0 0}
-  body.crm .mx.is-tapping .mx-lh-n{display:none}
+  body.crm .mx.is-tapping :is(.mx-lh-f,.mx-view){display:none}
   body.crm .mx.is-tapping .mx-lh-pick{margin-left:auto}
-  body.crm .mx-lh-all{min-height:44px;padding-left:9px}
   body.crm .mx-ck{pointer-events:none}
   body.crm .mx-quick{display:none}
-  body.crm .mx-li.is-keys .mx-row-when{visibility:visible}
+  body.crm .mx-li.is-keys :is(.mx-row-when,.mx-row-own){visibility:visible}
   body.crm .mx-rm{display:grid;position:absolute;right:4px;bottom:4px;width:44px;height:44px}
-  body.crm .mx-list .mx-rows :is(.mx-row-snip,.mx-row-tags){padding-right:36px}
+  body.crm .mx-list .mx-row-more{padding-right:36px}
   body.crm .is-tapping .mx-rm{display:none}
 }
 /* The bar floats at the bottom edge: always in sight, however far the list is scrolled. */
@@ -2208,3 +2159,244 @@ body.crm .mxp-on label{margin:0;white-space:nowrap;font-size:.875rem;font-weight
 body.crm .mxp-on input{flex:1;min-width:0;min-height:36px}
 @media (max-width:767px),(pointer:coarse){body.crm .mxp-o,body.crm .mxp-on :is(input,.btn){min-height:48px}}
 @media print{body.crm .mx-bulk{display:none}}
+
+/* ===== The frame and the list of Email (js/portal/mail-frame.js, round 2) =====
+   A computer: one bar, then folders | list | conversation from edge to edge; the page itself does not scroll, each of the
+   three does. Between 1100 and 1239 px the folders lie over the list as chips. Below: the list, then the conversation. */
+body.crm .mx{--mx-side:192px}
+body.crm .mx-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+body.crm .mx-h1{flex:1;order:1;white-space:nowrap}
+body.crm .mx-head-acts{display:contents}
+body.crm .mx-head-acts>.icon-btn,body.crm .mx-head [data-sync-details]{order:2}
+body.crm .mx-new{order:3}
+body.crm .mx-search{order:4;flex:1 0 100%;min-width:0}
+body.crm .mx-head-acts .ico{width:18px;height:18px}
+body.crm .mx-notes:not(:has(.callout,[data-pending-copies]>*)){display:none}
+/* Zimbra: a green dot and when it was last read; red, and a band across the screen, when something is wrong. */
+body.crm .mx-head [data-sync-monitor]{display:contents}
+body.crm .mx-head [data-mail-down]{position:static;order:9;flex:1 0 100%;margin:0}
+body.crm .mx-head [data-sync-details]{position:relative;margin:0}
+body.crm .mx-head [data-sync-details]>summary{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:999px;list-style:none;color:var(--ink-2)}
+body.crm .mx-head [data-sync-details]>summary::-webkit-details-marker{display:none}
+body.crm .mx-head [data-sync-details]>summary:hover{background:var(--track)}
+body.crm .mx-head [data-sync-details]>ul{position:absolute;right:0;top:calc(100% + 4px);z-index:25;width:min(380px,calc(100vw - 32px));max-height:60vh;overflow-y:auto;margin:0;padding:12px 14px;display:grid;gap:10px;list-style:none;background:var(--card);color:var(--ink-2);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2);overflow-wrap:anywhere}
+body.crm .mx-live{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c-ok-fg)}
+body.crm .mx-live.is-bad{background:var(--c-danger-fg)}
+/* Queues and folders. */
+body.crm .mx-toggle[hidden]{display:none}
+body.crm .mx-it{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mx-tn.is-hot,body.crm .mx-toggle.is-on .mx-tn.is-hot{background:var(--c-danger-fg);color:var(--card)}
+body.crm .mx-boxes{display:none;flex-wrap:wrap;gap:8px}
+body.crm .mx-boxes.is-all{display:flex}
+body.crm .mx-folders.is-off{display:none}
+body.crm :is(.mx-folders,.mx-accounts){display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+body.crm .mx-queues{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+body.crm :is(.mx-queues,.mx-folders,.mx-accounts)::-webkit-scrollbar{display:none}
+body.crm .mx-side .mx-toggle{flex:none}
+/* The line over the rows: tick all, what narrows the list, how it is grouped. */
+body.crm .mx-lh{position:relative;z-index:4;display:flex;align-items:center;gap:8px;min-height:44px;font-size:.8125rem;color:var(--ink-2)}
+body.crm .mx-lh-f{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+body.crm .mx-lh-f .mx-seg{min-width:0}
+body.crm .mx-lh-n{color:var(--ink-2)}
+body.crm .mx-lh-all{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;padding:0 8px 0 21px;font-size:.8125rem;font-weight:600;color:var(--ink-2);cursor:pointer}
+body.crm .mx-lh-all input{flex:none;width:18px;height:18px;margin:0}
+body.crm .mx-view{position:relative;flex:none}
+body.crm .mx-view>summary{display:flex;align-items:center;gap:6px;min-width:32px;min-height:32px;padding:0 7px;border-radius:var(--r-s);list-style:none;font-weight:600;cursor:pointer;color:var(--ink-2)}
+body.crm .mx-view>summary::-webkit-details-marker{display:none}
+body.crm .mx-view>summary:hover,body.crm .mx-view[open]>summary{background:var(--track);color:var(--ink)}
+body.crm .mx-view-m{position:absolute;right:0;top:calc(100% + 4px);z-index:25;width:264px;padding:8px;background:var(--card);color:var(--ink);border:1px solid var(--card-line);border-radius:var(--r-m);box-shadow:var(--shadow-2)}
+body.crm .mx-view-m p{margin:6px 10px 2px;font-size:.75rem;font-weight:700;color:var(--ink-2)}
+body.crm .mx-view-m button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 10px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;font-size:.8125rem;text-align:left;cursor:pointer}
+body.crm .mx-view-m button:hover{background:var(--ctrl-hover)}
+body.crm .mx-view-m button .ico{width:16px;height:16px;color:var(--accent);visibility:hidden}
+body.crm .mx-view-m button[aria-pressed=true]{font-weight:700}
+body.crm .mx-view-m button[aria-pressed=true] .ico{visibility:visible}
+body.crm .mx-view-m .mx-rule{margin:8px 2px 0;padding:8px 8px 4px;border-top:1px solid var(--card-line);font-weight:400;line-height:1.45}
+/* Groups. */
+body.crm .mx-ul{list-style:none;margin:0;padding:0}
+body.crm .mx-ul>li+li{border-top:1px solid var(--card-line)}
+body.crm .mx-gh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;height:24px;padding-right:12px;background:var(--crm-bg);border-block:1px solid var(--card-line)}
+body.crm .mx-g:first-child .mx-gh{border-top-color:transparent}
+body.crm .mx-g+.mx-g .mx-gh{margin-top:-1px}
+body.crm .mx-gh h2{flex:1;min-width:0;margin:0;font-size:.75rem;line-height:1}
+body.crm .mx-gh button{display:flex;align-items:center;gap:4px;width:100%;height:24px;padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+body.crm .mx-gh button:hover{color:var(--ink)}
+body.crm .mx-gh button:focus-visible{outline-offset:-2px}
+body.crm .mx-gh button .ico{flex:none;width:16px;height:16px;transition:transform .12s}
+body.crm .mx-g.is-folded button .ico{transform:rotate(-90deg)}
+body.crm .mx-gn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mx-gc{flex:none;margin-left:2px;font-weight:600;color:var(--ink-2)}
+body.crm .mx-ghot{flex:none;font-size:.75rem;font-weight:700;color:var(--c-danger-fg)}
+body.crm .mx-gck{position:relative;flex:none;display:grid;place-items:center;width:48px;height:24px;margin-right:-6px}
+body.crm .mx-gck input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+body.crm .mx-gck span{display:grid;place-items:center;width:16px;height:16px;border:1.5px solid var(--ink-2);border-radius:4px;background:var(--card);color:transparent;pointer-events:none;opacity:.55}
+body.crm .mx-gck .ico{width:12px;height:12px;stroke-width:3}
+body.crm .mx-gck input:is(:hover,:focus-visible,:checked,:indeterminate)+span{opacity:1}
+body.crm .mx-gck input:checked+span{border-color:var(--accent);background:var(--accent);color:var(--card)}
+body.crm .mx-gck input:indeterminate+span{border-color:var(--accent);background:linear-gradient(var(--accent),var(--accent)) center/8px 2px no-repeat var(--card)}
+body.crm .mx-gck input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+/* A row: who and how long they have waited; about what and who answers; the project and the first words. */
+body.crm .mx-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:"av who when" "av subj own" "av more more";align-items:center;column-gap:10px;padding:10px 14px 10px 10px;color:var(--ink);text-decoration:none;position:relative;transition:background-color .12s}
+body.crm .mx-av{grid-area:av;width:28px;height:28px;font-size:11px;align-self:center}
+body.crm .mx-row-who{grid-area:who;min-width:0;display:flex;align-items:center;gap:6px;font-size:.9375rem;line-height:20px;color:var(--ink)}
+body.crm .mx-names{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mx-firm{color:var(--muted);font-weight:400}
+body.crm .mx-row-subj{grid-area:subj;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem;line-height:21px;font-weight:500}
+body.crm .mx-row-own{grid-area:own;justify-self:end;display:flex;align-items:center;gap:2px}
+body.crm .mx-row-when{justify-self:end;line-height:16px}
+body.crm .mx-row-more{grid-area:more;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden;font-size:.8125rem;line-height:20px;color:var(--muted)}
+body.crm .mx-row-tags{flex:none;max-width:78%;min-width:0;display:flex;align-items:center;gap:4px;overflow:hidden}
+body.crm .mx-row-tags:empty{display:none}
+body.crm .mx-row-snip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.crm .mx-row-tags :is(.mx-ptag,.mx-pill,.mx-ok){flex:none;height:auto;min-height:0;padding:0 6px;font-size:.6875rem;line-height:15px;white-space:nowrap}
+body.crm .mx-row-tags .mx-ptag{border-radius:4px;font-weight:650}
+body.crm .mx-pstage{display:none}
+body.crm .mx-list .mx-who-av{width:18px;height:18px}
+/* Nobody has taken it: whoever looks after the project, as an outline. */
+body.crm .mx-list .is-owner .mx-who-av{background:transparent;border:1px dashed currentColor;color:var(--ink-2)}
+/* How long: plain while there is time, amber past the date, red for a client past it, grey for the old backlog. */
+body.crm .mx-wait{display:inline-flex;align-items:center;font-size:.75rem;font-weight:650;color:var(--ink-2);font-variant-numeric:tabular-nums}
+body.crm .mx-wait:is(.is-late,.is-hot){height:16px;padding:0 6px;border-radius:999px;background:var(--c-warn-bg);color:var(--c-warn-fg);font-weight:700}
+body.crm .mx-wait.is-hot{background:var(--c-danger-fg);color:var(--card)}
+body.crm .mx-wait.is-stale{background:var(--track);color:var(--ink-2);font-weight:600}
+body.crm .mx-portal .mx-wait{height:auto;padding-block:1px}
+/* Compact: the first words go, the project stands beside the subject. */
+body.crm .is-dense .mx-row{grid-template-columns:28px minmax(0,1fr) auto auto;grid-template-areas:"av who who when" "av subj more own";column-gap:8px}
+body.crm .is-dense .mx-row-snip{display:none}
+body.crm .is-dense .mx-row-tags{max-width:none}
+body.crm .is-dense .mx-row-more{max-width:190px}
+body.crm .is-dense .mx-row-tags .mx-pill:not(.is-bad,.is-wait){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.crm .mx-more-old{margin:0;padding:12px 14px;border-top:1px solid var(--card-line)}
+body.crm .mx-spam-hint{margin:0;padding:8px 14px;border-bottom:1px solid var(--card-line)}
+/* A long email is part of the conversation: no third scrollbar inside it. */
+body.crm .mx-read .mx-text{max-height:none;overflow:visible}
+body.crm .mx-split{display:none}
+
+/* Tablet and phone. */
+@media (max-width:1099px){
+  body.crm .mx{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  body.crm .mx.section-tight{padding-top:12px}
+  body.crm .mx-body{gap:8px}
+  body.crm .mx-side{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  body.crm .mx-queues .is-main{order:-2}
+  body.crm .mx-queues .mx-drafts-i{order:-1}
+  body.crm .mx-head [data-sync-details]>summary{min-width:36px;min-height:44px;justify-content:center}
+  body.crm .mx-notes>*{margin-bottom:8px}
+  body.crm .mx-head{position:relative}
+  body.crm .mx-head [data-sync-details]{position:static}
+  body.crm .mx-head [data-sync-details]>ul{top:48px;left:auto;max-width:100%}
+  body.crm .mx-gh{top:var(--bar-h);height:32px}
+  body.crm .mx-gh button,body.crm .mx-gck{height:32px}
+  body.crm .mx-list{overflow:clip}
+  body.crm .mx-view-m button{min-height:44px}
+}
+@media (max-width:767px){
+  body.crm .mx-head .mx-sync{display:none}
+  body.crm .mx-lh{gap:4px;margin-bottom:8px}
+  body.crm .mx-lh .mx-seg button{padding:0 9px}
+  body.crm .mx-lh .mx-toggles{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  body.crm .mx-lh .mx-toggle{flex:none}
+  body.crm .mx-view-now{display:none}
+}
+@media (max-width:399px){
+  body.crm .mx-head{gap:8px 2px}
+  body.crm .mx-new{width:44px;padding:0;justify-content:center}
+  body.crm .mx-new span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  /* Select is a sign here, so the whole line over the list stays one line. */
+  body.crm .mx:not(.is-tapping) .mx-lh-pick{width:44px;padding:0;justify-content:center;font-size:0}
+  body.crm .mx:not(.is-tapping) .mx-lh-pick::before{content:'';width:17px;height:17px;border:1.8px solid currentColor;border-radius:4px}
+  body.crm .mx:not(.is-tapping) .mx-lh-pick::after{content:'';position:absolute;width:8px;height:4px;margin-top:-2px;border:solid currentColor;border-width:0 0 1.8px 1.8px;transform:rotate(-45deg)}
+}
+@media (max-width:359px){
+  body.crm .mx-lh{flex-wrap:wrap;justify-content:flex-end}
+  body.crm .mx-lh-f{flex:1 0 100%}
+}
+@media (pointer:coarse){
+  body.crm .mx-view>summary{min-width:44px;min-height:44px;justify-content:center}
+  body.crm .mx-gh{height:44px}
+  body.crm .mx-gh button,body.crm .mx-gck{height:44px}
+}
+@media (hover:none){
+  body.crm .mx:not(.is-tapping) .mx-gck{width:14px;margin:0;visibility:hidden}
+}
+
+/* A computer: the frame. */
+@media screen and (min-width:1100px) and (min-height:440px){
+  body.crm:has(#app>.mx){height:100dvh;overflow:hidden}
+  body.crm:has(#app>.mx) main{display:flex;flex-direction:column;height:100dvh;min-height:0}
+  body.crm:has(#app>.mx) #appbar{flex:none}
+  body.crm:has(#app>.mx) #app{flex:1;min-height:0}
+  body.crm .mx.mx{position:relative;display:flex;flex-direction:column;height:100%;padding:0;background:var(--card)}
+  body.crm .mx-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;grid-template-areas:"q sync again set new" "down down down down down";align-items:center;grid-template-rows:43px auto;flex:none;gap:0 4px;padding:0 12px;border-bottom:1px solid var(--card-line);background:var(--card)}
+  body.crm .mx-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mx-new{grid-area:new;height:32px}
+  body.crm .mx-head [data-mail-down]{grid-area:down;margin:0 0 8px;padding-block:8px}
+  body.crm .mx-head [data-sync-details]{grid-area:sync}
+  body.crm .mx-head [data-mx-sync]{grid-area:again}
+  body.crm .mx-head [data-mx-settings]{grid-area:set}
+  body.crm .mx-search{grid-area:q;max-width:520px;width:100%}
+  body.crm .mx .mx-search input#mx-q{min-height:32px;height:32px;box-shadow:none;background-color:var(--crm-bg);border-color:transparent;font-size:.8125rem}
+  body.crm .mx .mx-search input#mx-q:focus{background-color:var(--card);border-color:var(--accent)}
+  body.crm .mx-notes{flex:none;max-height:32vh;overflow-y:auto;padding:8px 12px;border-bottom:1px solid var(--card-line)}
+  body.crm .mx-notes>*{margin:0}
+  body.crm .mx-notes>*+*{margin-top:8px}
+  body.crm .mx-body{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--mx-lw,clamp(320px,26vw,460px)) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:0;align-items:stretch}
+  body.crm .mx-side{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px 12px;border-bottom:1px solid var(--card-line)}
+  body.crm .mx-queues{margin:0;padding:0;flex-wrap:wrap}
+  body.crm .mx-col{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--card-line)}
+  body.crm .mx-lh{flex:none;min-height:36px;padding-right:6px;border-bottom:1px solid var(--card-line)}
+  body.crm .mx-lh>.mx-lh-f:first-child{padding-left:14px}
+  body.crm .mx-lh-all{min-height:36px;padding:0 6px 0 15px}
+  body.crm .mx-lh-all span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.crm .mx-lh .mx-seg{padding:2px}
+  body.crm .mx-lh .mx-seg button{min-height:26px;padding:0 9px;font-size:.75rem}
+  body.crm .mx-lh .mx-toggle{min-height:26px;padding:0 10px;font-size:.75rem}
+  body.crm .mx-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:26px 8px;border:0;border-radius:0;box-shadow:none;background:var(--card);margin:0}
+  body.crm .mx-read{grid-column:2;grid-row:2;min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:var(--card)}
+  body.crm .mx-read>.mx-thread{min-height:100%;overflow:clip;border:0;border-radius:0;box-shadow:none}
+  body.crm .mx-read .mx-acts{position:sticky;top:0;z-index:5;background:var(--card)}
+  body.crm .mx-read>.mx-empty-pane{height:100%;min-height:0;border:0}
+  body.crm .mx-settings{grid-column:1/-1;grid-row:2;align-content:start;min-height:0;overflow-y:auto;margin:0;padding:12px;background:var(--crm-bg)}
+  body.crm .mx-body:has(>.mx-settings:not([hidden])) :is(.mx-col,.mx-read,.mx-split){display:none}
+  body.crm .mx-row{padding:2px 12px 3px 10px}
+  body.crm .mx-row-who{font-size:.8125rem;line-height:16px}
+  body.crm .mx-row-subj{font-size:.8125rem;line-height:17px}
+  body.crm .mx-row-more{font-size:.75rem;line-height:15px}
+  body.crm .is-dense .mx-row{padding-block:3px}
+  body.crm .is-dense .mx-av{width:24px;height:24px;font-size:10px;justify-self:center}
+  body.crm .mx-quick{top:2px}
+  body.crm .mx-split{display:block;position:absolute;z-index:5;top:0;bottom:0;left:var(--mx-lw,clamp(320px,26vw,460px));width:8px;margin-left:-1px;cursor:col-resize;touch-action:none;border-left:2px solid transparent;transition:border-color .12s}
+  body.crm .mx-split:is(:hover,:focus-visible),body.crm .is-sizing .mx-split{border-left-color:var(--accent);outline:none}
+  body.crm .is-sizing{user-select:none}
+  body.crm .mx-bulk{position:absolute;bottom:12px;left:12px;max-width:calc(100% - 24px)}
+}
+@media screen and (min-width:1240px) and (min-height:440px){
+  body.crm .mx-head{grid-template-columns:calc(var(--mx-side) - 24px) minmax(0,1fr) auto auto auto;grid-template-areas:"new q sync again set" "down down down down down"}
+  body.crm .mx-search{margin-left:20px}
+  body.crm .mx-new{justify-self:stretch;justify-content:center}
+  body.crm .mx-body{grid-template-columns:var(--mx-side) var(--mx-lw,clamp(320px,26vw,460px)) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  body.crm .mx-side{grid-column:1;grid-row:1;flex-direction:column;flex-wrap:nowrap;gap:0;min-height:0;overflow-y:auto;padding:8px;border-bottom:0;border-right:1px solid var(--card-line);background:var(--crm-bg)}
+  body.crm .mx-boxes.mx-boxes{display:block;margin-top:8px;padding-top:8px;border-top:1px solid var(--card-line)}
+  body.crm .mx-folders.is-off{display:grid}
+  body.crm :is(.mx-queues,.mx-folders,.mx-accounts){display:grid;grid-template-columns:minmax(0,1fr);gap:1px;overflow:visible;padding:0}
+  body.crm .mx-accounts{margin-top:8px;padding-top:8px;border-top:1px solid var(--card-line)}
+  body.crm .mx-side .mx-toggle{width:100%;min-height:30px;padding:0 8px 0 10px;border:0;border-radius:var(--r-s);background:transparent;font-weight:500;justify-content:space-between;text-align:left}
+  body.crm .mx-side .mx-toggle:hover{background:var(--track)}
+  body.crm .mx-side .mx-toggle.is-on{background:var(--tint-accent);color:var(--accent);font-weight:700}
+  body.crm .mx-side .mx-drafts-i{justify-content:flex-start}
+  body.crm .mx-side .mx-drafts-i .ico{display:none}
+  body.crm .mx-side .mx-drafts-i .mx-tn{margin-left:auto}
+  body.crm .mx-side .mx-tn{min-width:0;height:18px;padding:0 5px;background:transparent;font-size:.75rem;font-variant-numeric:tabular-nums}
+  body.crm .mx-side .mx-toggle.is-on .mx-tn{background:transparent;color:inherit}
+  body.crm .mx-side .mx-toggle .mx-tn.is-hot{background:var(--c-danger-fg);color:var(--card)}
+  body.crm .mx-col{grid-column:2;grid-row:1}
+  body.crm .mx-read{grid-column:3;grid-row:1}
+  body.crm .mx-settings{grid-column:2/-1;grid-row:1}
+  body.crm .mx-split{left:calc(var(--mx-side) + var(--mx-lw,clamp(320px,26vw,460px)))}
+  body.crm .mx-bulk{left:calc(var(--mx-side) + 12px);max-width:calc(100% - var(--mx-side) - 24px)}
+}
+/* A mouse on a computer; a wide list has room for the words beside the signs. */
+@media (min-width:1100px) and (pointer:coarse){body.crm .mx-side .mx-toggle{min-height:44px}}
+@media (min-width:1700px){body.crm .mx-pstage{display:inline}}
+@media (max-width:1439px){body.crm .mx-view-now{display:none}}
+@media print{body.crm .mx-split{display:none}}
