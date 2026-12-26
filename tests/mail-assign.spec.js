@@ -175,6 +175,17 @@ test('strip: T takes it, S then Enter opens the next stage, W the status', async
   await page.keyboard.press('w'); await expect(page.locator('[data-mx-later="1"]')).toBeFocused();
 });
 
+test('strip: a menu opened right after another action stays open when the screen redraws under it', async ({ page }) => {
+  test.skip(!wide(page), 'keyboard: the wide screen');
+  await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
+  await page.keyboard.press('t'); await expect(chip(page, 'person')).toBeFocused();
+  await page.keyboard.press('s'); await expect(page.locator('[data-mc-stage="clarification"]')).toBeFocused();
+  await page.evaluate(() => { document.querySelector('[data-mc-strip]').dataset.old = '1'; });
+  await page.evaluate(async () => { const { store } = await import('/js/portal/store.js'); await store.markMailRead(['q-0'], true); });
+  await expect(page.locator('[data-mc-strip][data-old]')).toHaveCount(0); // drawn again
+  await expect(page.locator('[data-mc-stage="clarification"]')).toBeFocused();
+});
+
 test('strip: what is typed in the picker stays when a new email redraws the screen', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }]);
   await chip(page, 'project').click(); await page.locator('[data-mc-q]').fill('north');

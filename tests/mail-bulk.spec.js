@@ -202,13 +202,14 @@ test('mail bulk: a slow answer: progress is shown, a second click sends nothing 
   await start(page);
   await tick(page, ...NAMES);
   await patch(page, { ms: 400 });
+  // Every step the bar shows is written down: it changes faster than a slow computer can look.
+  await bar(page).evaluate((el) => { const see = () => (window.steps ||= []).push([el.textContent.match(/Working: \d of \d…/)?.[0], el.querySelector('[data-mx-bulk="spam"]').disabled]); new MutationObserver(see).observe(el, { subtree: true, childList: true, characterData: true, attributes: true }); });
   await act(page, 'done').evaluate((b) => { b.click(); b.click(); });
-  await expect(bar(page)).toContainText('Working: 0 of 6…');
-  await expect(act(page, 'spam')).toBeDisabled();
-  await expect(bar(page)).toContainText('Working: 4 of 6…');
   await page.keyboard.press('Escape'); // not while it works
   await expect(page.locator('.mx-li')).toHaveCount(6);
   await expect(page.locator('.mx-none')).toHaveText('Nobody is waiting for us.');
+  const steps = await page.evaluate(() => window.steps);
+  for (const x of ['Working: 0 of 6…', 'Working: 4 of 6…']) expect(steps).toContainEqual([x, true]);
   expect(await page.evaluate(() => window.calls.length)).toBe(6);
   // Another queue opens at once, also while the last change is still on its way.
   await toast(page).getByRole('button', { name: 'Undo' }).click();

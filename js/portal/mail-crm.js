@@ -147,7 +147,8 @@ const undoOf = (run) => () => Promise.resolve().then(run).then(() => toast(tr('U
 export function bindStrip(root, t, o) {
   const box = $('[data-mc-strip]', root); if (!box) return;
   const ps = t.projects.map((id) => o.projects.find((x) => x.id === id)).filter(Boolean), p = ps.length === 1 ? ps[0] : null;
-  if (back && back.tid === t.id && Date.now() < back.till && (!document.activeElement || document.activeElement === document.body)) $(`[data-mc="${back.key}"] > summary`, box)?.focus({ preventScroll: true });
+  // A menu opened in the meantime stays open, with the cursor in it: the way back would close it.
+  if (back && !$('.mc-c[open]', box) && back.tid === t.id && Date.now() < back.till && (!document.activeElement || document.activeElement === document.body)) $(`[data-mc="${back.key}"] > summary`, box)?.focus({ preventScroll: true });
   let busy = false;
   const act = async (key, go, said, undo) => {
     if (busy) return; busy = true; returnTo(t.id, key);
