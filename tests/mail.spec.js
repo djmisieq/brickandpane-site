@@ -89,7 +89,8 @@ test('mail client: queue, mailbox, folder and search narrow the list', async ({ 
   await rows.filter({ hasText: 'Offer for frames' }).click();
   await page.locator('[data-mx-handled]').click();
   await expect(page.locator('.toast').last()).toContainText('no reply needed');
-  if (!wide(page)) await page.locator('[data-mx-back]').click();
+  // It was the last one: the list is back by itself, on a phone too (mail-next.js).
+  await expect(page.locator('#mx-subj')).toHaveCount(0);
   await expect(page.locator('.mx-none')).toContainText('Nobody is waiting for us.');
 });
 
@@ -250,7 +251,7 @@ test('mail client: Polish labels', async ({ page }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await expect(page.locator('[data-mx-queue="us"]')).toContainText('Czeka na nas');
   await allMail(page);
-  await expect(page.locator('[data-mx-folder="in"]')).toHaveText('Odebrane');
+  await expect(page.locator('[data-mx-folder="in"] .mx-it')).toHaveText('Odebrane');
   await page.locator('.mx-row', { hasText: 'Offer for frames' }).click();
   await expect(page.locator('.mx-acts [data-mx-act="forward"]')).toContainText('Przekaż dalej');
   await page.locator('.mx-acts [data-mx-act="reply"]').click();

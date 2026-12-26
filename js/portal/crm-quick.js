@@ -26,7 +26,7 @@ export function dialog(cls, html) {
   return d;
 }
 // CRM UI 2: on a phone the dialog is a bottom sheet; pulling its header down past 90 px closes it, like any app sheet.
-function sheetDrag(d) {
+export function sheetDrag(d) {
   const grip = $('.qd-head', d);
   if (!grip || !matchMedia('(max-width:767px)').matches) return;
   let y0 = null, dy = 0;
@@ -368,6 +368,9 @@ function mailKey(e) {
   if (k === 'j' || k === 'k') {
     const rows = [...document.querySelectorAll('.mx-list .mx-row[data-thread]')], on = rows.indexOf(document.activeElement), sel = rows.findIndex((r) => r.classList.contains('is-sel'));
     const from = on >= 0 ? on : sel, to = rows[from < 0 ? 0 : from + (k === 'j' ? 1 : -1)];
+    // The open conversation has just left the list: the next one is the one after it, not the first (mail-next.js).
+    const after = k === 'j' && from < 0 && document.querySelector('[data-mx-read] [data-mn-next]');
+    if (after) { e.preventDefault(); after.click(); return; }
     if (to) { e.preventDefault(); to.click(); to.focus(); }
     return;
   }
@@ -379,7 +382,7 @@ function mailKey(e) {
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['X', 'Email: select the conversation'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['X', 'Email: select the conversation'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

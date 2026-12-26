@@ -23,7 +23,9 @@ const start = async (page, mails = [], { contacts = [], hash = '#/mail', path = 
   await page.goto(`${path}${hash}`);
   await expect(page.locator('[data-mx]')).toBeVisible();
 };
-test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
+// What is checked here is the finished conversation itself, so it stays open ("Stay on it from now on"); going on to the
+// next one, which is how it starts, has its own tests in mail-side.spec.js.
+test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('bp-mail-after', 'stay'); }); });
 
 test('mail queue: opens on who waits for us, the longest first, across mailboxes; the overdue ones are said', async ({ page }) => {
   await start(page, [
@@ -38,7 +40,9 @@ test('mail queue: opens on who waits for us, the longest first, across mailboxes
   await expect(q(page, 'us').locator('.mx-tn')).toHaveText('2');
   await expect(row(page, 'Old question').locator('.mx-wait')).toHaveClass(/is-late/);
   await expect(row(page, 'Fresh question').locator('.mx-wait')).toContainText('Answer by');
-  await expect(page.locator('.mx-late-n')).toHaveText('1 overdue');
+  await expect(row(page, 'Old question').locator('.mx-wait')).toContainText('Overdue');
+  await expect(page.locator('.mx-list .mx-wait.is-late')).toHaveCount(1); // the overdue one, and only that one
+  await expect(q(page, 'us').locator('.mx-tn')).toHaveClass(/is-hot/);
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/queue-list-${page.viewportSize().width}.png` });
   await q(page, 'client').click(); await expect(page.locator('.mx-row-subj')).toHaveText(['Answered']);
   await q(page, 'supplier').click(); await expect(page.locator('.mx-row-subj')).toHaveText(['Order 7']);

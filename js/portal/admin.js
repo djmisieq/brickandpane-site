@@ -435,7 +435,7 @@ async function sideNav(r) {
   const badge = () => { const li = $('.side-list a[href="#/mail"]', side); if (!li) return; $('.seg-count', li)?.remove(); if (navWaits?.failed) li.insertAdjacentHTML('beforeend', `<span class="seg-count is-late" role="alert" title="${esc(tr('The portal queue could not be loaded.'))}"><span aria-hidden="true">!</span><span class="visually-hidden">${esc(tr('The portal queue could not be loaded.'))}</span></span>`); else if (navWaits?.n) li.insertAdjacentHTML('beforeend', `<span class="seg-count${navWaits.late ? ' is-late' : ''}" title="${esc(tr('Waiting for our answer: {n}', { n: navWaits.n }))}">${navWaits.n}</span>`); };
   waitingNow().then(({ threads, portal, incomplete }) => {
     if (request !== navRequest) return;
-    navWaits = { failed: incomplete, n: threads.length + portal.length, late: threads.some((t) => t.late) || portal.some(portalLate) };
+    navWaits = { failed: incomplete, n: threads.length + portal.length, late: threads.some((t) => t.hot) || portal.some(portalLate) };
     badge();
   }).catch(() => {
     if (request !== navRequest) return;

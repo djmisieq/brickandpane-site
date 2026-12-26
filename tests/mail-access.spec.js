@@ -22,18 +22,17 @@ const start = async (page, mails = [], { contacts = [], hash = '#/mail', path = 
 };
 test.beforeEach(async ({ page }) => { await page.goto('/login.html'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
 
-test('mail keys: J and K walk the list, E closes and leaves the next one ready, A answers everybody; the list says so', async ({ page }) => {
+test('mail keys: J and K walk the list, E closes and opens the next one, A answers everybody; the list says so', async ({ page }) => {
   test.skip(!wide(page), 'keyboard shortcuts: the wide screen');
   await start(page, [{ h: 1, who: 'one@home.test', subject: 'Third one', body_text: 'Hi' }, { h: 2, who: 'two@home.test', subject: 'Second one', body_text: 'Hi' }, { h: 3, who: 'three@home.test', subject: 'First one', body_text: 'Hi' }]);
-  await page.locator('#mx-h, h1').first().click();
+  await page.locator('.mx-read').click({ position: { x: 40, y: 8 } });
   await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('First one');
   await page.keyboard.press('j'); await expect(page.locator('#mx-subj')).toContainText('Second one');
   await page.keyboard.press('k'); await expect(page.locator('#mx-subj')).toContainText('First one');
-  await page.keyboard.press('e'); await expect(page.locator('[data-mx-state]')).toContainText('No reply needed');
-  await expect(row(page, 'Second one')).toBeFocused();
-  await page.keyboard.press('Enter'); await expect(page.locator('#mx-subj')).toContainText('Second one');
+  await page.keyboard.press('e'); await expect(page.locator('#mx-subj')).toHaveText('Second one');
+  await expect(page.locator('[data-mn]')).toContainText('“First one”: closed.'); await expect(row(page, 'First one')).toHaveCount(0);
   await page.keyboard.press('?'); await expect(page.locator('#qd-keys, dialog[open]')).toContainText('Email: no reply needed');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.keyboard.press('r'); await expect(page.locator('.mx-compose')).toBeVisible();
   // Typing in the message is typing.
   await page.locator('#mx-c-text').press('e'); await expect(page.locator('.mx-compose')).toBeVisible();
