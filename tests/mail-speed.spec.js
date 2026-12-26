@@ -98,3 +98,17 @@ test('with 450 emails another queue is drawn from what is here: nothing asked, n
   expect(seen.laid).toBeLessThan(60); // the ones in sight and a margin the browser keeps ready
   expect(seen.each).toBeLessThan(34); // the quick buttons of a row are made when somebody comes to it
 });
+
+// Seen live on 26.12.2026: the notifications are read once for everybody, so two redraws end in the same moment.
+test('two redraws that end together leave one "New", one "Ctrl K" and one of everything in the menu', async ({ page }) => {
+  await page.goto('/admin.html#/mail'); await page.locator('[data-demo-login="staff"]').click(); await expect(page.locator('.mx-list')).toBeVisible();
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'); const notes = await store.notifications();
+    let go; const one = new Promise((res) => { go = () => res(notes); }); store.notifications = () => one; // one shared answer, as on the live site
+    for (let i = 0; i < 3; i += 1) window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await new Promise((res) => setTimeout(res, 400)); go(); await new Promise((res) => setTimeout(res, 800));
+  });
+  for (const what of ['[data-crm-new]', '[data-palette]', '[data-theme-toggle]', '[data-menu-fold]', '.notif-btn', '.side-list a[href="#/mail"]', '.side-list a[href="#/mail"] .seg-count']) expect(await page.locator(what).count(), what).toBeLessThanOrEqual(1);
+  await expect(page.locator('[data-crm-new]')).toHaveCount(1);
+  await page.locator('[data-crm-new]').click(); await expect(page.locator('dialog[open]')).toHaveCount(1);
+});
