@@ -20,7 +20,7 @@ import { bindMentions } from './crm-quick.js';
 import { projectFieldsBox, bindProjectFields } from './u3.js';
 import { openingsSheet } from './sheets.js';
 import { parseTSV, gridWant } from './grid.js';
-import { dialog, head, bindClose, bindStageExtras, lostMissing, saveStageExtras } from './crm-quick.js';
+import { dialog, head, bindClose, bindStageExtras, lostMissing, stageDue, stagePreview, moveStage } from './crm-quick.js';
 import { isPhone, invalid, clearForm, openSheet, closeSheet, askText } from './flows.js';
 import { untoldFor, untoldHtml, bindUntold } from './tell.js';
 
@@ -686,22 +686,15 @@ export async function projectView(app, id, ctx) {
   const sf = $('[data-stage]', app);
   // A team instruction typed where the client reads it (BP-K-01): "Call the client…", "Prepare the quotation.", "Zadzwoń do klienta…".
   const looksInternal = (t) => /\b(the client|client's|klient(a|owi|em)?)\b|^(call|ring|prepare|send|chase|check|decide|book|order|follow up|email|zadzwo|przygotuj|wyślij|sprawdź|zdecyduj|zamów|umów)/i.test(String(t || '').trim());
-  let playbook = null;
-  const pbLoad = async () => (playbook ??= store.listPlaybook ? await store.listPlaybook().catch(() => []) : []);
-  const preview = async () => {
-    const s = sf.stage.value ? stage(sf.stage.value) : null, out = $('[data-stage-preview]', sf), tk = $('[data-stage-tasks]', sf);
-    out.textContent = !sf.visible.checked ? tr('Only the team sees this change.')
-      : tr('The client sees “{stage}”{note} in the portal. No email goes by itself.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: sf.note.value.trim() ? tr(' with your note') : '' });
-    const done = new Set((tasks || []).map((t) => t.template_id).filter(Boolean));
-    const next = sf.stage.value ? (await pbLoad()).filter((b) => b.active && b.to_stage === sf.stage.value && !done.has(b.id)) : [];
+  const preview = () => {
     // The client's step starts blank at every move (BP-K-02): the stage's own text shows unless the team writes one.
-    sf.next_step.placeholder = s ? stageText(s.id) : '';
+    sf.next_step.placeholder = sf.stage.value ? stageText(sf.stage.value) : '';
     const nx = sf.next_step.value.trim(), hint = $('[data-next-hint]', sf);
     hint.classList.toggle('is-warn', looksInternal(nx));
     hint.textContent = looksInternal(nx) ? tr('This reads like a task for the team; the client would see it as their next step. Put it in Tasks instead.') : tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.');
-    tk.textContent = next.length ? tr('Starts {n} tasks for {who}: {list}', { n: next.length, who: staff.find((x) => x.id === p.assignee_id)?.full_name || user.full_name || '', list: next.map((b) => tr(b.title)).join('; ') }) : '';
+    return stagePreview(p, sf, { tasks, staff, user });
   };
-  sf.stage.addEventListener('change', () => { const s = stage(sf.stage.value); if (s?.court === 'us' && !sf.due.value) { sf.due.value = workdays(2); sf.due.dataset.dirty = '1'; } preview(); });
+  sf.stage.addEventListener('change', () => { stageDue(sf); preview(); });
   sf.visible.addEventListener('change', preview); sf.note.addEventListener('input', preview); sf.next_step.addEventListener('input', preview);
   $('[data-next-stage]', app)?.addEventListener('click', (e) => {
     sf.stage.value = e.currentTarget.dataset.nextStage; sf.stage.dispatchEvent(new Event('change', { bubbles: true })); // bubbles: marks it changed, so a live redraw keeps it
@@ -713,30 +706,11 @@ export async function projectView(app, id, ctx) {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.stage.value) return invalid(f.stage, tr('Choose the new stage first.'));
     if (lostMissing(f)) return invalid(f.lost_reason, tr('Say in a word why it was lost.'));
-    const due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
-    // Closing asks first when work is left (BP-K-04): open tasks, unpaid instalments, a quotation not accepted.
-    const closing = ['closed', 'completed'].includes(f.stage.value);
-    const openTasks = (tasks || []).filter((t) => !t.done_at), unpaid = (d.payments || []).filter((x) => !x.paid_at), pendingQ = (d.documents || []).filter((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at);
-    if (closing && (openTasks.length || unpaid.length || pendingQ.length) && f.dataset.sure !== f.stage.value) {
-      f.dataset.sure = f.stage.value;
-      let box = $('[data-close-check]', f); if (!box) { box = document.createElement('div'); box.dataset.closeCheck = ''; box.className = 'pay-warn'; box.setAttribute('role', 'alert'); $('button[type="submit"]', f).before(box); }
-      box.innerHTML = `<div><strong>${esc(tr('Before you close it:'))}</strong><ul>${[openTasks.length ? tr('{n} open tasks (the stage tasks are marked done when you close)', { n: openTasks.length }) : '', unpaid.length ? tr('{n} instalments not paid', { n: unpaid.length }) : '', pendingQ.length ? tr('a quotation still waiting for the client (it stops asking once the project is closed)') : ''].filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${esc(tr('Press the button again to close anyway.'))}</div>`;
-      return;
-    }
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    // The toast says who was told (BP-K-53): the client hears only with an account in the portal.
-    const clients = (d.members || []).filter((m) => m.user?.role !== 'staff' && ['owner', 'client', 'architect', 'engineer'].includes(m.role)).length;
-    const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
     try {
-      await store.setStage(id, f.stage.value, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step.value.trim(), due_at: due });
-      await saveStageExtras(p, f);
-      // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
-      if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
-      // Waiting on follows the stage (BP-K-13): the client's move sets 'the client', ours clears it; another person set by hand stays.
-      const court = stage(f.stage.value).court, w = d.internal?.waiting_on || '';
-      if (court === 'you' && !w) await store.updateInternal(id, { waiting_on: 'client' }).catch(() => {});
-      else if (court !== 'you' && w === 'client') await store.updateInternal(id, { waiting_on: null }).catch(() => {});
-      closeSheet(); toast(tr(said), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+      const said = await moveStage(p, f, { d, tasks });
+      if (said) { closeSheet(); toast(said, { tone: 'ok' }); } else btn.disabled = false;
+    } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
   });
   // UX audit 27.11.2026: the date of the next update is set on its own, without moving the stage.
   $('[data-head-due]', app)?.addEventListener('change', async (e) => {

@@ -35,12 +35,13 @@ test('team inbox: a new email is unread until I open it; I can mark it unread ag
 test('team inbox: who answers a conversation; the colleague is told; "Mine" lists mine', async ({ page }) => {
   await staffOn(page, '#/mail/mail-3');
   const owner = page.locator('[data-mx-owner]');
-  await owner.selectOption({ label: 'Kate Nowak' });
+  await owner.click(); await page.locator('[data-mc-who]', { hasText: 'Kate Nowak' }).click();
   await expect(page.locator('.toast').last()).toContainText('Kate Nowak answers this email');
   await expect(page.locator('.mx-row', { hasText: 'Offer for frames' }).locator('.mx-who')).toContainText('Kate');
   const notes = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).notifications.filter((n) => n.type === 'mail_assigned').map((n) => n.user_id), KEY);
   expect(notes).toEqual(['u-kate']);
-  await page.locator('[data-mx-owner]').selectOption({ label: 'Tom Reid (me)' });
+  await owner.click(); await page.locator('[data-mc-who]', { hasText: 'Tom Reid (me)' }).click();
+  await expect(owner).toContainText('Tom');
   await page.goto('/admin.html#/mail'); // on a phone the conversation covers the list
   await page.locator('[data-mx-who="mine"]').click();
   await expect(page.locator('.mx-row')).toHaveCount(1);

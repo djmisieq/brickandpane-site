@@ -78,8 +78,9 @@ test('mail queue: an acknowledgement keeps the client in the queue; the tick or 
 
 test('mail queue: an answer sent from Zimbra can be called the full one; a template with a question ticks it', async ({ page }) => {
   await start(page, [{ h: 30, who: 'jo@example.com', subject: 'Doors' }, { h: 29, out: true, who: 'jo@example.com', subject: 'Re: Doors' }, { h: 2, who: 'eva@example.com', subject: 'Windows' }], { hash: '#/mail/q-0' });
-  await page.locator('[data-mx-full]').click();
+  await page.locator('[data-mc="state"] > summary').click(); await page.locator('[data-mx-full]').click();
   await expect(page.locator('[data-mx-state]')).toContainText('Waiting for the client');
+  await page.locator('[data-mc="state"] > summary').click();
   await page.locator('[data-mx-log] summary').click();
   await expect(page.locator('[data-mx-log] li').first()).toContainText('Marked as the full answer · Tom Reid');
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mailSettings = { 'u-tom': { signature: '', templates: [{ name: 'Photos', text: 'Could you send us photos of the opening?' }] } }; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
@@ -92,16 +93,16 @@ test('mail queue: an answer sent from Zimbra can be called the full one; a templ
 
 test('mail queue: put off until a day, brought back by hand or by a new email; no reply needed and back', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@example.com', subject: 'Doors' }], { hash: '#/mail/q-0' });
-  await page.locator('.mx-later > summary').click();
+  await page.locator('[data-mc="state"] > summary').click();
   await page.locator('[data-mx-later="3"]').click();
-  await expect(page.locator('[data-mx-state]')).toContainText('Put off until');
+  await expect(page.locator('[data-mx-state] > summary')).toContainText('Put off until');
   await back(page);
   await expect(page.locator('.mx-none')).toHaveText('Nobody is waiting for us.');
   await q(page, 'later').click();
   await row(page, 'Doors').click();
   await page.locator('[data-mx-wake]').click();
   await expect(page.locator('[data-mx-state]')).toContainText('Waiting for us');
-  await page.locator('.mx-later > summary').click();
+  await page.locator('[data-mc="state"] > summary').click();
   await page.locator('[data-mx-later="1"]').click();
   await expect(page.locator('[data-mx-wake]')).toBeVisible();
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.mail.push({ ...s.mail[0], id: 'q-9', message_id: '<q-9@demo>', subject: 'Re: Doors', sent_at: new Date().toISOString() }); localStorage.setItem(k, JSON.stringify(s)); }, KEY);
@@ -136,7 +137,7 @@ test('mail queue: Polish labels, no sideways scroll', async ({ page }) => {
   expect(await over()).toBeLessThanOrEqual(0);
   await row(page, 'Drzwi').click();
   await expect(page.locator('[data-mx-handled]')).toHaveAttribute('aria-label', 'Nie wymaga odpowiedzi');
-  await page.locator('.mx-later > summary').click();
+  await page.locator('[data-mc="state"] > summary').click();
   expect(await over()).toBeLessThanOrEqual(0);
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/queue-open-${page.viewportSize().width}.png` });
 });
@@ -144,7 +145,7 @@ test('mail queue: Polish labels, no sideways scroll', async ({ page }) => {
 test('mail queue: a refresh while I am pressing a button does not swallow the click', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@example.com', subject: 'Doors' }], { hash: '#/mail/q-0' });
   const log = page.locator('[data-mx-log] summary');
-  await log.scrollIntoViewIfNeeded();
+  await page.locator('[data-mc="state"] > summary').click(); await log.scrollIntoViewIfNeeded();
   await page.waitForTimeout(600); // the redraws of opening the email are over
   const b = await log.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);

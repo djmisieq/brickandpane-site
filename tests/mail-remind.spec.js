@@ -40,22 +40,22 @@ test('mail reminder: set on a conversation that waits for the client, cancelled,
   // Not where the client waits for us.
   await row(page, 'New doors').click(); await expect(page.locator('#mx-subj')).toHaveText('New doors'); await expect(page.locator('[data-mx-remind]')).toHaveCount(0); await back(page);
   await q(page, 'client').click(); await row(page, 'Photos of the opening').click();
-  await page.locator('.mx-later > summary').click();
-  await expect(page.locator('.mx-later')).toContainText('No email goes out');
-  const menu = await page.locator('.mx-later .mx-more-m').boundingBox(); expect(menu.x).toBeGreaterThanOrEqual(0); expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize().width);
+  await page.locator('[data-mc="state"] > summary').click();
+  await expect(page.locator('[data-mc="state"]')).toContainText('No email goes out');
+  const menu = await page.locator('[data-mc="state"] > .mc-m').boundingBox(); expect(menu.x).toBeGreaterThanOrEqual(0); expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize().width);
   await shot(page, 'remind-menu');
   await page.locator('[data-mx-remind="3"]').click();
   await expect(page.locator('.toast').last()).toContainText('Reminder set for');
   await expect(page.locator('[data-mx-state]')).toContainText('if there is no answer');
   await shot(page, 'remind-set');
-  await page.locator('[data-mx-remind-off]').click();
-  await expect(page.locator('[data-mx-state]')).not.toContainText('reminder on');
-  await page.locator('.mx-later > summary').click();
+  await page.locator('[data-mc="state"] > summary').click(); await page.locator('[data-mx-remind-off]').click();
+  await expect(page.locator('[data-mx-remind-off]')).toHaveCount(0); await expect(page.locator('[data-mc="state"] > summary')).not.toContainText('reminder');
+  await page.locator('[data-mc="state"] > summary').click();
   const day = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
   await page.locator('[data-mx-remind-on]').fill(day);
-  await expect(page.locator('[data-mx-remind-off]')).toBeVisible();
+  await expect(page.locator('[data-mx-remind-off]')).toBeAttached();
   expect(Object.values((await saved(page)).mailRemind).map((r) => r.until.slice(0, 10))).toEqual([day]);
-  await page.locator('[data-mx-log] summary').click(); await expect(page.locator('[data-mx-log] li').first()).toContainText('Reminder set for');
+  await page.locator('[data-mc="state"] > summary').click(); await page.locator('[data-mx-log] summary').click(); await expect(page.locator('[data-mx-log] li').first()).toContainText('Reminder set for');
   await back(page); await expect(row(page, 'Photos of the opening')).toContainText('Reminder:');
   await pass(page);
   await q(page, 'us').click();
@@ -68,7 +68,7 @@ test('mail reminder: written to again it goes to the client and waits anew; the 
   // A colleague wrote the last email: the reply still goes to the client.
   await start(page, [{ h: 24 * 11, who: 'ola@home.example', subject: 'Loft doors' }, { ...asked, subject: 'Re: Loft doors', from_addr: 'kate@brickandpane.co.uk', in_reply_to: '<q-0@demo>' }, { ...asked, who: 'max@home.example', subject: 'Second one' }, { ...asked, who: 'zoe@home.example', subject: 'Third one' }]);
   await q(page, 'client').click();
-  for (const name of ['Loft doors', 'Second one', 'Third one']) { await row(page, name).click(); await expect(page.locator('#mx-subj')).toContainText(name); await page.locator('.mx-later > summary').click(); await page.locator('[data-mx-remind="1"]').click(); await expect(page.locator('[data-mx-remind-off]')).toBeVisible(); await back(page); }
+  for (const name of ['Loft doors', 'Second one', 'Third one']) { await row(page, name).click(); await expect(page.locator('#mx-subj')).toContainText(name); await page.locator('[data-mc="state"] > summary').click(); await page.locator('[data-mx-remind="1"]').click(); await expect(page.locator('[data-mx-remind-off]')).toBeAttached(); await back(page); }
   await pass(page); await q(page, 'us').click();
   await expect(page.locator('.mx-row')).toHaveCount(3);
   await row(page, 'Loft doors').click();
@@ -108,7 +108,7 @@ test('mail project from one email: only that email and its photos; the rest stay
   await shot(page, 'one-after');
   await expect(page.locator('.mx-msg[data-mail="q-1"] [data-mx-one]')).toHaveCount(0); // it has its own now
   await page.locator('#mx-made-name').fill('Office in Hendon'); await page.locator('#mx-made-name').press('Enter');
-  await expect(page.locator('.mx-th-tags')).toContainText('Office in Hendon');
+  await expect(page.locator('[data-mc-proj]')).toContainText('Office in Hendon');
   // The first job gets its own.
   if (!(await page.locator('.mx-msg[data-mail="q-0"]').getAttribute('open') !== null)) await page.locator('.mx-msg[data-mail="q-0"] summary').first().click();
   await page.locator('.mx-msg[data-mail="q-0"] [data-mx-one]').click();
@@ -124,7 +124,7 @@ test('mail project: photos in the text are saved with the whole conversation, on
     { h: 30, who: 'jan@okna.example', subject: 'Price list' }, { h: 20, who: 'jan@okna.example', subject: 'Re: Price list' },
   ], { contacts: [{ id: 'c1', match: '@okna.example', kind: 'supplier', label: 'Okna', project_id: null }] });
   await row(page, 'Price list').click(); await expect(page.locator('.mx-msg')).toHaveCount(2); await expect(page.locator('[data-mx-one]')).toHaveCount(0); await back(page);
-  await row(page, 'Six windows').click(); await page.locator('[data-mx-state] [data-mx-project]').click();
+  await row(page, 'Six windows').click(); await page.locator('[data-mc-strip] [data-mx-project]').click();
   await expect(page.locator('.toast').last()).toContainText('files saved in Documents (team only): 1');
   const s = await saved(page), p = s.projects.find((x) => x.name === 'Six windows');
   expect(s.documents.filter((d) => d.project_id === p.id).map((d) => d.title)).toEqual(['image001.png']);
@@ -133,8 +133,7 @@ test('mail project: photos in the text are saved with the whole conversation, on
 test('mail reminder: in Polish', async ({ page }) => {
   await start(page, [asked, { h: 24 * 9, who: 'ola@home.example', subject: 'Re: Photos of the opening' }, { ...asked, h: 24 * 8, subject: 'Re: Photos of the opening' }], { path: '/pl/admin.html' });
   await q(page, 'client').click(); await row(page, 'Photos').click();
-  await expect(page.locator('.mx-later > summary')).toHaveText('Przypomnij, jeśli brak odpowiedzi…');
-  await page.locator('.mx-later > summary').click(); await expect(page.locator('.mx-later')).toContainText('Po 3 dniach');
+  await page.locator('[data-mc="state"] > summary').click(); await expect(page.locator('[data-mc="state"]')).toContainText('Po 3 dniach'); await expect(page.locator('[data-mc="state"]')).toContainText('Przypomnij, jeśli brak odpowiedzi');
   await page.locator('[data-mx-remind="3"]').click();
   await expect(page.locator('[data-mx-state]')).toContainText('jeśli brak odpowiedzi');
   await page.locator('.mx-msg').nth(1).locator('summary').first().click();

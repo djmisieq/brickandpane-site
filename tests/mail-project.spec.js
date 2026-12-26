@@ -37,8 +37,8 @@ test('mail project: one click starts it, files the conversation and its files; t
   await expect(page.locator('.mx-row')).toHaveCount(2);
   await row(page, 'Six windows').click();
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/project-before-${page.viewportSize().width}.png` });
-  await page.locator('[data-mx-state] [data-mx-project]').click();
-  await expect(page.locator('.mx-th-tags')).toContainText('Six windows');
+  await page.locator('[data-mc-strip] [data-mx-project]').click();
+  await expect(page.locator('[data-mc-proj]')).toContainText('Six windows');
   await expect(page.locator('.toast')).toContainText('files saved in Documents (team only): 2');
   if (process.env.MAIL_SHOTS) await page.screenshot({ path: `${process.env.MAIL_SHOTS}/project-after-${page.viewportSize().width}.png` });
   let s = await state(page); const p = s.projects.find((x) => x.name === 'Six windows');
@@ -49,9 +49,9 @@ test('mail project: one click starts it, files the conversation and its files; t
   await expect(page.locator('[data-mx-state]')).toContainText('Waiting for us');
   await expect(page.locator('[data-mx-project]')).toHaveCount(0);
   await page.locator('#mx-made-name').fill('House in Barnet'); await page.locator('#mx-made-name').press('Enter');
-  await expect(page.locator('.mx-th-tags')).toContainText('House in Barnet');
+  await expect(page.locator('[data-mc-proj]')).toContainText('House in Barnet');
   await expect(page.locator('[data-mx-made]')).toHaveCount(0);
-  await page.locator('[data-mx-log] summary').click();
+  await page.locator('[data-mc="state"] > summary').click(); await page.locator('[data-mx-log] summary').click();
   await expect(page.locator('[data-mx-log] li').first()).toContainText(`Project ${p.ref} started`);
   await back(page);
   await q(page, 'loose').click();
@@ -68,17 +68,17 @@ test('mail project: a client’s new subject can start another project; a file t
   await page.reload();
   await row(page, 'My enquiry').click(); await page.locator('[data-mx-project]').click();
   await expect(page.locator('.toast')).toContainText('has sent an enquiry from the website');
-  await expect(page.locator('[data-mx-state] [data-mx-project]')).toBeEnabled();
+  await expect(page.locator('[data-mc-strip] [data-mx-project]')).toBeEnabled();
   await back(page);
-  await row(page, 'Six windows').click(); await page.locator('[data-mx-state] [data-mx-project]').click();
-  await expect(page.locator('.mx-th-tags')).toContainText('Six windows'); await back(page);
+  await row(page, 'Six windows').click(); await page.locator('[data-mc-strip] [data-mx-project]').click();
+  await expect(page.locator('[data-mc-proj]')).toContainText('Six windows'); await back(page);
   // The address is known now, so the other email shows on that project until it gets its own.
   await row(page, 'Another house').click();
-  await expect(page.locator('.mx-th-tags')).toContainText('Six windows');
+  await expect(page.locator('[data-mc-proj]')).toContainText('Six windows');
   await page.evaluate(async () => { const { store } = await import('/js/portal/store.js'); store.mailAttachment = async () => { throw new Error('no'); }; });
-  await page.locator('.mx-more > summary').click(); await page.locator('.mx-more [data-mx-project]').click();
-  await expect(page.locator('.mx-th-tags')).toContainText('Another house');
-  await expect(page.locator('.mx-th-tags')).not.toContainText('Six windows');
+  await page.locator('[data-mx-pin]').click(); await page.locator('.mc-o', { hasText: 'Start a new project' }).click();
+  await expect(page.locator('[data-mc-proj]')).toContainText('Another house');
+  await expect(page.locator('[data-mc-proj]')).not.toContainText('Six windows');
   await expect(page.locator('.toast')).toContainText('Not saved in the project’s Documents: broken.pdf');
   expect((await state(page)).people.filter((x) => x.email === 'ola@home.example')).toHaveLength(1);
 });
