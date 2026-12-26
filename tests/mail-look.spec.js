@@ -91,3 +91,12 @@ test('an email without a sender leaves no empty name; the mailboxes are asked fo
   });
   expect(asked).toBe(1);
 });
+
+test('on a phone the whole switch Mine, Nobody’s, Everyone is in sight, in Polish too', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a phone');
+  await start(page);
+  for (const [path, width] of [['/admin.html', 390], ['/pl/admin.html', 390], ['/pl/admin.html', 360], ['/admin.html', 320], ['/pl/admin.html', 320]]) {
+    await page.setViewportSize({ width, height: 780 }); await page.goto(`${path}#/mail`); await expect(page.locator('.mx-lh .mx-seg')).toBeVisible();
+    expect(await page.locator('.mx-lh .mx-seg').evaluate((s) => [s.scrollWidth - s.clientWidth, s.getBoundingClientRect().right > innerWidth]), `${path} ${width}`).toEqual([0, false]);
+  }
+});

@@ -3060,3 +3060,7 @@ body.crm .has-side.is-pane>.mx-read{grid-template-rows:max-content}
 
 /* "Give to" stands in the bar on a phone, so not once more behind More. */
 @media (max-width:767px){body.crm .mx-more-m [data-mf-do=give],body.crm .mx-acts>.btn.mf-do{display:none!important}}
+/* A phone: the three words matter more than the counts, so all of them are in sight. */
+@media (max-width:767px){body.crm .mx-lh .mx-sn{display:none} body.crm .mx-lh{gap:4px} body.crm .mx-lh .mx-seg button{padding:0 7px}}
+@media (max-width:767px){:lang(pl) body.crm .mx-lh{gap:2px} :lang(pl) body.crm .mx-lh .mx-lh-f{gap:2px} :lang(pl) body.crm .mx-lh .mx-seg{padding:2px} :lang(pl) body.crm .mx-lh .mx-seg button{padding:0 5px;font-size:.75rem}}
+@media (max-width:389px){:lang(pl) body.crm .mx-lh{flex-wrap:wrap;justify-content:flex-end} :lang(pl) body.crm .mx-lh-f{flex:1 0 100%}}
