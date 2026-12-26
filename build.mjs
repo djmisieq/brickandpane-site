@@ -37,6 +37,9 @@ const crmModules = () => { const seen = new Set(), go = (f) => { if (seen.has(f)
 const url = (p) => new URL(p, import.meta.url);
 const read = (p) => readFileSync(url(p), 'utf8');
 const layout = read('./src/partials/layout.html');
+// Discover the public entry point's static imports in parallel with the entry point itself.
+// Keep these after the hero and stylesheet to avoid delaying the first visible content.
+const publicImports = [...read('./js/main.js').matchAll(/^import .*? from ['"]\.\/([\w/-]+\.js)['"]/gm)].map(m => m[1]);
 
 const LOCALES = {
   en: {
@@ -171,6 +174,11 @@ for (const [loc, L] of Object.entries(LOCALES)) {
     // <details><summary> FAQ markup, so schema and page text cannot drift apart. No offers, prices or ratings.
     let jsonld = '';
     const canonical = pageUrl(loc, file);
+    // Keep the dedicated cover for the home page and pages without a hero.
+    const hero = !meta.private && file !== 'index.html' && HEROES[file];
+    const cover = hero ? {
+      url: `${SITE}/img/photos/${hero[0]}-2000.jpg`, width: 2000, height: 1125, alt: hero[loc === 'pl' ? 3 : 2],
+    } : { url: `${SITE}/img/photos/og-image.jpg`, width: 1200, height: 630, alt: L.ogImageAlt };
     if (!meta.private) {
       if (!meta.crumb) throw new Error(`${loc}/${file}: missing "crumb"`);
       const name = meta.title.split(' | ')[0];
@@ -187,6 +195,7 @@ for (const [loc, L] of Object.entries(LOCALES)) {
           sameAs: ['https://www.linkedin.com/company/brickandpane/', 'https://www.facebook.com/profile.php?id=61595551690070', 'https://www.instagram.com/brickandpane.co.uk/'] },
         { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'Brick & Pane', publisher: { '@id': ORG }, inLanguage: ['en-GB', 'pl'] },
         { '@type': 'WebPage', '@id': `${canonical}#webpage`, url: canonical, name,
+          primaryImageOfPage: { '@type': 'ImageObject', url: cover.url, width: cover.width, height: cover.height, caption: cover.alt },
           description: meta.description, inLanguage: L.lang, isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': ORG },
           breadcrumb: { '@id': `${canonical}#breadcrumb` }, ...(updated ? { dateModified: meta.updated } : {}) },
         { '@type': 'BreadcrumbList', '@id': `${canonical}#breadcrumb`,
@@ -197,7 +206,7 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       const h1 = content.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
       if (meta.article) graph.push({ '@type': 'Article', '@id': `${canonical}#article`, headline: h1 ? text(h1[1]) : name,
         description: meta.description, inLanguage: L.lang, mainEntityOfPage: { '@id': `${canonical}#webpage` }, url: canonical,
-        image: `${SITE}/img/photos/og-image.jpg`, author: { '@id': ORG }, publisher: { '@id': ORG },
+        image: cover.url, author: { '@id': ORG }, publisher: { '@id': ORG },
         ...(meta.published ? { datePublished: meta.published } : {}), ...(updated ? { dateModified: meta.updated } : {}) });
       const faq = [...content.matchAll(/<details><summary>([\s\S]*?)<\/summary><div class="answer">([\s\S]*?)<\/div><\/details>/g)];
       if (faq.length) graph.push({ '@type': 'FAQPage', '@id': `${canonical}#faq`, inLanguage: L.lang, isPartOf: { '@id': `${canonical}#webpage` },
@@ -213,7 +222,10 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       .replace('{{canonicalTag}}', meta.private ? '' : `<link rel="canonical" href="${canonical}">\n`)
       .replace('{{ogType}}', meta.article ? 'article' : 'website')
       .replace('{{ogLocaleAlt}}', L.ogAlt)
-      .replace('{{ogImageAlt}}', esc(L.ogImageAlt))
+      .replace('{{ogImage}}', cover.url)
+      .replace('{{ogWidth}}', cover.width)
+      .replace('{{ogHeight}}', cover.height)
+      .replace('{{ogImageAlt}}', esc(cover.alt))
       .replace('{{jsonld}}', () => jsonld)
       .replaceAll('{{canonical}}', canonical)
       .replaceAll('{{bodyClass}}', meta.bodyClass || '')
@@ -225,6 +237,8 @@ for (const [loc, L] of Object.entries(LOCALES)) {
       .replace('{{base}}', meta.base ? `<base href="${meta.base}">\n` : '')
       .replace('{{head}}', () => (meta.head || '') + (file === 'admin.html' ? `<link rel="stylesheet" href="${L.root}css/crm.css">\n${crmModules().map((f) => `<link rel="modulepreload" href="${L.root}js/portal/${f}">\n`).join('')}` : '') + (APP_PAGES.includes(file) ? appHead(L.root, TURNSTILE && CAPTCHA_PAGES.includes(file)) : '') + (TURNSTILE && CAPTCHA_PAGES.includes(file) ? captchaHead() : ''))
       .replace('{{header}}', nav)
+      .replace('{{publicPreloads}}', () => !['index.html', 'contact.html'].includes(file) ? '' : publicImports.map(f =>
+        `<link rel="modulepreload" href="${L.root}js/${f}">\n`).join(''))
       .replace('{{footer}}', footer
         .replace('{{actionHref}}', meta.actionHref || L.actionHref)
         .replace('{{actionLabel}}', meta.actionLabel || L.actionLabel))

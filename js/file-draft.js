@@ -20,4 +20,13 @@ const run = async (mode, fn) => {
 
 export const saveFiles = (files) => run('readwrite', (s) => (files.length ? s.put(files, KEY) : s.delete(KEY))).catch(() => {});
 export const loadFiles = () => run('readonly', (s) => s.get(KEY)).then((v) => (Array.isArray(v) ? v.filter((f) => f instanceof File) : [])).catch(() => []);
-export const clearFiles = () => saveFiles([]);
+// Compare inside the same transaction so a successful upload cannot erase a newer draft in another tab.
+export const clearFiles = (sent) => run('readwrite', (store) => {
+  const load = store.get(KEY);
+  load.onsuccess = () => {
+    const stored = load.result;
+    if (Array.isArray(stored) && stored.length === sent.length && stored.every((f, i) =>
+      f.name === sent[i].name && f.size === sent[i].size && f.lastModified === sent[i].lastModified)) store.delete(KEY);
+  };
+  return load;
+}).catch(() => {});

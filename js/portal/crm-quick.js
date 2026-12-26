@@ -344,7 +344,7 @@ export const keysOff = () => { try { return localStorage.getItem('bp-keys-off') 
 export function bindKeys(getUser) {
   let g = 0, n = 0;
   document.addEventListener('keydown', (e) => {
-    const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"], [role=grid]') || document.querySelector('dialog[open]');
+    const typing = e.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable="true"], [role=grid]') || document.querySelector('dialog[open]');
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) palette(getUser()); return; }
     if (typing || e.altKey || e.ctrlKey || e.metaKey) return;
     // "?" works even with the letters off, so the list (and the switch to turn them back on) is never out of reach (BP-R4-07).
@@ -376,6 +376,10 @@ function mailKey(e) {
   }
   const tick = k === 'x' && (document.activeElement?.closest('.mx-li') || document.querySelector('.mx-row.is-sel')?.closest('.mx-li'))?.querySelector('[data-mx-ck]');
   if (tick) { e.preventDefault(); tick.click(); return; }
+  // F files where the CRM suggests: the ticked ones, the row the keyboard is on, or the open conversation.
+  const li = document.activeElement?.closest('.mx-li'), bar = document.querySelector('.mx-bulk:not([hidden])');
+  const offer = k === 'f' && (bar ? bar.querySelector('[data-mx-bulk="suggested"]:not([hidden])') : li?.querySelector('[data-mx-quick="suggested"]') || ((!li || li.querySelector('.is-sel')) && document.querySelector('[data-mx-read] [data-mc-file]')));
+  if (offer) { e.preventDefault(); if (!offer.disabled && offer.getClientRects().length) offer.click(); return; }
   const many = document.querySelector({ e: '.mx-bulk:not([hidden]) [data-mx-bulk="done"]', p: '.mx-bulk:not([hidden]) [data-mx-bulk="project"]' }[k] || 'none');
   if (many) { e.preventDefault(); if (!many.disabled) many.click(); return; }
   // R or A on a row of the list, with nothing open beside it: that conversation opens, and the answer with it.
@@ -385,7 +389,7 @@ function mailKey(e) {
   if (b && !b.disabled && b.getClientRects().length) { e.preventDefault(); b.click(); }
 }
 export function keysHelp() {
-  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A  F', 'Email: reply / reply to all / forward'], ['Ctrl Enter', 'Email: check the answer, then send it'], ['Esc', 'Email: back to the text, then close (the draft stays)'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['X', 'Email: select the conversation'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
+  const rows = [['Ctrl K  /', 'Find or go to'], ['N P', 'New project from a call'], ['N T', 'New task'], ['G T', 'Today'], ['G M', 'My work'], ['G P', 'Projects'], ['G L', 'Projects: list'], ['G E', 'Enquiries'], ['G C', 'Calendar'], ['G I', 'Email'], ['G O', 'Companies'], ['G Q', 'Quotes'], ['G D', 'Dashboard'], ['J  K', 'Email: next / previous'], ['R  A', 'Email: reply / reply to all'], ['Ctrl Enter', 'Email: check the answer, then send it'], ['Esc', 'Email: back to the text, then close (the draft stays)'], ['E', 'Email: no reply needed'], ['P', 'Email: pin to a project'], ['F', 'Email: file where suggested'], ['X', 'Email: select the conversation'], ['Shift X', 'Email: select everything from this sender'], ['Shift click', 'Email: select a range'], ['Esc', 'Email: clear the selection'], ['T', 'Email: I answer it'], ['S', 'Email: the project’s stage'], ['W', 'Email: put off, remind, history'], ['I', 'Email: project and people beside it'], ['?', 'This list']];
   const d = dialog('qd-keys', `${head(tr('Keyboard shortcuts'))}<dl class="keys">${rows.map(([k, l]) => `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(tr(l))}</dd></div>`).join('')}</dl>
     <label class="consent"><input type="checkbox" data-keys-off ${keysOff() ? 'checked' : ''}> <span>${tr('Switch off the letter shortcuts (Ctrl K stays)')}</span></label>`);
   d.querySelector('[data-keys-off]').addEventListener('change', (e) => { try { localStorage.setItem('bp-keys-off', e.currentTarget.checked ? '1' : ''); } catch { /* private mode */ } });

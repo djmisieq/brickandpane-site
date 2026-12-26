@@ -61,5 +61,5 @@ export function bindNext(root, open) {
   $('[data-mn-how]', root)?.addEventListener('click', (e) => { const on = e.currentTarget.dataset.mnHow === 'next', to = note.next?.id; keep(on); if (on && to) open(to); else e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'mn-ok', textContent: tr(on ? 'The next one opens by itself from now on.' : 'From now on it stays open.') })); });
 }
 // A double click, or E held down, must not finish the conversation that has just come under the hand as well. What opens
-// or belongs to an answer finishes nothing, and is let through at once: R straight after sending is the usual way on.
-document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn], [data-mx-act], [data-mx-do], [data-mx-offer-reply], [data-mw-go], [data-ms="attach"], .mx-more > summary, .mx-cwrap')) { e.preventDefault(); e.stopPropagation(); } }, true);
+// or belongs to an answer, and Back on a phone, finish nothing: let through at once (R straight after sending is the usual way on).
+document.addEventListener('click', (e) => { if (Date.now() - wentAt < 450 && e.target.closest?.('[data-mx-read]') && !e.target.closest('[data-mn], [data-mx-back], [data-mx-act], [data-mx-do], [data-mx-offer-reply], [data-mw-go], [data-ms="attach"], .mx-more > summary, .mx-cwrap')) { e.preventDefault(); e.stopPropagation(); } }, true);

@@ -236,7 +236,8 @@ test('write: twenty answers without a mouse: R, the text, Ctrl Enter twice, and 
 
 // The double click guard of mail-next.js (450 ms after going on) lets through whatever opens the answer: here the click
 // comes in the very moment the next conversation appears.
-for (const [name, sel] of [['Reply', '.mx-acts [data-mx-act="reply"]'], ['Reply all', '.mx-acts [data-mx-act="replyAll"]'], ['Reply under one email', '[data-mx-do="reply"]'], ['the draft line', '[data-mw-go]']]) test(`write: ${name} works at once after going on to the next conversation`, async ({ page }) => {
+for (const [name, sel] of [['Reply', '.mx-acts [data-mx-act="reply"]'], ['Reply all', '.mx-acts [data-mx-act="replyAll"]'], ['Reply under one email', '[data-mx-do="reply"]'], ['the draft line', '[data-mw-go]'], ['Back', '[data-mx-back]']]) test(`write: ${name} works at once after going on to the next conversation`, async ({ page }) => {
+  test.skip(name === 'Back' && wide(page), 'the narrow screens have a Back button');
   await start(page, [{ h: 9, who: 'first@home.example', subject: 'First of all', body_text: 'Hello.' }, { ...SAM, h: 4, subject: 'An older email', cc_addrs: ['lena@studio.example'] }], { after: 'next' });
   await reply(page, 'An older email'); await text(page).fill('A beginning.'); await page.locator('[data-mx-x]').click(); await expect(c(page)).toHaveCount(0);
   if (!wide(page)) await page.locator('[data-mx-back]').click();
@@ -245,6 +246,7 @@ for (const [name, sel] of [['Reply', '.mx-acts [data-mx-act="reply"]'], ['Reply 
     const at = () => { const b = document.querySelector(s); if (!document.querySelector('#mx-subj')?.textContent.includes('An older email') || !b) return; seen.disconnect(); b.click(); go(); };
     const seen = new MutationObserver(at); seen.observe(document.body, { childList: true, subtree: true }); document.querySelector('[data-mx-read] [data-mx-handled]').click();
   }), sel);
+  if (name === 'Back') { await expect(page.locator('.mx-list')).toBeVisible(); await expect(page.locator('#mx-subj')).toBeHidden(); return; }
   await expect(c(page)).toBeVisible(); await expect(text(page)).toHaveValue('A beginning.');
 });
 

@@ -35,7 +35,7 @@ const subscribe = () => {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, emit));
   // A channel that drops (sleep, network, token refresh) comes back by itself (BP-R4-43/44).
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => forget('people'));
-  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => penListeners.forEach((cb) => cb()));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'mail_replying' }, () => { shared.delete('listMailReplying []'); penListeners.forEach((cb) => cb()); });
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => forget('companies'));
   channel.subscribe((status) => {
     // Back after a break: whatever changed in the meantime was not announced, so the page reads it now.
@@ -114,6 +114,9 @@ async function upload(pid, file) {
   if (error) throw new Error(/mime|type/i.test(error.message) ? 'This file type isn’t accepted. Send PDF, images, DWG/DXF, Office files or ZIP.' : error.message);
   return path;
 }
+
+// The ids of a change travel in its address, which has a length limit: a hundred at a time.
+const hundreds = (ids) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
 
 export const store = {
   mode: 'live',
@@ -488,7 +491,7 @@ export const store = {
   async mailUnfetched() { const { data, error } = await sb.rpc('mail_unfetched_list'); return error ? [] : data || []; },
   async mailUnfetchedChecked(id) { ok(await sb.rpc('mail_unfetched_checked', { mid: id })); emit(); },
   // Every company address, private or not: for writing to a colleague, not for reading their mail.
-  async teamAddresses() { return (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address); },
+  async teamAddresses() { return cached('teamAddresses', 5 * 60e3, async () => (ok(await sb.from('mail_accounts').select('address').order('created_at')) || []).map((a) => a.address)); },
   // The client's answer to a handover record (0075, BP-R4-20).
   async clientHandover(docId) {
     const h = (ok(await sb.rpc('client_handover', { doc: docId })) || [])[0] || null; if (!h) return null;
@@ -502,14 +505,14 @@ export const store = {
   async assignMail(id, project_id) { ok(await sb.from('mail_messages').update({ project_id, auto_off: false }).eq('id', id)); emit(); },
   // Mail tools (0069): unpin (no project, no matching), archive, signature and templates, the draft on the server.
   async unpinMail(ids) { ok(await sb.from('mail_messages').update({ project_id: null, auto_off: true }).in('id', [].concat(ids))); emit(); },
-  async archiveMail(ids, on = true) { ok(await sb.from('mail_messages').update({ archived_at: on ? new Date().toISOString() : null }).in('id', [].concat(ids))); emit(); },
+  async archiveMail(ids, on = true) { const at = on ? new Date().toISOString() : null; for (const some of hundreds([].concat(ids))) ok(await sb.from('mail_messages').update({ archived_at: at }).in('id', some)); emit(); },
   async mailSettings() { const { data: { user } } = await authUser(); const { data } = await sb.from('mail_settings').select('*').eq('user_id', user?.id || '').maybeSingle(); return data || { signature: '', templates: [] }; },
   async saveMailSettings({ signature = '', templates = [] }) { const { data: { user } } = await authUser(); ok(await sb.from('mail_settings').upsert({ user_id: user.id, signature, templates, updated_at: new Date().toISOString() })); },
   // Every email being written (0090): { id, data, version, writer, updated_at }; the one draft of 0069 is among them.
   async listMailDrafts() { return ok(await sb.rpc('mail_drafts_mine')) || []; },
   async saveMailDraft({ id, data, version, base = null, writers }) { return ok(await sb.rpc('mail_draft_save', { draft: id, body: data, ver: version, base, writers })); },
   async removeMailDraft({ id, base = null, writers = [] }) { return ok(await sb.rpc('mail_draft_remove', { draft: id, base, writers })); },
-  async dismissMail(id) { ok(await sb.from('mail_messages').update({ dismissed: true }).eq('id', id)); emit(); },
+  async dismissMail(ids, on = true) { for (const some of hundreds([].concat(ids))) ok(await sb.from('mail_messages').update({ dismissed: !!on }).in('id', some)); emit(); },
   // A project from an email (0082): { id, ref, name }. one: only this email of its conversation (0089).
   async projectFromMail(id, name = '', { one = false } = {}) { const p = ok(await sb.rpc(one ? 'mail_new_project_one' : 'mail_new_project', { mid: id, project_name: name })); forget('companies', 'people'); emit(); return p; },
   // Spam is a sender's (0081): by one of their emails; back by the address.
@@ -517,7 +520,8 @@ export const store = {
   async notSpam(addr) { ok(await sb.rpc('mail_not_spam', { sender: addr })); emit(); },
   async listSpamSenders() { const { data, error } = await sb.rpc('mail_spam_list'); return error ? [] : data || []; },
   async listMailContacts() { return ok(await sb.from('mail_contacts').select('*').order('match')); },
-  async addMailContact({ match, kind, label, project_id }) { ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id })); emit(); },
+  async addMailContact({ match, kind, label, project_id }) { const row = ok(await sb.from('mail_contacts').insert({ match, kind, label, project_id }).select('id').single()); emit(); return row?.id; },
+  async updateMailContact(id, patch) { ok(await sb.from('mail_contacts').update(patch).eq('id', id)); emit(); }, // kind, label, project_id: the address itself stays
   async deleteMailContact(id) { ok(await sb.from('mail_contacts').delete().eq('id', id)); emit(); },
   async listMailKeywords(pid) { return ok(await sb.from('mail_keywords').select('id, keyword').eq('project_id', pid).order('keyword')); },
   async addMailKeyword(pid, keyword) { ok(await sb.from('mail_keywords').insert({ project_id: pid, keyword })); emit(); },
@@ -552,7 +556,7 @@ export const store = {
   // Files emails on a project, takes them off, or puts them back where each one was (undo): [{ id, project_id, auto_off }].
   async fileMail(rows) {
     const groups = new Map(); rows.forEach((r) => { const k = `${r.project_id || ''}|${!!r.auto_off}`; groups.set(k, [...(groups.get(k) || []), r]); });
-    for (const g of groups.values()) ok(await sb.from('mail_messages').update({ project_id: g[0].project_id || null, auto_off: !!g[0].auto_off }).in('id', g.map((r) => r.id)));
+    for (const g of groups.values()) for (const some of hundreds(g.map((r) => r.id))) ok(await sb.from('mail_messages').update({ project_id: g[0].project_id || null, auto_off: !!g[0].auto_off }).in('id', some));
     emit();
   },
   // Every mail of a thread, oldest first: by its thread_key or by the id of one of its mails.
@@ -816,7 +820,7 @@ if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 // for the same thing while it is on its way, or within three seconds of the answer, share it, each with a copy of its own;
 // any change in between, made here or announced by the server, asks again.
 const shared = new Map();
-['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts'].forEach((name) => {
+['listMail', 'listProjects', 'portalWaiting', 'mailHealth', 'mailAccounts', 'mailUnfetched', 'listSpamSenders', 'listMailContacts', 'mailSettings', 'listMailReplying', 'clientUntold'].forEach((name) => {
   const read = store[name].bind(store);
   store[name] = (...args) => {
     const key = `${name} ${JSON.stringify(name === 'listMail' ? { pid: null, unassigned: false, lim: 500, ...args[0] } : args)}`, hit = shared.get(key);
@@ -825,7 +829,7 @@ const shared = new Map();
     return p.then((x) => structuredClone(x));
   };
 });
-const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search/;
+const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search|^(orders?Mails|orderMailOptions|ordersOfMail|myMailBoxes|teamAddresses|portalReaders|portalDelivery|quotedProjects|clientUntold|mailThreads?|mailFolders|mailAttachment|mailReplying|projectPeople|projectCompanies|projectFootprint|paymentsMismatch|projectMargin|stageHistory|notifications|watchers)$|Url$/;
 Object.keys(store).filter((name) => typeof store[name] === 'function' && !READS.test(name)).forEach((name) => {
   const write = store[name].bind(store);
   store[name] = (...args) => { gen += 1; const r = write(...args); r?.finally?.(() => { gen += 1; }).catch(() => {}); return r; };

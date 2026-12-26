@@ -118,7 +118,10 @@ import { captcha } from './captcha.js';
 
   /* ---------- folded technical sections: open when a link or the address points into them ---------- */
   const openTech = (hash) => {
-    const el = hash && hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!hash || hash.length < 2) return;
+    let id;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    const el = document.getElementById(id);
     const d = el && (el.querySelector(':scope > .container > details.tech') || el.closest('details.tech'));
     if (d && !d.open) d.open = true;
   };
@@ -313,7 +316,7 @@ import { captcha } from './captcha.js';
       drawSlider($('[data-elevation]', tool), cfg, W, H);
       const opening = { system, width_mm: W, height_mm: H, config: f.config.value, glazing: f.glass.value, qty: 1, kg };
       renderEstimate(tool); bindPortalDraft(tool, opening);
-      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.config.value, glass: f.glass.value })}`;
+      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.config.value, glass: f.glass.value, topic: 'review' })}`;
     };
 
     const runBifold = () => {
@@ -347,7 +350,7 @@ import { captcha } from './captcha.js';
       drawBifold($('[data-elevation]', tool), left, right, W, H);
       const opening = { system, width_mm: W, height_mm: H, config: f.layout.value, glazing: f.glass.value, qty: 1, kg };
       renderEstimate(tool); bindPortalDraft(tool, opening);
-      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.layout.value, glass: f.glass.value })}`;
+      $('[data-tool-quote]', tool).href = `contact.html?${new URLSearchParams({ system, w: W, h: H, config: f.layout.value, glass: f.glass.value, topic: 'review' })}`;
     };
 
     // Small screens: the results sit below the inputs, so mirror the two key figures in a bar that stays in view.
@@ -521,14 +524,17 @@ import { captcha } from './captcha.js';
     const DRAFT = 'bp-quote-draft';
 
     const params = new URLSearchParams(location.search);
-    const role = params.get('role') || params.get('type');
-    if (role) { const r = form.querySelector(`input[name="role"][value="${role}"]`); if (r) r.checked = true; }
-    const sys = params.get('system');
-    if (sys) { const c = form.querySelector(`input[name="systems"][value="${sys}"]`); if (c) c.checked = true; }
-    const mat = params.get('material');
-    if (mat) { const m = form.querySelector(`input[name="material"][value="${CSS.escape(mat)}"]`); if (m) m.checked = true; }
+    // Match known choices directly. A malformed campaign link must never break the form.
+    const preset = (name, value) => {
+      const input = $$('input', form).find((el) => el.name === name && el.value === value);
+      if (input) input.checked = true;
+    };
+    preset('role', params.get('role') || params.get('type'));
+    preset('systems', params.get('system'));
+    preset('material', params.get('material'));
     const topic = params.get('topic');
-    if (topic && form.topic) form.topic.value = topic;
+    const presetTopic = topic && [...form.topic.options].some((option) => option.value === topic);
+    if (presetTopic) form.topic.value = topic;
     if (!form.dataset.endpoint) { const note = $('[data-preview-note]', form); if (note) note.hidden = false; }
     /* Openings: one row per window or door, kept in the visitor's list (js/openings-list.js). */
     const MAT_NAMES = PL ? { '': 'Doradźcie', alu: 'Aluminium', timber: 'Drewno', pvc: 'PVC', alutimber: 'Drewno-aluminium' } : { '': 'Advise me', alu: 'Aluminium', timber: 'Timber', pvc: 'PVC', alutimber: 'Timber-aluminium' };
@@ -604,13 +610,15 @@ import { captcha } from './captcha.js';
       Object.entries(d).forEach(([k, v]) => {
         const group = $$(`input[name="${CSS.escape(k)}"]`, form).filter((el) => el.type === 'radio' || el.type === 'checkbox');
         if (group.length) { if (k !== 'consent' && !group.some((el) => el.checked)) group.forEach((el) => { el.checked = [].concat(v).includes(el.value); }); return; }
-        const el = form.elements[k]; if (el && 'value' in el && !el.value && el.type !== 'file') el.value = v;
+        const el = form.elements[k];
+        if (el === form.topic && !presetTopic && [...el.options].some((option) => option.value === v)) el.value = v;
+        else if (el && 'value' in el && !el.value && el.type !== 'file' && k !== 'company_website') el.value = v;
       });
     } catch { /* storage unavailable */ }
     form.addEventListener('input', () => {
       try {
         const d = {};
-        $$('input[type=text],input[type=email],input[type=tel],textarea,select', form).forEach((el) => { if (el.name) d[el.name] = el.value; });
+        $$('input[type=text],input[type=email],input[type=tel],input[type=url],textarea,select', form).forEach((el) => { if (el.name && el.name !== 'company_website') d[el.name] = el.value; });
         choiceGroups().forEach((n) => { const on = $$(`input[name="${CSS.escape(n)}"]:checked`, form).map((el) => el.value); if (on.length) d[n] = on; });
         localStorage.setItem(DRAFT, JSON.stringify(d));
       } catch { /* ignore */ }
@@ -618,7 +626,11 @@ import { captcha } from './captcha.js';
 
     const showRoleFields = () => {
       const r = form.querySelector('input[name="role"]:checked')?.value;
-      $$('[data-for-role]', form).forEach((el) => { el.hidden = !(el.dataset.forRole.split(' ').includes(r)); });
+      $$('[data-for-role]', form).forEach((el) => {
+        el.hidden = !el.dataset.forRole.split(' ').includes(r);
+        // Keep the draft if the visitor switches back, but omit hidden answers from FormData.
+        $$('input, select, textarea', el).forEach((field) => { field.disabled = el.hidden; });
+      });
       // Only offer what makes sense for this kind of client.
       const sel = form.topic;
       if (sel) {
@@ -632,7 +644,16 @@ import { captcha } from './captcha.js';
     const validators = {
       name: (v) => v.trim().length > 1 || t('Enter your name.', 'Wpisz imię i nazwisko.'),
       email: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) || t('Enter an email like name@practice.co.uk.', 'Wpisz e-mail, np. imie@firma.co.uk.'),
-      files_link: (v) => !v.trim() || /^https?:\/\/\S+\.\S+$/i.test(v.trim()) || t('Paste the full link, starting with https://', 'Wklej pełny link, zaczynający się od https://'),
+      files_link: (v) => {
+        const link = v.trim();
+        if (!link) return true;
+        if (link.length > 1000) return t('This link is longer than 1,000 characters. Create a shorter sharing link or attach the files.', 'Link ma ponad 1000 znaków. Wygeneruj krótszy link do udostępniania lub załącz pliki.');
+        try {
+          const url = new URL(link);
+          if (/^https?:\/\/[^/\s]+/i.test(link) && !/\s/.test(link) && url.hostname.includes('.') && !url.username && !url.password) return true;
+        } catch { /* Ask for the full sharing URL below. */ }
+        return t('Paste the full link, starting with https://', 'Wklej pełny link, zaczynający się od https://');
+      },
       location: (v) => v.trim().length > 1 || t('Enter a postcode or borough.', 'Wpisz kod pocztowy lub dzielnicę.'),
     };
     let errId = 0;
@@ -667,7 +688,7 @@ import { captcha } from './captcha.js';
         fieldError(field, res === true ? '' : res);
         if (res !== true) { ok = false; first = first || el; }
       });
-      if (first) first.focus();
+      if (first) ($('input[aria-invalid=true], input[type=radio]', first) || first).focus();
       return ok;
     };
     const go = (i) => {
@@ -681,24 +702,34 @@ import { captcha } from './captcha.js';
 
     // Files
     const fileInput = $('input[type=file]', form), list = $('[data-file-list]', form), zone = $('.dropzone', form);
-    const MAX_MB = 50, MAX_TOTAL = 100;
+    const MAX_MB = 50, MAX_TOTAL = 100, MAX_FILES = 20;
     // Picking files again adds to the ones already chosen; all of them are kept in this browser until sending (js/file-draft.js).
-    let kept = [];
+    const extensions = fileInput?.accept.toLowerCase().split(',').map((ext) => ext.trim()) || [];
+    let kept = [], sending = false;
     const setFiles = (files, save = true) => {
       kept = files;
-      try { const dt = new DataTransfer(); kept.forEach((f) => dt.items.add(f)); fileInput.files = dt.files; } catch { /* old browser: the input keeps its own selection */ }
+      try { const dt = new DataTransfer(); kept.forEach((f) => dt.items.add(f)); fileInput.files = dt.files; } catch { /* FormData is populated from kept below. */ }
       if (save) saveFiles(kept);
       renderFiles();
     };
     const addFiles = (incoming) => {
+      if (sending) return;
       const id = (f) => `${f.name}|${f.size}|${f.lastModified}`;
       const have = new Set(kept.map(id));
       setFiles([...kept, ...[...incoming].filter((f) => !have.has(id(f)))]);
     };
     const renderFiles = () => {
-      const files = [...fileInput.files]; let total = 0, err = '';
-      list.innerHTML = files.map((fl, i) => { total += fl.size; if (fl.size > MAX_MB * 1e6) err = t(`${fl.name} is over ${MAX_MB} MB — export a PDF or paste a WeTransfer or Dropbox link in the field below.`, `${fl.name} ma ponad ${MAX_MB} MB — wyeksportuj PDF albo wklej link WeTransfer lub Dropbox w polu poniżej.`); return `<li>${fl.name.replace(/</g, '&lt;')} · ${(fl.size / 1e6).toFixed(1)} MB <button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`; }).join('');
+      const files = kept;
+      let total = 0, err = '';
+      list.innerHTML = files.map((fl, i) => {
+        total += fl.size;
+        if (!fl.size) err = t(`${fl.name} is empty. Remove it and choose a file with content.`, `Plik ${fl.name} jest pusty. Usuń go i wybierz plik z zawartością.`);
+        else if (!extensions.some((ext) => fl.name.toLowerCase().endsWith(ext))) err = t(`${fl.name} has an unsupported file type. Remove it and attach a supported file or paste a link below.`, `Format pliku ${fl.name} nie jest obsługiwany. Usuń go i dodaj plik w obsługiwanym formacie lub wklej link poniżej.`);
+        else if (fl.size > MAX_MB * 1e6) err = t(`${fl.name} is over ${MAX_MB} MB. Remove it and attach a smaller file or paste a link below.`, `${fl.name} ma ponad ${MAX_MB} MB. Usuń go i dodaj mniejszy plik lub wklej link poniżej.`);
+        return `<li>${esc(fl.name)} · ${(fl.size / 1e6).toFixed(1)} MB <button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`;
+      }).join('');
       if (total > MAX_TOTAL * 1e6) err = t(`Files total over ${MAX_TOTAL} MB — paste a WeTransfer or Dropbox link in the field below instead.`, `Pliki mają łącznie ponad ${MAX_TOTAL} MB — zamiast tego wklej link WeTransfer lub Dropbox w polu poniżej.`);
+      if (files.length > MAX_FILES) err = t(`Choose up to ${MAX_FILES} files. Remove some files or paste a link below.`, `Możesz dodać do ${MAX_FILES} plików. Usuń część plików lub wklej link poniżej.`);
       fieldError(fileInput.closest('.field'), err);
       return !err;
     };
@@ -709,7 +740,7 @@ import { captcha } from './captcha.js';
         setFiles(kept.filter((_, i) => i !== +b.dataset.fileRemove));
         fileInput.focus();
       });
-      loadFiles().then((files) => { if (files.length && !fileInput.files.length) setFiles(files, false); });
+      loadFiles().then((files) => { if (files.length && !kept.length && !sending) setFiles(files, false); });
     }
     if (zone && fileInput) {
       ['dragenter', 'dragover'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add('is-over'); }));
@@ -727,11 +758,20 @@ import { captcha } from './captcha.js';
       timeout: t('This is taking too long, probably because of large files. Try again with a link to the files instead.', 'To trwa za długo, pewnie przez duże pliki. Spróbuj ponownie z linkiem do plików zamiast załączników.'),
     };
     const cap = captcha($('button[type=submit]', form));
+    const lockSubmission = (active) => {
+      sending = active;
+      // Disable the editable controls after taking the snapshot. Turnstile must remain interactive.
+      steps.forEach((step) => { step.disabled = active; });
+      listBtns.forEach((button) => { button.disabled = active; });
+      form.setAttribute('aria-busy', String(active));
+    };
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (sending) return;
       // Enter in a field on step 1 or 2 means "Continue", not "send the whole form".
       if (current < steps.length - 1) { if (validateStep(current)) go(current + 1); return; }
-      if (!validateStep(current) || (fileInput && !renderFiles())) return;
+      if (!validateStep(current)) return;
+      if (fileInput && !renderFiles()) { fileInput.focus(); return; }
       const endpoint = form.dataset.endpoint;
       const btn = $('button[type=submit]', form);
       status.hidden = false; status.classList.remove('is-error');
@@ -741,7 +781,7 @@ import { captcha } from './captcha.js';
         return;
       }
       if (form.openings) form.openings.value = JSON.stringify(opRead().filter((o) => o.width_mm || o.height_mm || o.note));
-      const big = [...(fileInput?.files || [])].reduce((n, x) => n + x.size, 0) > 10e6;
+      const big = kept.reduce((n, x) => n + x.size, 0) > 10e6;
       btn.disabled = true; btn.textContent = t('Sending…', 'Wysyłanie…');
       status.textContent = big ? t('Uploading your files. With large drawings this can take a minute or two, please keep this page open.', 'Wysyłamy pliki. Przy dużych rysunkach może to potrwać minutę lub dwie, nie zamykaj tej strony.') : '';
       status.hidden = !big;
@@ -749,19 +789,29 @@ import { captcha } from './captcha.js';
       const timer = setTimeout(() => ctrl.abort(), 5 * 60e3);
       try {
         const body = new FormData(form);
+        body.delete('files');
+        kept.forEach((file) => body.append('files', file));
+        lockSubmission(true);
+        // Keep edits made in another tab while the upload is in progress.
+        let draft;
+        try { draft = localStorage.getItem(DRAFT); } catch { /* storage unavailable */ }
+        const openings = JSON.stringify(readList());
         const token = await cap.token();
         if (token) body.set('cf-turnstile-response', token);
         for (const [k, v] of Object.entries(attribution())) if (typeof v === 'string' && v) body.set(k, v.slice(0, k === 'landing_page' ? 500 : 200));
         const res = await fetch(endpoint, { method: 'POST', body, headers: { Accept: 'application/json' }, signal: ctrl.signal });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || String(res.status));
-        try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
-        clearList();
-        await clearFiles();
+        if (!res.ok) throw new Error(data?.error || String(res.status));
+        // The enquiry endpoint returns a reference for each saved request. Keep the draft on an unconfirmed response.
+        if (data?.ok !== true || typeof data.ref !== 'string' || !data.ref.trim()) throw new Error('unconfirmed');
+        try { if (localStorage.getItem(DRAFT) === draft) localStorage.removeItem(DRAFT); } catch { /* ignore */ }
+        if (JSON.stringify(readList()) === openings) clearList();
+        await clearFiles(kept);
         // The thank-you page shows the reference, any files that didn't upload, and offers the portal for this email.
-        try { sessionStorage.setItem('bp-enquiry', JSON.stringify({ ref: data.ref || '', email: form.email.value.trim(), rejected: data.rejected || [] })); } catch { /* ignore */ }
-        location.href = `thank-you.html${data.ref ? `?ref=${encodeURIComponent(data.ref)}` : ''}`;
+        try { sessionStorage.setItem('bp-enquiry', JSON.stringify({ ref: data.ref || '', email: body.get('email').trim(), rejected: data.rejected || [] })); } catch { /* ignore */ }
+        location.replace(`thank-you.html?ref=${encodeURIComponent(data.ref)}`);
       } catch (err) {
+        lockSubmission(false);
         const code = err.name === 'AbortError' ? 'timeout' : err.message;
         status.hidden = false;
         status.classList.add('is-error');
@@ -781,7 +831,7 @@ import { captcha } from './captcha.js';
     const ref = new URLSearchParams(location.search).get('ref') || saved.ref;
     if (ref) { $('[data-ref-value]', refBox).textContent = ref; refBox.hidden = false; }
     const rej = $('[data-rejected]');
-    if (rej && saved.rejected?.length) { $('[data-rejected-list]', rej).textContent = saved.rejected.join(', '); rej.hidden = false; }
+    if (rej && saved.ref === ref && saved.rejected?.length) { $('[data-rejected-list]', rej).textContent = saved.rejected.join(', '); rej.hidden = false; }
   }
 
   // Material advisor (materials page): three answers -> a suggested material, with the reasons and caveats.
@@ -841,6 +891,7 @@ import { captcha } from './captcha.js';
       const q = new URLSearchParams();
       if (SYS[v('what')]) q.set('system', SYS[v('what')]);
       q.set('material', r.mat);
+      q.set('topic', 'question');
       $('[data-out-link]', out).href = `contact.html?${q}`;
     };
     // The last answers come back on the next visit.

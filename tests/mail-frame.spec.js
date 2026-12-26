@@ -72,11 +72,11 @@ test('mail frame: on a computer the page stands still, the list and the conversa
   expect(await page.evaluate(() => getComputedStyle(document.body).overflowY)).not.toBe('hidden');
 });
 
-for (const [w, h, n] of [[1440, 900, 11], [1280, 720, 9], [1912, 948, 12]]) test(`mail frame: at least ${n} whole conversations at ${w}×${h}, more in compact rows`, async ({ page, isMobile }) => {
+for (const [w, h, n] of [[1440, 900, 11], [1280, 720, 9], [1912, 948, 12]]) test(`mail frame: at least ${n} whole conversations at ${w}×${h}, more in compact rows`, async ({ page, isMobile, hasTouch }) => {
   test.skip(isMobile, 'the frame of a computer');
   await computer(page, w, h); await start(page); await noDemoBar(page);
   const before = await whole(page);
-  expect(before).toBeGreaterThanOrEqual(n);
+  expect(before).toBeGreaterThanOrEqual(hasTouch ? n - 1 : n); // the bars are taller under a finger
   // Everything to decide on, without opening: who, what about, first words, project, person, how long, a file.
   const r = row(page, 'Survey date');
   for (const t of ['Helen Ward', 'Survey date', 'The builder has finished', 'BP-2026-0001', '8 d']) await expect(r.getByText(t).first()).toBeVisible();
@@ -132,15 +132,15 @@ test('mail frame: every way of grouping, folded groups and the choice are rememb
   await expect(page.locator('[data-mx-fold]').first()).toHaveAttribute('aria-expanded', 'false');
   await page.locator('[data-mx-queue="loose"]').click(); // its own choice
   await expect(heads(page).first()).toHaveText('New people');
-  await page.locator('[data-mx-queue="us"]').click();
+  await page.locator('[data-mx-queue="us"]').click(); await expect(heads(page).first()).toContainText('BP-2026-0001');
   await view(page, 'group', 'none');
   await expect(heads(page)).toHaveCount(0);
   await expect(page.locator('.mx-row')).toHaveCount(45);
 });
 
-test('mail frame: one tick takes a whole group, a folded one too, and Undo gives it back', async ({ page, isMobile }) => {
+test('mail frame: one tick takes a whole group, a folded one too, and Undo gives it back', async ({ page, hasTouch }) => {
   await start(page, { mails: [...BACKLOG.slice(0, 4), ...PEOPLE] });
-  if (isMobile) { await expect(page.locator('[data-mx-gck]').first()).toBeHidden(); await page.locator('[data-mx-pick]').click(); }
+  if (hasTouch) { await expect(page.locator('[data-mx-gck]').first()).toBeHidden(); await page.locator('[data-mx-pick]').click(); }
   await group(page, 'Suppliers').locator('[data-mx-fold]').click();
   await expect(group(page, 'Suppliers').locator('.mx-row')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select all in “Suppliers”' }).click();
@@ -202,7 +202,7 @@ test('mail frame: Zimbra is a quiet dot, and a red band only in trouble', async 
   const pop = page.locator('[data-sync-details] > ul'), b = await pop.boundingBox();
   await expect(pop).toContainText('contact@brickandpane.co.uk');
   expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize().width);
-  await page.locator(isMobile ? '.mx-h1' : '#mx-q').click(); // anywhere else
+  await page.locator(isMobile ? '.mx-h1' : '#mx-q').click({ position: { x: 12, y: 12 } }); // anywhere else
   await expect(pop).toBeHidden();
   await db(page, "s.mailHealth = [{ address: 'contact@brickandpane.co.uk', last_ok_at: new Date(Date.now() - 40 * 60e3).toISOString(), failing: true }]");
   await page.reload();
@@ -242,4 +242,18 @@ for (const dark of [false, true]) test(`mail frame: accessible, ${dark ? 'dark' 
   await check();
   await page.locator('.mx-view > summary').click(); await check();
   await page.locator('[data-mx-dense="1"]').click(); await expect(page.locator('.is-dense')).toBeVisible(); await check();
+});
+
+test('mail frame: a new email while a menu is open keeps it open, with the keyboard on the same choice', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'keyboard: a computer');
+  await start(page);
+  await page.locator('.mx-view > summary').click(); await page.locator('[data-mx-group="time"]').focus();
+  // The redraw that a new email causes: the choice is under the keyboard as soon as the screen is drawn, not a moment later.
+  const lost = await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), old = document.querySelector('.mx-view'); let bad = null;
+    const drawn = new Promise((done) => { const o = new MutationObserver(() => { if (old.isConnected) return; o.disconnect(); bad = document.activeElement?.dataset.mxGroup !== 'time'; done(); }); o.observe(document.body, { childList: true, subtree: true }); });
+    await store.setMailAssignee(['f-1'], null); await drawn; return bad;
+  });
+  expect(lost).toBe(false);
+  await page.keyboard.press('Enter'); await expect(page.locator('.mx-view')).not.toHaveAttribute('open'); await expect(heads(page).first()).not.toHaveText('Clients');
 });
