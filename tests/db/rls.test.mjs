@@ -3027,7 +3027,7 @@ test('Email: what a click changes and its Undo, by the staff role (round 5): con
 
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227140949_estimate_media.sql', import.meta.url), 'utf8'));
 
-MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227192545_crm_estimate_references_and_notes.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227194359_crm_estimate_references_and_notes.sql', import.meta.url), 'utf8'));
 
 test('estimate references keep old reservations and retain four-digit serials', async () => {
   const { db, as, fails } = await setup();
