@@ -695,7 +695,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   // A link straight to a queue (Today): #/mail?queue=loose.
   const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
   if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; vs.view = ''; lookAt(null); restoreFilters(queueFilters[asked]); history.replaceState(history.state, '', '#/mail'); }
-  const wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
+  let wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
   // A chat linked from global search or a restored mailbox search may need the older messages too.
   const needsOlder = vs.q || (wanted && !list.some((m) => m.id === wanted));
   if (needsOlder && !failed && mailLim < 3000 && list.length >= mailLim) { mailLim = 3000; list = await fetchMail().catch(() => { failed = true; return list; }); lastMail = list; }
