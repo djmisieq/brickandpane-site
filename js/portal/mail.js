@@ -816,7 +816,11 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);
-  const again = () => mailView(app, switcher), look = () => mailView(app, switcher, { quick: true }); // look: the same emails, seen another way
+  const again = () => mailView(app, switcher);
+  const look = () => {
+    rememberBrowsing();
+    return mailView(app, switcher, { quick: true });
+  };
   bindFrame({ app, filterKey, sel: sel?.id, again: look, queue: vs.q ? 'q' : vs.queue });
   bindFilters({ app, vs, again: look }); bindViews({ app, vs, again: look }); keptMenus();
   bulkBind({ app, shown, groups, me, team, again }); bindList(app, shown);
