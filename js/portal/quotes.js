@@ -16,7 +16,7 @@ const t = (en, pl) => (LANG === 'pl' ? pl : en);
 
 // ---------- fixed data (same as the Grok desk) ----------
 const FIRM = { name: 'Brick & Pane', email: 'contact@brickandpane.co.uk', phone: '+44 7575 626 775', web: 'brickandpane.co.uk' };
-const FIRM_DEFAULT = { preparedBy: '', replyEmail: FIRM.email, phone: FIRM.phone, accountName: '', bankName: '', sortCode: '', accountNumber: '', legalEntity: '', companyNo: '', vatNo: '', vatRegistered: false };
+const FIRM_DEFAULT = { preparedBy: '', replyEmail: FIRM.email, phone: FIRM.phone, accountName: '', bankName: '', sortCode: '', accountNumber: '', legalEntity: '', companyNo: '', vatRegistered: false };
 const FRAMES = [
   { id: 'aluminium', en: 'Aluminium', pl: 'Aluminium' },
   { id: 'timber', en: 'Timber', pl: 'Drewno' },
@@ -139,15 +139,16 @@ function nextRef(all) {
   for (const q of all) { const m = String(q.reference || '').match(re); if (m) n = Math.max(n, Number(m[1])); }
   return `BP-${y}-${String(n + 1).padStart(3, '0')}`;
 }
+const DEFAULT_LEAD = { en: 'About 10–12 weeks from drawing approval', pl: 'Około 10–12 tygodni od zatwierdzenia rysunków' };
 function newQuote(all, f) {
   const d = today();
   return {
     id: uid(), reference: nextRef(all), revision: '00', date: d, validUntil: addDays(d, 30),
     customerName: '', billingAddress: '', email: '', phone: '', siteAddress: '', postcode: '', sameAddress: true,
-    audience: 'home', preparedBy: f.preparedBy, leadTime: '', guarantee: '', projectNotes: '', internalNote: '',
-    discount: 0, surveyDelivery: 0, vatRate: f.vatRegistered ? 20 : 0, products: [], extras: [], installMode: 'none',
+    audience: 'home', preparedBy: f.preparedBy, leadTime: DEFAULT_LEAD[LANG === 'pl' ? 'pl' : 'en'], guarantee: '', projectNotes: '', internalNote: '',
+    discount: 0, surveyDelivery: 0, customsCharge: 120, vatRate: 0, products: [], extras: [], installMode: 'none',
     installLines: newInstallLines(), siteNotes: '', exclusions: '', programme: '', certification: '',
-    payments: newPayments(), paymentOnGross: true, docLang: LANG === 'pl' ? 'pl' : 'en', // the team's language by default (BP-K-47)
+    payments: newPayments(), paymentOnGross: false, docLang: LANG === 'pl' ? 'pl' : 'en', // the team's language by default (BP-K-47)
     termsNote: '', installCost: 0, deliveryCost: 0, contingencyPct: 0, markupPct: 30, updatedAt: Date.now(),
   };
 }
@@ -167,16 +168,29 @@ function sampleQuote(all, f) {
     products: [a, b, c],
   };
 }
+function productPrices(q) {
+  const bases = q.products.map((item) => Math.round(r2(item.qty * item.unitPrice) * 100));
+  const price = bases.reduce((sum, amount) => sum + amount, 0);
+  const fees = price > 0 ? Math.round((Number(q.surveyDelivery || 0) + Number(q.customsCharge || 0)) * 100) : 0;
+  let priced = 0, allocated = 0;
+  return bases.map((amount) => {
+    priced += amount;
+    const throughLine = price > 0 ? Math.round(fees * priced / price) : 0;
+    const total = (amount + throughLine - allocated) / 100;
+    allocated = throughLine;
+    return total;
+  });
+}
 function totals(q) {
-  const productNet = r2(q.products.reduce((s, p) => s + r2(p.qty * p.unitPrice), 0));
-  const discount = r2(q.discount), survey = r2(q.surveyDelivery);
+  const itemPrices = productPrices(q);
+  const productNet = r2(itemPrices.reduce((sum, amount) => sum + amount, 0));
+  const discount = r2(q.discount);
   const installNet = q.installMode === 'none' ? 0 : r2(q.installLines.filter((l) => l.included).reduce((s, l) => s + r2(l.amount), 0));
   // Extras (analysis item 7): lines such as scaffolding or a parking permit, in the total. Options are priced but
   // stay outside it until the client takes them.
   const extras = (q.extras || []).filter((x) => x.kind === 'extra'), extrasNet = r2(extras.reduce((s, x) => s + r2(x.amount), 0));
-  const net = r2(productNet - discount + survey + extrasNet + (q.installMode === 'included' ? installNet : 0));
-  const vat = r2((net * q.vatRate) / 100), installVat = r2((installNet * q.vatRate) / 100);
-  return { productNet, discount, survey, extrasNet, installNet, net, vat, gross: r2(net + vat), installVat, installGross: r2(installNet + installVat), units: q.products.reduce((s, p) => s + (Number(p.qty) || 0), 0) };
+  const net = r2(productNet - discount + extrasNet + (q.installMode === 'included' ? installNet : 0));
+  return { productNet, discount, itemPrices, extrasNet, installNet, net, units: q.products.reduce((s, p) => s + (Number(p.qty) || 0), 0) };
 }
 // Margin while pricing (audit K3): the team's own costs per line and for installation, never printed. Installation
 // priced separately is still our sale, so it counts here even though it is outside the quote's main total.
@@ -248,8 +262,8 @@ function normQuote(raw, f) {
     installLines: INSTALL_KEYS.map((key) => { const l = lines.get(key); return { key, included: !!l?.included, detail: l?.detail ?? '', amount: r2(l?.amount ?? 0) }; }),
     payments: Array.isArray(raw.payments) && raw.payments.length ? raw.payments.map((s) => ({ id: s.id || uid(), key: s.key || 'custom', percent: Number(s.percent) || 0, label: s.label || '', trigger: s.trigger || '' })) : base.payments,
     docLang: raw.docLang === 'pl' ? 'pl' : 'en',
-    // Each quote keeps its own rate (audit 24.11.2026): switching VAT registration on one quote must not rewrite the others.
-    vatRate: Number(raw.vatRate) || 0,
+    // Current estimates use the agreed figure. Issued documents keep their recorded send totals.
+    vatRate: 0, paymentOnGross: false, customsCharge: Number(raw.customsCharge) || 0,
     installCost: Number(raw.installCost) || 0, ...Object.fromEntries(['fitDays', 'fitCrew', 'fitRate', 'fitTravel', 'fitSurvey'].map((k) => [k, Number(raw[k]) || 0])),
     byOthers: Array.isArray(raw.byOthers) ? raw.byOthers.filter((k) => BY_OTHERS[k]) : [], deliveryCost: Number(raw.deliveryCost) || 0, contingencyPct: Number(raw.contingencyPct) || 0,
     markupPct: raw.markupPct == null || raw.markupPct === '' || !Number.isFinite(Number(raw.markupPct)) ? 30 : Number(raw.markupPct),
@@ -257,7 +271,7 @@ function normQuote(raw, f) {
     updatedAt: Number(raw.updatedAt) || Date.now(),
   };
 }
-const normFirm = (raw) => ({ ...FIRM_DEFAULT, ...(raw || {}), vatRegistered: raw?.vatRegistered === true });
+const normFirm = (raw) => ({ ...FIRM_DEFAULT, ...(raw || {}), vatRegistered: false });
 
 // ---------- sends and status (migration 0026) ----------
 const STATUS = {
@@ -346,9 +360,9 @@ export async function projectQuotes(pid) {
   await flush(); await load();
   return quotes.filter((q) => projectOf(q) === pid).sort((a, b) => b.updatedAt - a.updatedAt).map((q) => {
     // The amount the client was sent, not the one being edited (BP-K-44); changes not sent yet said apart.
-    const tot = totals(q), last = sendsOf(q)[0], working = q.vatRate > 0 ? tot.gross : tot.net;
-    const sent = last ? Number(last.total) : null, rate = last ? Number(last.vat_rate) : q.vatRate;
-    return { id: q.id, reference: q.reference, revision: last?.revision || q.revision, total: sent ?? working, vatRate: rate, unsent: sent != null && Math.abs(sent - working) > 0.5 ? working : null, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
+    const tot = totals(q), last = sendsOf(q)[0], working = tot.net;
+    const sent = last ? Number(last.total) : null;
+    return { id: q.id, reference: q.reference, revision: last?.revision || q.revision, total: sent ?? working, unsent: sent != null && Math.abs(sent - working) > 0.5 ? working : null, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
   });
 }
 // "New quote" on a project card: client, site and openings come along, so nobody types them twice.
@@ -431,12 +445,11 @@ function words(lang) {
     estimate: p ? 'Oferta' : 'Estimate',
     tagline: p ? 'Okna, drzwi i przeszklone fasady' : 'Windows, doors and glazed facades',
     line: p ? 'Na zamówienie i z montażem. Londyn.' : 'Made to order and fitted. London.',
-    products: p ? 'Produkty' : 'Products', discount: p ? 'Rabat' : 'Discount', survey: p ? 'Pomiar i dostawa' : 'Survey and delivery',
+    products: p ? 'Produkty' : 'Products', discount: p ? 'Rabat' : 'Discount',
     options: p ? 'Opcje poza sumą' : 'Options, not in the total',
     optionsNote: p ? 'Do wyboru. Każdą opcję, którą Państwo wybiorą, doliczamy do sumy.' : 'Yours to choose. Each one you take is added to the total.',
-    optionsNet: p ? 'Kwoty netto, plus VAT.' : 'Amounts net, plus VAT.',
-    installation: p ? 'Montaż' : 'Installation', included: p ? 'w cenie' : 'included', net: p ? 'Netto' : 'Net total',
-    vat: (r) => `VAT ${r}%`, gross: p ? 'Razem z VAT' : 'Total including VAT', total: p ? 'Razem (bez VAT)' : 'Total (no VAT)',
+    installation: p ? 'Montaż' : 'Installation', included: p ? 'w cenie' : 'included',
+    total: p ? 'Razem' : 'Total',
     sterling: p ? 'Kwoty w funtach brytyjskich.' : 'Amounts in pounds sterling.',
     separateTitle: p ? 'Montaż — osobna wycena' : 'Installation, quoted separately',
     separateNote: p ? 'Ta kwota nie wchodzi w sumę powyżej i jest fakturowana osobno.' : 'This amount is not part of the total above. It is invoiced on its own.',
@@ -444,16 +457,14 @@ function words(lang) {
     valid: p ? 'Ważna do' : 'Valid until', revision: p ? 'Rewizja' : 'Revision', next: p ? 'Jak to idzie dalej' : 'What happens next',
     lead: p ? 'Czas realizacji' : 'Lead time', guarantee: p ? 'Gwarancja' : 'Guarantee',
     terms: p
-      ? 'Ta oferta jest specyfikacją. Robimy system i materiał wpisane przy pozycji. Zmiany uzgadniamy przed produkcją. Czas liczy się od podpisanych rysunków. Przed produkcją mierzymy istniejące otwory.'
-      : 'This quote is the specification. We make the system and material named on each line. Changes are agreed before production. Lead time runs from the drawings you sign. We survey the openings before we manufacture.',
+      ? 'Wycena opiera się na przekazanych danych. Termin pomiaru ustalamy dla projektu, a specyfikację potwierdzamy przed produkcją. Czas realizacji liczy się od zatwierdzenia rysunków.'
+      : 'This estimate is based on the information you supplied. We agree the survey timing for each project and confirm the specification before production. Lead time runs from drawing approval.',
     promise: {
-      home: p ? 'Najpierw pomiar otworów, potem produkcja tego, co jest w tej ofercie.' : 'We survey the openings, then manufacture what this quote names.',
+      home: p ? 'Termin pomiaru ustalamy dla projektu. Szczegóły potwierdzamy przed produkcją.' : 'We agree the survey timing for your project and confirm details before manufacture.',
       architect: p ? 'Przegląd rysunków przed produkcją. Parametry tylko tam, gdzie są wpisane.' : 'Drawing review before manufacture. Performance figures only where this quote states them.',
-      developer: p ? 'Program liczy się od podpisanych rysunków. Ta oferta jest specyfikacją pakietu.' : 'The programme runs from the drawings you sign. This quote is the specification.',
+      developer: p ? 'Program i termin pomiaru ustalamy dla projektu.' : 'We confirm the programme and survey timing for each project.',
     },
     payment: p ? 'Płatność' : 'Payment',
-    basisGross: p ? 'Etapy liczone od kwoty z VAT.' : 'Stages are shares of the total including VAT.',
-    basisNet: p ? 'Etapy liczone od kwoty netto.' : 'Stages are shares of the net total.',
     basisPlain: p ? 'Etapy liczone od tej kwoty.' : 'Stages are shares of this total.',
     mismatch: p ? 'Procenty etapów nie sumują się do 100% — proszę to uzgodnić przed akceptacją.' : 'These percentages do not add up to 100%. Please agree the split before acceptance.',
     bank: p ? 'Przelew' : 'Bank transfer', sort: 'Sort code', accountNo: p ? 'Numer konta' : 'Account number', payRef: p ? 'Tytuł' : 'Reference',
@@ -468,7 +479,7 @@ function words(lang) {
     byOthers: p ? 'Po stronie innych' : 'By others',
     programme: p ? 'Program' : 'Programme', certification: p ? 'Certyfikat' : 'Certification', notes: p ? 'Uwagi' : 'Notes',
     drawing: p ? 'Rysunek' : 'Drawing', supplier: p ? 'Sprzedawca' : 'Supplier', legal: p ? 'Podmiot' : 'Legal entity',
-    companyNo: p ? 'Nr spółki' : 'Company no.', vatNo: p ? 'Nr VAT' : 'VAT no.', missingName: p ? 'Imię klienta' : 'Customer name',
+    companyNo: p ? 'Nr spółki' : 'Company no.', missingName: p ? 'Imię klienta' : 'Customer name',
     noItems: p ? 'Brak pozycji.' : 'No items yet.',
   };
 }
@@ -476,8 +487,8 @@ const row = (label, value, strong = false) => `<div class="of-row${strong ? ' is
 const labelled = (label, value) => (value ? `<p><span class="of-label">${esc(label)}</span>${esc(value)}</p>` : '');
 
 function estimate(q) {
-  const L = q.docLang, w = words(L), tot = totals(q), ok = payOk(q), vatOn = q.vatRate > 0;
-  const base = q.paymentOnGross ? tot.gross : tot.net;
+  const L = q.docLang, w = words(L), tot = totals(q), ok = payOk(q);
+  const base = tot.net;
   const amounts = payAmounts(q.payments, base, ok);
   const stages = q.payments.map((s, i) => ({ s, amount: amounts[i] ?? 0 })).filter(({ s }) => (Number(s.percent) || 0) > 0 || s.label.trim());
   const billing = addrLines(q.billingAddress, q.sameAddress ? q.postcode : '');
@@ -485,7 +496,7 @@ function estimate(q) {
   const contact = [q.email.trim(), q.phone.trim()].filter(Boolean);
   const lines = q.installLines.filter((l) => l.included);
   const showRev = q.revision.trim() !== '' && q.revision.trim() !== '00';
-  const legal = [firm.legalEntity.trim() && `${w.legal}: ${firm.legalEntity.trim()}`, firm.companyNo.trim() && `${w.companyNo}: ${firm.companyNo.trim()}`, firm.vatNo.trim() && `${w.vatNo}: ${firm.vatNo.trim()}`].filter(Boolean);
+  const legal = [firm.legalEntity.trim() && `${w.legal}: ${firm.legalEntity.trim()}`, firm.companyNo.trim() && `${w.companyNo}: ${firm.companyNo.trim()}`].filter(Boolean);
   const bank = !!(firm.accountName.trim() || firm.sortCode.trim() || firm.accountNumber.trim());
   const item = (p, i) => {
     const spec = specRows(p, L);
@@ -499,7 +510,7 @@ function estimate(q) {
         ${spec.length ? `<dl class="of-spec">${spec.map((s) => `<div><dt class="of-label">${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join('')}</dl>` : ''}
         ${p.notes.trim() ? `<p class="of-muted of-small of-gap">${esc(p.notes.trim())}</p>` : ''}
       </div>
-      <div class="of-price"><p class="of-amount">${esc(money(p.qty * p.unitPrice, L))}</p><p class="of-muted of-small">${p.qty === 1 ? esc(w.each) : `${p.qty} × ${esc(money(p.unitPrice, L))}`}</p></div>
+      <div class="of-price"><p class="of-amount">${esc(money(tot.itemPrices[i], L))}</p><p class="of-muted of-small">${p.qty === 1 ? esc(w.each) : `${p.qty} ${L === 'pl' ? 'szt.' : 'units'}`}</p></div>
     </div>`;
   };
   return `<article class="offer" id="offer" lang="${L}">
@@ -523,20 +534,18 @@ function estimate(q) {
     <section class="of-totals of-keep">
       ${row(w.products, money(tot.productNet, L))}
       ${tot.discount ? row(w.discount, `− ${money(Math.abs(tot.discount), L)}`) : ''}
-      ${tot.survey ? row(w.survey, money(tot.survey, L)) : ''}
       ${(q.extras || []).filter((x) => x.kind === 'extra' && (x.label.trim() || x.amount)).map((x) => row(x.label.trim() || w.products, money(x.amount, L))).join('')}
       ${q.installMode === 'included' ? row(w.installation, tot.installNet === 0 ? w.included : money(tot.installNet, L)) : ''}
-      ${vatOn ? row(w.net, money(tot.net, L)) + row(w.vat(q.vatRate), money(tot.vat, L)) : ''}
-      ${row(vatOn ? w.gross : w.total, money(vatOn ? tot.gross : tot.net, L), true)}
+      ${row(w.total, money(tot.net, L), true)}
       <p class="of-muted of-tiny">${esc(w.sterling)}</p>
     </section>
-    ${optionsSection(q, w, L, vatOn)}
+    ${optionsSection(q, w, L)}
     ${q.projectNotes.trim() ? `<p class="of-small of-notes"><span class="of-muted">${esc(w.notes)}. </span>${esc(q.projectNotes.trim())}</p>` : ''}
     ${q.installMode === 'none' ? '' : `<section class="of-sec of-keep">
       <h3>${esc(q.installMode === 'separate' ? w.separateTitle : w.installation)}</h3>
       ${q.installMode === 'separate' ? `<p class="of-muted of-small of-gap">${esc(w.separateNote)}</p>` : ''}
       ${lines.length ? `<ul class="of-lines">${lines.map((l) => { const d = INSTALL[l.key]; return `<li><div><p>${esc(L === 'pl' ? d.pl : d.en)}</p><p class="of-muted of-small">${esc(l.detail.trim() || (L === 'pl' ? d.hintPl : d.hintEn))}</p></div><p class="of-mono">${l.amount ? esc(money(l.amount, L)) : '—'}</p></li>`; }).join('')}</ul>` : `<p class="of-small of-gap">${esc(w.emptyInstall)}</p>`}
-      ${q.installMode === 'separate' ? `<div class="of-totals of-plain">${row(vatOn ? w.net : w.total, money(tot.installNet, L), !vatOn)}${vatOn ? row(w.vat(q.vatRate), money(tot.installVat, L)) + row(w.gross, money(tot.installGross, L), true) : ''}</div>` : ''}
+      ${q.installMode === 'separate' ? `<div class="of-totals of-plain">${row(w.total, money(tot.installNet, L), true)}</div>` : ''}
       <div class="of-cols">
         ${labelled(w.sitePrep, q.siteNotes.trim())}
         <p><span class="of-label">${esc(w.exclusions)}</span>${q.exclusions.trim() ? `${esc(q.exclusions.trim())} ` : ''}${esc(w.standardExclusion)}</p>
@@ -547,13 +556,14 @@ function estimate(q) {
     </section>`}
     <section class="of-sec of-keep">
       <h3>${esc(w.next)}</h3>
+      <p>${L === 'pl' ? 'Pomiar na miejscu £______' : 'Site survey £______'}</p>
       <div class="of-cols">${labelled(w.lead, q.leadTime.trim())}${labelled(w.guarantee, q.guarantee.trim())}</div>
       <p class="of-muted of-small of-gap">${esc(q.termsNote.trim() || w.terms)}</p>
       ${showRev ? `<p class="of-muted of-small">${esc(w.revision)} ${esc(q.revision)}</p>` : ''}
     </section>
     ${stages.length ? `<section class="of-keep of-pay">
       <h3>${esc(w.payment)}</h3>
-      <p class="of-muted of-small">${esc(vatOn ? (q.paymentOnGross ? w.basisGross : w.basisNet) : w.basisPlain)}</p>
+      <p class="of-muted of-small">${esc(w.basisPlain)}</p>
       ${ok ? '' : `<p class="of-warn of-small">${esc(w.mismatch)}</p>`}
       <ul class="of-lines">${stages.map(({ s, amount }) => `<li><div><p>${esc(stageName(s, L))}</p>${stageWhen(s, L) ? `<p class="of-muted of-small">${esc(stageWhen(s, L))}</p>` : ''}</div><p class="of-mono"><span class="of-muted of-pct">${esc(s.percent)}%</span>${esc(money(amount, L))}</p></li>`).join('')}</ul>
     </section>` : ''}
@@ -590,7 +600,7 @@ function sendPanel(q) {
   if (sendForm?.quoteId === q.id) {
     const f = sendForm.file, nameOk = !f || f.name.toLowerCase().includes(q.reference.toLowerCase());
     form = `<div class="q-sendform q-gap">
-      <p><strong>${esc(what)}</strong> · ${esc(money(q.vatRate > 0 ? totals(q).gross : totals(q).net, q.docLang))} ${esc(q.vatRate > 0 ? t('inc. VAT', 'z VAT') : t('(no VAT)', '(bez VAT)'))}</p>
+      <p><strong>${esc(what)}</strong> · ${esc(money(totals(q).net, q.docLang))}</p>
       <ol class="q-steps-list">
         <li>${t('Make the PDF the client gets:', 'Zrób PDF, który dostaje klient:')} <button type="button" class="btn btn-sm" data-act="send-make" ${sendForm.busy ? 'disabled' : ''}>${sendForm.making ? t('Making the PDF…', 'Robię PDF…') : t('Make the PDF', 'Zrób PDF')}</button>${f?.made ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-make-open">${t('Look at it', 'Podgląd')}</button>` : ''}<span class="hint">${t('Made from the estimate below. Or print it yourself:', 'Z oferty poniżej. Albo wydrukuj samodzielnie:')}</span> <button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print → Save as PDF', 'Drukuj → Zapisz jako PDF')}</button><span class="hint">${t('File name', 'Nazwa pliku')}: ${esc(pdfBase(q))}.pdf</span></li>
         <li><label class="field q-field"><span class="q-lab">${t('The PDF sent to the client', 'PDF wysłany do klienta')}</span><input type="file" id="q-send-file" accept="application/pdf,.pdf"></label>
@@ -604,7 +614,10 @@ function sendPanel(q) {
     </div>`;
   }
   const canSend = projectOf(q);
-  const openBtn = sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
+  const locked = m.status === 'accepted' && sends.length > 0;
+  const openBtn = locked
+    ? canSend ? `<button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the saved PDF…', 'Wyślij zapisany PDF…')}</button>` : ''
+    : sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
     ${canSend ? '' : `<p class="hint">${t('Choose the project first (step 01, Client).', 'Najpierw wybierz projekt (krok 01, Klient).')}</p>`}`;
   return `<section class="q-box q-send no-print" id="q-send">
     <div class="q-subrow"><h3 class="q-sub">${t('Sending', 'Wysyłka')}</h3>${statusTag(q)}</div>
@@ -682,7 +695,7 @@ function stepProducts(q) {
         </div>
         <button type="button" class="btn btn-sm btn-ghost q-gap" data-act="spec" aria-expanded="${p.showSpec}">${p.showSpec ? t('Hide the details', 'Zwiń szczegóły') : t('Add technical details', 'Dodaj szczegóły techniczne')}${filled && !p.showSpec ? ` · ${filled}` : ''}</button>
         ${p.showSpec ? `<div class="q-grid q-gap">
-          ${SPEC.map((s) => field(pl ? s.pl : s.en, text(`p:${p.id}:${s.key}`, p[s.key]))).join('')}
+          ${SPEC.map((s) => field(pl ? s.pl : s.en, text(`p:${p.id}:${s.key}`, p[s.key]), s.key === 'opening' ? t('Describe the direction as viewed on the drawing.', 'Opisz kierunek zgodnie z widokiem na rysunku.') : '')).join('')}
           ${field(pl ? 'Rysunek' : 'Drawing', text(`p:${p.id}:drawingRef`, p.drawingRef, 'A-01'))}
           ${field(pl ? 'Uwaga przy pozycji' : 'Note on this item', area(`p:${p.id}:notes`, p.notes, '', 2), '', 'wide')}
         </div>` : ''}
@@ -739,21 +752,20 @@ function paySumLine(q) {
 }
 function stepTerms(q) {
   const pl = q.docLang === 'pl', L = q.docLang;
-  const tot = totals(q), amounts = payAmounts(q.payments, q.paymentOnGross ? tot.gross : tot.net, payOk(q));
+  const tot = totals(q), amounts = payAmounts(q.payments, tot.net, payOk(q));
   return `${head(t('04 / terms', '04 / warunki'), t('Payment and timing', 'Płatność i terminy'), t('Three stages on delivery: deposit, delivery, balance. Write the sentences in the language of the quote.', 'Trzy etapy przy dostawie: zaliczka, dostawa, reszta. Zdania wpisujesz w języku oferty.'))}
     <div class="q-grid">
       ${field(t('Discount, net £', 'Rabat, netto £'), num('q:discount', q.discount))}
-      ${field(t('Survey and delivery, net £', 'Pomiar i dostawa, netto £'), num('q:surveyDelivery', q.surveyDelivery))}
+      ${field(t('Freight to allocate, £', 'Transport do rozłożenia, £'), num('q:surveyDelivery', q.surveyDelivery))}
+      ${field(t('Customs to allocate, £', 'Cło do rozłożenia, £'), num('q:customsCharge', q.customsCharge), t('Freight and customs are included in the product lines.', 'Transport i cło doliczane są do pozycji produktów.'))}
       ${field(t('Our survey and freight cost, net £', 'Nasz koszt pomiaru i transportu, netto £'), num('q:deliveryCost', q.deliveryCost), t('Freight from the factory, racks, the survey visit: only for the margin.', 'Transport z fabryki, stojaki, wizyta pomiarowa: tylko do marży.'), 'q-cost')}
       ${field(t('Reserve on our cost, %', 'Rezerwa na koszt, %'), num('q:contingencyPct', q.contingencyPct), t('Changes after the survey, the rate on a factory order, damage. Never on the quote.', 'Zmiany po pomiarze, kurs przy zamówieniu w fabryce, uszkodzenia. Nie trafia do oferty.'), 'q-cost')}
-      <div class="wide q-box">${`<label class="q-check"><input type="checkbox" data-act="vat" ${q.vatRate > 0 ? 'checked' : ''}><span><strong>${t('VAT registered', 'Płatnik VAT')}</strong><small>${t('Off: the quote shows no VAT and never says “including VAT”. The amount is the amount to pay.', 'Wyłączone: w ofercie nie ma VAT i nie pisze „razem z VAT”. Kwota jest kwotą do zapłaty.')}</small></span></label>`}</div>
-      ${q.vatRate > 0 ? field(t('VAT, %', 'VAT, %'), num('q:vatRate', q.vatRate)) : ''}
       ${field(pl ? 'Czas realizacji' : 'Lead time', text('q:leadTime', q.leadTime, pl ? '10–12 tygodni od podpisanych rysunków' : '10–12 weeks from the drawings you sign'))}
       ${field(pl ? 'Gwarancja' : 'Guarantee', text('q:guarantee', q.guarantee, pl ? 'Według systemu, z instrukcją pielęgnacji' : 'As stated for the system, with the care notes'), '', 'wide')}
       ${field(pl ? 'Uwaga widoczna w ofercie' : 'Note on the estimate', area('q:projectNotes', q.projectNotes, '', 2), '', 'wide')}
-      ${field(pl ? 'Zdanie o warunkach' : 'Terms sentence', area('q:termsNote', q.termsNote, '', 2), t('Blank: the quote keeps the sentence that we make the system in this quote and that time runs from the signed drawings.', 'Puste: w ofercie zostaje zdanie, że robimy system z tej wyceny, a czas liczy się od podpisanych rysunków.'), 'wide')}
+      ${field(pl ? 'Zdanie o warunkach' : 'Terms sentence', area('q:termsNote', q.termsNote, '', 2), t('Leave blank to use the standard estimate wording based on client information.', 'Zostaw puste, aby użyć informacji, że wycena opiera się na danych przekazanych przez klienta.'), 'wide')}
     </div>
-    <div class="q-subrow"><h3 class="q-sub">${t('Payment stages', 'Etapy płatności')}</h3>${q.vatRate > 0 ? check('q:paymentOnGross', q.paymentOnGross, t('Of the gross', 'Od brutto')) : ''}</div>
+    <div class="q-subrow"><h3 class="q-sub">${t('Payment stages', 'Etapy płatności')}</h3></div>
     ${paySumLine(q)}
     <div class="q-stack q-gap">${q.payments.map((s, i) => `<div class="q-box q-pay" data-sid="${esc(s.id)}">
       ${field(t('Name', 'Nazwa'), text(`pay:${s.id}:label`, s.label, stageName({ ...s, label: '' }, L)))}
@@ -771,7 +783,6 @@ function stepTerms(q) {
         ${field(t('Account number', 'Numer konta'), text('firm:accountNumber', firm.accountNumber))}
         ${field(t('Legal entity', 'Podmiot prawny'), text('firm:legalEntity', firm.legalEntity))}
         ${field(t('Company no.', 'Nr spółki'), text('firm:companyNo', firm.companyNo))}
-        ${field(t('VAT no.', 'Nr VAT'), text('firm:vatNo', firm.vatNo))}
         ${field(t('Email on the quote', 'E-mail na ofercie'), text('firm:replyEmail', firm.replyEmail))}
         ${field(t('Phone on the quote', 'Telefon na ofercie'), text('firm:phone', firm.phone))}
         ${field(t('Default “prepared by”', 'Domyślne „przygotował”'), text('firm:preparedBy', firm.preparedBy), t('New quotes take this name. This quote has its own field in the Client step.', 'Nowe oferty biorą to imię. Ta oferta ma własne pole w kroku Klient.'))}
@@ -782,15 +793,14 @@ function stepTerms(q) {
 function summary(q) {
   const tot = totals(q), L = q.docLang;
   const li = (label, value) => `<li><span>${esc(label)}</span><span>${esc(value)}</span></li>`;
-  return `<p class="q-sum-k">${q.vatRate > 0 ? t('TOTAL INC. VAT', 'RAZEM Z VAT') : t('TOTAL (NO VAT)', 'RAZEM (BEZ VAT)')}</p>
-    <p class="q-sum-v">${esc(money(q.vatRate > 0 ? tot.gross : tot.net, L))}</p>
+  return `<p class="q-sum-k">${t('TOTAL', 'RAZEM')}</p>
+    <p class="q-sum-v">${esc(money(tot.net, L))}</p>
     <ul class="q-sum-list">
       ${li(t('Products', 'Produkty'), money(tot.productNet, L))}
       ${tot.discount ? li(t('Discount', 'Rabat'), `− ${money(Math.abs(tot.discount), L)}`) : ''}
       ${tot.extrasNet ? li(t('Extras', 'Dopłaty'), money(tot.extrasNet, L)) : ''}
       ${q.installMode === 'included' ? li(t('Installation', 'Montaż'), money(tot.installNet, L)) : ''}
-      ${q.installMode === 'separate' ? li(t('Installation separate', 'Montaż osobno'), money(tot.installGross, L)) : ''}
-      ${q.vatRate > 0 ? li(t('Net', 'Netto'), money(tot.net, L)) : ''}
+      ${q.installMode === 'separate' ? li(t('Installation separate', 'Montaż osobno'), money(tot.installNet, L)) : ''}
     </ul>
     ${payOk(q) ? '' : `<p class="q-warn">${t(`Payments: ${paySum(q)}%, not 100%.`, `Płatności: ${paySum(q)}%, a nie 100%.`)}</p>`}
     ${marginBox(q)}
@@ -894,11 +904,11 @@ function extrasBox(q) {
     <div class="btn-row q-gap"><button type="button" class="btn btn-sm btn-ghost" data-act="add-x" data-v="extra">+ ${t('Extra', 'Dopłata')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="add-x" data-v="option">+ ${t('Option', 'Opcja')}</button></div>
   </section>`;
 }
-function optionsSection(q, w, L, vatOn) {
+function optionsSection(q, w, L) {
   const os = (q.extras || []).filter((x) => x.kind === 'option' && x.label.trim());
   if (!os.length) return '';
   return `<section class="of-sec of-keep of-options" data-options><h3>${esc(w.options)}</h3>
-    <p class="of-muted of-small">${esc(w.optionsNote)}${vatOn ? ` ${esc(w.optionsNet)}` : ''}</p>
+    <p class="of-muted of-small">${esc(w.optionsNote)}</p>
     <div class="of-totals of-plain">${os.map((x) => `<div class="of-row"><span>${esc(x.label.trim())}</span><span>+ ${esc(money(x.amount, L))}</span></div>`).join('')}</div>
   </section>`;
 }
@@ -974,7 +984,7 @@ function rfqText(q, lang) {
   const pl = lang === 'pl', district = String(q.postcode || '').trim().split(/\s+/)[0].toUpperCase();
   const items = q.products.map((p, i) => `${itemCode(p, i)}: ${[named(FRAMES, p.frame, lang), itemTitle(p, lang), size(p.widthMm, p.heightMm, lang), `${pl ? 'ilość' : 'qty'} ${p.qty}`,
     ...specRows(p, lang).map((s) => `${s.label.toLowerCase()}: ${s.value}`), p.drawingRef.trim() ? `${pl ? 'rysunek' : 'drawing'} ${p.drawingRef.trim()}` : '', p.notes.trim()].filter(Boolean).join('; ')}`);
-  const firmLines = [firm.legalEntity.trim(), firm.companyNo.trim() && `${pl ? 'Nr firmy' : 'Company no.'} ${firm.companyNo.trim()}`, firm.vatNo.trim() && `VAT ${firm.vatNo.trim()}`].filter(Boolean);
+  const firmLines = [firm.legalEntity.trim(), firm.companyNo.trim() && `${pl ? 'Nr firmy' : 'Company no.'} ${firm.companyNo.trim()}`].filter(Boolean);
   return [
     pl ? 'Dzień dobry,' : 'Hello,', '',
     pl ? `prosimy o wycenę poniższych pozycji (nasze oznaczenie ${q.reference}).` : `Please quote for the items below (our reference ${q.reference}).`,
@@ -1012,7 +1022,7 @@ function listPage(nav) {
     <p class="note q-gap">${store.mode === 'demo' ? t('Demo mode: quotes stay in this browser.', 'Tryb demo: oferty zostają w tej przeglądarce.') : t('Saved for the whole team. Nothing is sent on its own: print the quote or save it as PDF.', 'Zapisuje się dla całego zespołu. Nic nie wysyła się samo: wydrukuj ofertę albo zapisz ją jako PDF.')}</p>
     <h2 class="q-sub">${t('Saved', 'Zapisane')}</h2>
     ${sorted.length ? `<ul class="q-list">${sorted.map((q) => { const tot = totals(q); return `<li class="q-item" data-qid="${esc(q.id)}">
-      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = q.vatRate > 0 ? tot.gross : tot.net; const shown = last ? Number(last.total) : working, rate = last ? Number(last.vat_rate) : q.vatRate; return `${esc(money(shown, q.docLang))} <span class="q-vat">${esc(rate > 0 ? t('inc. VAT', 'z VAT') : t('no VAT', 'bez VAT'))}</span>${last && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
+      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = tot.net; const shown = last ? Number(last.total) : working; return `${esc(money(shown, q.docLang))}${last && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
       <span class="q-item-meta">${esc(q.reference)} · ${esc(longDate(q.date, LANG))} · ${esc(scopeShort(q))} · ${q.docLang === 'pl' ? 'PL' : 'EN'}</span>
       <span class="q-item-meta q-item-st">${statusTag(q)}</span></a>
       <div class="btn-row q-gap"><button type="button" class="btn btn-sm btn-ghost" data-act="dup">${t('Duplicate', 'Duplikuj')}</button>${sendsOf(q).length ? `<span class="hint">${t('Sent quotes are kept.', 'Wysłanych ofert się nie usuwa.')}</span>` : pendingDelete === q.id
@@ -1022,29 +1032,40 @@ function listPage(nav) {
   </div>`;
 }
 
+function reviewWarnings(q) {
+  const productText = q.products.flatMap((item) => [item.system, item.material, item.notes, ...specRows(item, q.docLang).map((field) => field.value)]);
+  const text = [...productText, q.projectNotes, q.termsNote, q.guarantee, q.certification].join(' ');
+  const warnings = [];
+  if (/\b(?:eko[ -]?okna|evolve)\b/i.test(text)) warnings.push(t('Check the estimate for supplier names before sharing.', 'Sprawdź, czy w wycenie nie ma nazw dostawców.'));
+  if (q.docLang === 'en' && /[ąćęłńóśźż]/iu.test(text)) warnings.push(t('Check the estimate for Polish text before sharing.', 'Sprawdź, czy w angielskiej wycenie nie ma polskiego tekstu.'));
+  return warnings.length ? `<ul class="callout q-warn no-print">${warnings.map((warning) => `<li>${esc(warning)}</li>`).join('')}</ul>` : '';
+}
 function editorPage(q) {
   const i = STEPS.findIndex((s) => s.id === step);
   const tot = totals(q);
-  const body = { client: stepClient, products: stepProducts, install: stepInstall, terms: stepTerms, offer: (x) => sendPanel(x) + estimate(x) }[step](q);
+  const accepted = metaOf(q).status === 'accepted' ? sendsOf(q)[0] : null;
+  const body = { client: stepClient, products: stepProducts, install: stepInstall, terms: stepTerms,
+    offer: (x) => accepted ? sendPanel(x) : reviewWarnings(x) + sendPanel(x) + estimate(x) }[step](q);
   return `<div class="container-wide section-tight q-desk">
     <div class="q-top no-print">
       <nav class="breadcrumb" aria-label="${t('Breadcrumb', 'Ścieżka')}"><ol><li><a href="#/board">${t('Pipeline', 'Lejek')}</a></li><li><a href="#/quotes">${t('Quotes', 'Oferty')}</a></li><li aria-current="page" id="q-crumb">${esc(q.customerName.trim() || t('New quote', 'Nowa oferta'))}</li></ol></nav>
       <div class="btn-row">
         <div class="seg q-lang" role="group" aria-label="${t('Language of the quote for the client', 'Język oferty dla klienta')}">${['en', 'pl'].map((l) => `<button type="button" data-act="lang" data-v="${l}" aria-pressed="${q.docLang === l}" class="${q.docLang === l ? 'is-on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
-        <button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>
+        ${accepted ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-act="word">${t('Download Word', 'Pobierz Word')}</button>`}
       </div>
     </div>
-    ${changedNote(q)}
+    ${accepted ? '' : changedNote(q)}
     ${metaOf(q).status === 'accepted' ? `<div class="callout q-locked-note no-print" data-qid="${esc(q.id)}"><p>${t('The client accepted this quotation, so it no longer changes: it is the contract. For a revision, make a copy.', 'Klient zaakceptował tę ofertę, więc już się nie zmienia: to umowa. Na rewizję zrób kopię.')}</p><button type="button" class="btn btn-sm" data-act="dup">${t('Make a copy', 'Zrób kopię')}</button></div>` : ''}
     <div class="q-frame${step === 'offer' ? ' is-offer' : ''}">
       <nav class="q-steps no-print" aria-label="${t('Quote steps', 'Kroki oferty')}">${STEPS.map((s, n) => `<button type="button" class="q-step" data-act="step" data-v="${s.id}" ${s.id === step ? 'aria-current="step"' : ''}><span>${String(n + 1).padStart(2, '0')}</span>${t(s.en, s.pl)}</button>`).join('')}</nav>
       <div class="q-main">${metaOf(q).status === 'accepted' && step !== 'offer' ? `<fieldset class="q-locked" disabled>${body}</fieldset>` : body}</div>
-      ${step === 'offer' ? '' : `<aside class="q-aside no-print" id="q-sum">${summary(q)}</aside>`}
+      ${accepted || step === 'offer' ? '' : `<aside class="q-aside no-print" id="q-sum">${summary(q)}</aside>`}
     </div>
     <div class="q-foot no-print">
       <button type="button" class="btn btn-sm btn-ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← ${t('Back', 'Wstecz')}</button>
-      <p class="q-foot-total"><small>${q.vatRate > 0 ? t('Gross', 'Brutto') : t('Total (no VAT)', 'Razem (bez VAT)')}</small><strong id="q-total">${esc(money(tot.gross, q.docLang))}</strong></p>
-      ${step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
+      <p class="q-foot-total"><small>${t('Total', 'Razem')}</small><strong id="q-total">${esc(money(accepted ? Number(accepted.total) : tot.net, q.docLang))}</strong></p>
+      ${accepted ? '' : step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
     </div>
   </div>`;
 }
@@ -1054,10 +1075,10 @@ function live() {
   const q = current(); if (!q || !root) return;
   const tot = totals(q);
   const sum = root.querySelector('#q-sum'); if (sum) sum.innerHTML = summary(q);
-  const total = root.querySelector('#q-total'); if (total) total.textContent = money(tot.gross, q.docLang);
+  const total = root.querySelector('#q-total'); if (total) total.textContent = money(tot.net, q.docLang);
   const crumb = root.querySelector('#q-crumb'); if (crumb) crumb.textContent = q.customerName.trim() || t('New quote', 'Nowa oferta');
   const ps = root.querySelector('#q-paysum'); if (ps) ps.outerHTML = paySumLine(q);
-  const amounts = payAmounts(q.payments, q.paymentOnGross ? tot.gross : tot.net, payOk(q));
+  const amounts = payAmounts(q.payments, tot.net, payOk(q));
   $$('[data-pay-amt]', root).forEach((el) => { el.textContent = money(amounts[+el.dataset.payAmt] ?? 0, q.docLang); });
   const fit = root.querySelector('#q-fit-sum'); if (fit) fit.innerHTML = fitLine(q);
   $$('[data-uw-warn]', root).forEach((el) => { const p = q.products.find((x) => x.id === el.dataset.uwWarn); el.textContent = p ? uwWarn(p) : ''; });
@@ -1134,6 +1155,26 @@ async function act(btn) {
     case 'step': step = v; break;
     case 'prev': step = STEPS[i - 1]?.id || 'client'; break;
     case 'next': step = STEPS[i + 1]?.id || 'offer'; break;
+    case 'word': {
+      const { makeDocx } = await import('./docx.js');
+      const body = document.createElement('template');
+      body.innerHTML = estimate(q);
+      body.content.querySelectorAll('.no-print, svg').forEach((el) => el.remove());
+      const paragraphs = [...body.content.querySelectorAll('h2, h3, p, .of-row, .of-spec > div')].flatMap((el) => {
+        if (el.closest('.of-brand')) return [];
+        const text = el.matches('.of-row, .of-spec > div')
+          ? [...el.children].map((child) => child.textContent.trim()).join(' — ')
+          : el.textContent.trim();
+        return text ? [{ text, heading: el.matches('h2, h3') }] : [];
+      });
+      const url = URL.createObjectURL(makeDocx('Brick & Pane', paragraphs));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${pdfBase(q)}.docx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
     case 'print': {
       // The browser names the PDF after the page title: Brick-and-Pane-<reference>-rev<nn>.pdf
       step = 'offer'; draw(); await flush();
@@ -1141,7 +1182,10 @@ async function act(btn) {
       addEventListener('afterprint', () => { document.title = title; }, { once: true });
       setTimeout(() => print(), 60); return;
     }
-    case 'lang': q.docLang = v; break;
+    case 'lang':
+      if (q.leadTime === DEFAULT_LEAD[q.docLang]) q.leadTime = DEFAULT_LEAD[v];
+      q.docLang = v;
+      break;
     case 'audience': q.audience = v; break;
     case 'mode': q.installMode = v; break;
     case 'valid30': q.validUntil = addDays(q.date || today(), 30); break;
@@ -1236,6 +1280,7 @@ async function sendGo(q, redraw) {
   const m = metaOf(q), plan = sendPlan(q);
   const fail = (msg) => { f.error = msg; redraw(); root?.querySelector('.q-send-err')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const pid = projectOf(q);
+  if (m.status === 'accepted' && sendsOf(q).length) return fail(t('Use the saved PDF for this accepted estimate.', 'Użyj zapisanego PDF zaakceptowanej wyceny.'));
   if (!pid) return fail(t('Choose the project first.', 'Najpierw wybierz projekt.'));
   const share = !!root.querySelector('#q-send-share')?.checked; f.share = share;
   // Changed after the form opened: the number must move first, and the PDF be saved again with it.
@@ -1253,7 +1298,7 @@ async function sendGo(q, redraw) {
     await flush();
     const tot = totals(q);
     step(t('2/3 Sending the PDF…', '2/3 Wysyłam PDF…'));
-    const res = await store.sendQuote({ quoteId: q.id, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: q.vatRate > 0 ? tot.gross : tot.net, vatRate: q.vatRate, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
+    const res = await store.sendQuote({ quoteId: q.id, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: tot.net, vatRate: 0, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
     log.sends.unshift(res);
     const keep = ['accepted', 'declined'].includes(m.status);
     setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm' });
@@ -1268,13 +1313,13 @@ async function sendGo(q, redraw) {
 // The rest of "Send" on a project (audit K4): what the team used to do by hand after printing the quote.
 async function toProject(q, pid, file, tot) {
   const rev = q.revision.trim() || '00';
-  await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Oferta' : 'Quotation'} ${q.reference}`, amount: tot.net, vat_rate: q.vatRate, approval: true, visible: true, quote_id: q.id });
+  await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Wycena' : 'Estimate'} ${q.reference}`, amount: tot.net, vat_rate: 0, approval: true, visible: true, quote_id: q.id });
   await store.updateInternal(pid, { value_gbp: tot.net });
   // Only the instalments are needed here, not the whole project (BP-R4-38: the send took 10–20 s).
   const d = store.listPayments ? { payments: await store.listPayments(pid) } : await store.getProject(pid);
   // Payments only into an empty schedule: a revision must not double them. A revision re-prices the schedule while
   // nothing is paid and it has the quotation's stages (BP-K-43: rev 01 at £7,500 left instalments of £5,100).
-  const base = q.paymentOnGross ? tot.gross : tot.net; // as the PDF reckons them
+  const base = tot.net; // as the PDF reckons them
   if (!(d.payments || []).length && payOk(q)) {
     const amounts = payAmounts(q.payments, base, true);
     for (const [i, s] of q.payments.entries()) await store.addPayment(pid, { label: stageName(s, q.docLang), amount: amounts[i], due_date: null });
@@ -1332,11 +1377,6 @@ function bind(app) {
     if (el.id === 'q-import-file') { const file = el.files?.[0]; if (file) file.text().then((txt) => { const box = root.querySelector('#q-import'); if (box) { box.value = txt; box.focus(); } }); return; }
     if (el.dataset.actCheck === 'by-others') { const q = current(); if (!q) return; const set = new Set(q.byOthers || []); if (el.checked) set.add(el.dataset.v); else set.delete(el.dataset.v); q.byOthers = Object.keys(BY_OTHERS).filter((k) => set.has(k)); touch(q); return; }
     if (el.id === 'q-send-file') { if (sendForm) { sendForm.file = el.files?.[0] || null; sendForm.error = ''; const y = scrollY; draw(); scrollTo(0, y); } return; }
-    if (el.dataset.act === 'vat') {
-      const q = current(); firm.vatRegistered = el.checked; firmDirty = true;
-      if (q) { q.vatRate = el.checked ? (q.vatRate > 0 ? q.vatRate : 20) : 0; touch(q); } else later();
-      draw(); return;
-    }
     if (!el.dataset.b) return;
     if (el.dataset.t === 'int' && !(Number(el.value) >= 1)) el.value = '1';
     if (el.type === 'checkbox' || el.tagName === 'SELECT' || el.dataset.t === 'int') { setValue(el); if (el.dataset.re !== undefined) { const y = scrollY; draw(); scrollTo(0, y); } else live(); }

@@ -3074,3 +3074,24 @@ Object.assign(PL, {
   'New conversations from clients': 'Nowe rozmowy od klientów',
   'A reminder is for a conversation that waits for the client.': 'Przypomnienie działa tylko dla rozmowy, która czeka na klienta.',
 });
+
+Object.assign(PL, {
+  'Estimate': 'Wycena',
+  'Remove an opening': 'Usuń otwór',
+  'Remove opening {ref}?': 'Usunąć otwór {ref}?',
+  'Opening removed.': 'Usunięto otwór.',
+  'Order confirmed. Agree the next step for this project.': 'Zamówienie potwierdzone. Ustal kolejny krok dla tego projektu.',
+  'Thank you. We’ll confirm the next step by email.': 'Dziękujemy. Kolejny krok potwierdzimy mailem.',
+  'Thank you for your order. We’ll confirm the next step by email.': 'Dziękujemy za zamówienie. Kolejny krok potwierdzimy mailem.',
+  'We confirm the timing and scope of the survey for your project.': 'Potwierdzimy termin i zakres pomiaru dla Twojego projektu.',
+  'Check Documents for the handover information agreed for your project.': 'Dokumentację odbioru uzgodnioną dla projektu znajdziesz w sekcji Dokumenty.',
+
+  'Remove the supplier cost from {name}?': 'Usunąć koszt od dostawcy {name}?',
+  'Supplier cost removed.': 'Usunięto koszt dostawcy.',
+
+  'Estimate amount (£)': 'Kwota wyceny (£)',
+  'Enter a complete date with a four-digit year.': 'Wpisz pełną datę z czterocyfrowym rokiem.',
+  'The conversation could not be loaded. Try again.': 'Nie udało się wczytać rozmowy. Spróbuj ponownie.',
+  'Moved the conversation to the other project.': 'Przeniesiono rozmowę do drugiego projektu.',
+  'Pitched roof windows': 'Okna połaciowe',
+});

@@ -626,28 +626,31 @@ export const store = {
     return rows;
   },
 
+  async listProjectDocuments(id, { staff = false, signal } = {}) {
+    let query = sb.from('documents').select(`${staff ? '*' : DOC_CLIENT}, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false });
+    if (signal) query = query.abortSignal(signal);
+    return ok(await query);
+  },
+
   async getProject(id) {
-    const me = await this.getUser();
-    const [project, openings, events, documents, approvals, messages] = await Promise.all([
+    const staff = (await this.getUser())?.role === 'staff';
+    const [project, openings, events, documents, approvals, messages, members, changes, payments, invites, internal, decisions] = await Promise.all([
       sb.from('projects').select(`*, owner:profiles!projects_owner_id_fkey(${PROFILE}), assignee:profiles!projects_assignee_id_fkey(${PROFILE})`).eq('id', id).maybeSingle().then(ok),
       sb.from('openings').select('*').eq('project_id', id).order('sort').order('ref').then(ok),
       sb.from('stage_events').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
       // The reason a quotation was withdrawn and the note on a payment are the team's: a client's browser never gets them.
-      sb.from('documents').select(`${me?.role === 'staff' ? '*' : DOC_CLIENT}, uploader:profiles(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
+      this.listProjectDocuments(id, { staff }),
       sb.from('approvals').select(`*, actor:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('messages').select(`*, author:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok),
-    ]);
-    const [members, changes, payments, invites] = await Promise.all([
       sb.from('project_members').select(`*, user:profiles(${PROFILE})`).eq('project_id', id).then(ok),
       sb.from('changes').select(`*, raiser:profiles!changes_raised_by_fkey(${PROFILE}), decider:profiles!changes_decided_by_fkey(${PROFILE})`).eq('project_id', id).order('created_at', { ascending: false }).then(ok),
-      sb.from('payments').select(me?.role === 'staff' ? '*' : 'id, project_id, label, amount, due_date, paid_at, created_at').eq('project_id', id).order('due_date').then(ok),
+      sb.from('payments').select(staff ? '*' : 'id, project_id, label, amount, due_date, paid_at, created_at').eq('project_id', id).order('due_date').then(ok),
       sb.from('project_invites').select('*').eq('project_id', id).then(ok),
+      staff ? sb.from('project_internal').select('*').eq('project_id', id).maybeSingle().then(ok) : undefined,
+      staff ? sb.from('project_decisions').select(`*, recorder:profiles(${PROFILE})`).eq('project_id', id).order('created_at').then(ok) : [],
     ]);
-    if (!project) throw new Error('Project not found.'); // a wrong or foreign link (BP-R4-41)
-    if (me?.role !== 'staff') documents.forEach((x) => { x.withdrawn_reason = x.kind === 'quote' && x.superseded_at && !x.superseded_by ? 'withdrawn' : null; });
-    const internal = me?.role === 'staff' ? ok(await sb.from('project_internal').select('*').eq('project_id', id).maybeSingle()) : undefined;
-    // Answers to what went by email (0094): the team's only.
-    const decisions = me?.role === 'staff' ? ok(await sb.from('project_decisions').select(`*, recorder:profiles(${PROFILE})`).eq('project_id', id).order('created_at')) : [];
+    if (!project) throw new Error('Project not found.');
+    if (!staff) documents.forEach((doc) => { doc.withdrawn_reason = doc.kind === 'quote' && doc.superseded_at && !doc.superseded_by ? 'withdrawn' : null; });
     return { project, openings, events, documents, approvals, messages, internal, members, changes, payments, invites, decisions };
   },
 

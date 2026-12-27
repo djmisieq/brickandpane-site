@@ -4,7 +4,7 @@
 // messages, email, files, tasks, supplier quotes, bookings and every relink in time order. The side keeps the forms:
 // stage, waiting on, who is on the project, tasks, dates and bookings, commercial, sharing a file, payments.
 import { store } from './store.js';
-import { STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, noImport, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
+import { dateFromInput, STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, noImport, esc, fmtDate, fmtDay, fmtMoney, documentTotal, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { route, pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
@@ -47,6 +47,14 @@ function bindOpenings(app, pid, openings, project = {}) {
       if (nid) gridWant(`openings-${pid}`, nid, 'width_mm');
       toast(tr('Opening {ref} added: type its width.', { ref }), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { setTimeout(() => { b.disabled = false; }, 600); }
+  });
+  $('[data-op-remove]', app)?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const opening = openings.find((item) => item.id === form.elements.opening.value);
+    if (!opening) return;
+    if (!await askText(tr('Remove opening {ref}?', { ref: opening.ref }), [], { text: false })) return;
+    await softDelete(form, tr('Opening removed.'), () => store.deleteOpening(opening.id));
   });
   $('[data-op-paste]', app)?.addEventListener('click', () => {
     const d = dialog('qd-paste', `${head(tr('Paste a schedule from Excel'))}<div class="qd-body">
@@ -139,10 +147,10 @@ function payWarn(d) {
   if (!pays.length) return '';
   // Instalments with no quotation in force (it was withdrawn): the client would still be asked to pay (BP-K-43/BP-R3-08).
   if (!q) { const due = pays.filter((x) => !x.paid_at); return due.length ? `<p class="pay-warn" role="alert">${esc(tr('{n} unpaid instalments ({sum}) but no quotation in force: delete them or send a quotation.', { n: due.length, sum: fmtMoney(due.reduce((t, x) => t + Number(x.amount || 0), 0)) }))}</p>` : ''; }
-  const sum = pays.reduce((t, x) => t + Number(x.amount || 0), 0), net = Number(q.amount), gross = Math.round(net * (1 + (q.vat_rate == null ? 20 : Number(q.vat_rate)) / 100));
-  if (Math.abs(sum - net) <= 1 || Math.abs(sum - gross) <= 1) return '';
+  const sum = pays.reduce((t, x) => t + Number(x.amount || 0), 0), total = documentTotal(q.amount, q.vat_rate);
+  if (Math.abs(sum - total) <= 0.01) return '';
   const unpaid = pays.some((x) => !x.paid_at);
-  return `<p class="pay-warn" role="alert">${esc(tr('The instalments add up to {sum}, the quotation in force is {quote}.', { sum: fmtMoney(sum), quote: fmtMoney(Number(q.vat_rate) > 0 ? gross : net) }))}${unpaid ? ` <button type="button" class="btn btn-sm" data-pay-match="${Number(q.vat_rate) > 0 ? gross : net}">${tr('Match the unpaid instalments to it')}</button>` : ''}</p>`;
+  return `<p class="pay-warn" role="alert">${esc(tr('The instalments add up to {sum}, the quotation in force is {quote}.', { sum: fmtMoney(sum), quote: fmtMoney(total) }))}${unpaid ? ` <button type="button" class="btn btn-sm" data-pay-match="${total}">${tr('Match the unpaid instalments to it')}</button>` : ''}</p>`;
 }
 const clientOf = (p) => (p.owner && p.owner.role !== 'staff' ? p.owner : null);
 // The client in the CRM when nobody has a portal account yet: the main contact, or the company in the client role (BP-K-10).
@@ -303,9 +311,9 @@ export async function projectView(app, id, ctx) {
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
   const wantTab = route().q.tab;
   if (wantTab && TABS.some(([tab]) => tab === wantTab)) activeTab = wantTab;
-  const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
-    loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
-  const nameOf = await names();
+  const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields, nameOf, queue, notices, watchIds] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
+    loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : [],
+    names(), waitingNow(), untoldFor(id).catch(() => null), store.watchers ? store.watchers(id).catch(() => []) : []]);
   const openTasks = (tasks || []).filter((t) => !t.done_at), lateTasks = openTasks.filter(taskLate).length;
   const src = (reqs || []).find((r) => r.project_id === id) || null;
   const p = d.project, wait = d.internal || {};
@@ -314,14 +322,11 @@ export async function projectView(app, id, ctx) {
   if (!current()) return;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
-  const queue = await waitingNow();
   const portalNow = queue.portal.find((x) => x.project_id === id);
-  const notices = await untoldFor(id).catch(() => null);
   const untold = notices || []; // in the portal, and no email about it yet (0092)
   const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.hot, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
     .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for us since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
-  const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
   const watching = watchIds.includes(user.id);
   const watchersLine = watchIds.length ? tr('Following: {names}', { names: watchIds.map((w) => staff.find((s) => s.id === w)?.full_name || '').filter(Boolean).join(', ') }) : tr('Following: only the account manager and people with tasks on it');
   const nextIdx = STAGES.findIndex((s) => s.id === p.stage) + 1;
@@ -347,10 +352,16 @@ export async function projectView(app, id, ctx) {
         ${['drawings', 'production', 'delivery', 'installation', 'handover', 'completed'].includes(p.stage) ? `<p class="callout">${tr('Drawings are approved at this stage: a change to an opening is a change for the client. Record it in Changes as well.')}</p>` : ''}
         <p class="hint">${tr('Click a cell and type; Enter or Tab saves. Copy and paste blocks from Excel; rows pasted below the last one are added. The client sees these openings.')}</p>
         <div data-grid-host="openings"></div>
+        ${(d.openings || []).length ? `<details class="mt-m"><summary>${tr('Remove an opening')}</summary>
+          <form class="task-form" data-op-remove>
+            <label for="remove-opening">${tr('Opening')}</label>
+            <select id="remove-opening" name="opening" required><option value="">${tr('Choose')}</option>${d.openings.map((item) => `<option value="${esc(item.id)}">${esc(item.ref)} · ${esc(tr(SYSTEMS[item.system] || item.system))}</option>`).join('')}</select>
+            <button type="submit" class="btn btn-sm btn-ghost">${tr('Remove')}</button>
+          </form></details>` : ''}
       </section>`
     : activeTab === 'money' ? `<section class="ctl pq" data-project-quotes>
         <div class="pq-head"><h2 class="panel-h">${tr('Quotes')}</h2><button type="button" class="btn btn-sm" data-new-quote>+ ${tr('New quote')}</button></div>
-        ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))} <span class="note">${esc(tr(x.vatRate > 0 ? 'inc. VAT' : '(no VAT)'))}</span></span>${x.unsent != null ? ` <span class="q-warn">${esc(tr('changes not sent: {amount}', { amount: fmtMoney(x.unsent) }))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
+        ${pq.length ? `<ul class="pq-list">${pq.map((x) => `<li><a href="#/quotes/${esc(x.id)}">${esc(x.reference)}${x.revision && x.revision !== '00' ? ` rev ${esc(x.revision)}` : ''}</a> <span class="tag">${esc(x.statusName)}</span> <span class="pq-total">${esc(fmtMoney(x.total))}</span>${x.unsent != null ? ` <span class="q-warn">${esc(tr('changes not sent: {amount}', { amount: fmtMoney(x.unsent) }))}</span>` : ''}</li>`).join('')}</ul>` : `<p class="hint">${tr('No quote yet. A new one takes the client, the site and the openings from this project.')}</p>`}
         ${d.internal?.contract_gbp != null ? `<p class="callout" data-contract>${tr('Contract: {v}, accepted by the client on {d}. Sending another revision does not change it.', { v: fmtMoney(d.internal.contract_gbp), d: fmtDay(d.internal.contract_at) })}</p>` : ''}
       </section>${costsPanel(costs)}`
     : activityPanel(items);
@@ -469,7 +480,7 @@ export async function projectView(app, id, ctx) {
               <div class="field"><label for="ctl-ver">${tr('Version')}</label><input id="ctl-ver" name="version" placeholder="Q1 / Rev A"></div>
             </div>
             <div class="field"><label for="ctl-title">${tr('Title')}</label><input id="ctl-title" name="title" placeholder="${tr('Defaults to file name')}"></div>
-            <div class="field"><label for="ctl-amt">${tr('Quotation amount (£, ex VAT)')}</label><input id="ctl-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" placeholder="${tr('For quotations')}"></div>
+            <div class="field"><label for="ctl-amt">${tr('Estimate amount (£)')}</label><input id="ctl-amt" name="amount" type="number" inputmode="decimal" min="0" step="1" placeholder="${tr('For quotations')}"></div>
             <label class="consent"><input type="checkbox" name="approval"> <span>${tr('Needs the client’s approval')}</span></label>
             <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client')}</span></label>
             <p class="hint" data-approval-hint hidden role="status">${tr('The client can approve this file once it is visible to them.')}</p>
@@ -644,7 +655,11 @@ export async function projectView(app, id, ctx) {
       toast(tr('Document restored for the team only.'), { tone: 'ok' });
     } catch (e) { b.disabled = false; toast(tr(e.message), { tone: 'error' }); }
   }));
-  $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel))));
+  $$('[data-doc-del]', app).forEach((b) => b.addEventListener('click', () => softDelete(b.closest('.doc'), tr('Document deleted.'), () => store.deleteDocument(b.dataset.docDel), async () => {
+    const item = (await store.documentBin(id)).find((doc) => doc.id === b.dataset.docDel);
+    if (!item) throw new Error('Document status changed. Refresh the project.');
+    await store.restoreDocument(item);
+  })));
   $$('[data-doc-withdraw]', app).forEach((b) => b.addEventListener('click', async () => {
     // What happens to the project and its unpaid instalments is asked with the reason (BP-R3-08).
     const p = d.project, unpaid = (d.payments || []).filter((x) => !x.paid_at);
@@ -714,8 +729,7 @@ export async function projectView(app, id, ctx) {
   });
   // UX audit 27.11.2026: the date of the next update is set on its own, without moving the stage.
   $('[data-head-due]', app)?.addEventListener('change', async (e) => {
-    const v = e.target.value;
-    try { await store.updateProject(id, { due_at: v ? new Date(`${v}T17:00:00`).toISOString() : null }); toast(tr('Due date saved.')); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.updateProject(id, { due_at: dateFromInput(e.target) }); toast(tr('Due date saved.')); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   // Site photos from the phone camera: smaller copies, for the team only (shown to the client later, by choice).
   $('[data-site-photo]', app)?.addEventListener('change', async (e) => {
@@ -798,7 +812,7 @@ export async function projectView(app, id, ctx) {
   });
   $$('[data-booking-del]', app).forEach((b) => b.addEventListener('click', async () => { const row = b.closest('[data-booking]'); softDelete(row, tr('Booking removed.'), () => store.deleteBooking(row.dataset.booking)); }));
   // Instalments: a due date, a delete (unpaid only), matching the schedule to the quotation (BP-K-24/43/56).
-  $$('[data-pay-due]', app).forEach((inp) => inp.addEventListener('change', async () => { try { await store.updatePayment(inp.closest('[data-pay]').dataset.pay, { due_date: inp.value ? new Date(`${inp.value}T09:00:00`).toISOString() : null }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-pay-due]', app).forEach((inp) => inp.addEventListener('change', async () => { try { await store.updatePayment(inp.closest('[data-pay]').dataset.pay, { due_date: dateFromInput(inp, '09:00:00') }); toast(tr('Saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-pay-del]', app).forEach((b) => b.addEventListener('click', async () => {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tr('Delete for good?'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tr('Delete'); } }, 5000); return; }
     // A way back for a few seconds (BP-R3-07): Undo puts the same instalment back, with its amount and due date.
@@ -819,7 +833,7 @@ export async function projectView(app, id, ctx) {
     e.preventDefault(); const f = e.currentTarget; clearForm(f);
     if (!f.label.value.trim()) return invalid(f.label, tr('Name the instalment, e.g. Deposit.'));
     if (f.amount.value === '' || !(Number(f.amount.value) > 0)) return invalid(f.amount, tr('Enter the amount.'));
-    try { await store.addPayment(id, { label: f.label.value.trim(), amount: f.amount.value, due_date: f.due.value ? new Date(`${f.due.value}T09:00:00`).toISOString() : null }); f.reset(); closeSheet(); toast(tr('Payment added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.addPayment(id, { label: f.label.value.trim(), amount: f.amount.value, due_date: dateFromInput(f.due, '09:00:00') }); f.reset(); closeSheet(); toast(tr('Payment added.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-internal]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; clearForm(f);

@@ -207,8 +207,14 @@ export function newDialog(user, kind = 'project') {
       const failed = (label) => (err) => { errors.push(`${tr(label)} · ${tr(err.message) || tr('Something went wrong. Please try again.')}`); };
       await store.updateProject(id, { assignee_id: f.am?.value || user.id }).catch(failed('Account manager'));
       if (f.who.value.trim() && store.savePerson) {
-        const pe = await store.savePerson({ full_name: f.who.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() }).catch(failed('Contact'));
-        if (pe && store.linkPerson) await store.linkPerson(id, pe.id, 'decision', true).catch(failed('Contact'));
+        const contact = { full_name: f.who.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() };
+        try {
+          const saved = contact.email ? (await store.listPeople()).find((person) =>
+            String(person.email || '').trim().toLowerCase() === contact.email.toLowerCase() &&
+            person.full_name.trim().toLowerCase() === contact.full_name.toLowerCase()) : null;
+          const person = saved || await store.savePerson(contact);
+          if (store.linkPerson) await store.linkPerson(id, person.id, 'decision', true);
+        } catch (err) { failed('Contact')(err); }
       }
       d.close(); toast([tr('Project created.'), ...errors].join(' '), { tone: errors.length ? 'error' : 'ok' }); location.hash = `#/p/${id}`;
     } catch (err) { btn.disabled = false; invalid(f, tr(err.message)); }

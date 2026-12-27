@@ -207,6 +207,16 @@ export function bindStrip(root, t, o) {
   }));
   // Choosing something closes its menu before the screen is drawn again.
   $$('.mc-c', box).forEach((d) => {
+    if (d.dataset.mc === 'stage') {
+      // Move focus during activation. The asynchronous toggle event can come after the next keypress.
+      $('summary', d).addEventListener('click', (event) => {
+        if (d.open) return;
+        event.preventDefault();
+        d.open = true;
+        const next = nextStage(p);
+        (next && $(`[data-mc-stage="${next.id}"]`, d) || $('.mc-m button', d))?.focus();
+      });
+    }
     d.addEventListener('click', (e) => { if (e.target.closest('.mc-m button')) shut(d); }, true);
     d.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.value) shut(d); }, true);
     d.addEventListener('toggle', (e) => {

@@ -1,6 +1,6 @@
 // Internal CRM for Brick & Pane staff: pipeline board, list, enquiries from the public form, project control panel.
 import { store } from './store.js';
-import { STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
+import { dateFromInput, STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
 const TODAY_TONE = { fresh: 'info', tell: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
 const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral', spam: 'neutral' };
@@ -291,7 +291,7 @@ async function board(asList, app = page) {
   // The list edits in place: stage through the dialog, account manager and due date saved on change.
   $$('[data-cell-stage]', app).forEach((b) => b.addEventListener('click', () => { const p = byId(b.dataset.cellStage); if (p) stageDialog(p); }));
   $$('[data-cell-am]', app).forEach((s) => s.addEventListener('change', async () => { try { await store.updateProject(s.dataset.cellAm, { assignee_id: s.value || null }); toast(tr('Account manager saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
-  $$('[data-cell-due]', app).forEach((i) => i.addEventListener('change', async () => { try { await store.updateProject(i.dataset.cellDue, { due_at: i.value ? new Date(`${i.value}T17:00:00`).toISOString() : null }); toast(tr('Due date saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-cell-due]', app).forEach((i) => i.addEventListener('change', async () => { try { await store.updateProject(i.dataset.cellDue, { due_at: dateFromInput(i) }); toast(tr('Due date saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-peek]', app).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); peekProject(b.dataset.peek); }));
   $$('[data-board-mine]', app).forEach((b) => b.addEventListener('click', () => { boardMine = !!b.dataset.boardMine; board(asList, app); }));
   $('[data-list-group]', app)?.addEventListener('change', (e) => { const params = new URLSearchParams(archiveQuery);
@@ -611,7 +611,7 @@ async function enquiries(app = page) {
           ${row('Email address', `<a href="mailto:${esc(r.email)}?subject=${encodeURIComponent(r.ref)}">${esc(r.email)}</a>`)}
           ${row('Phone', r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '')}
           ${row('Location', esc(r.location || ''))}
-          ${row('Products', list(r.systems, SYSTEMS))}
+          ${row('Products', list(r.systems, { ...SYSTEMS, 'roof-windows': 'Pitched roof windows' }))}
           ${row('Material', list(r.material, REQ_MATERIALS))}
           ${row('Opening', r.opening_width_mm && r.opening_height_mm ? `${r.opening_width_mm} × ${r.opening_height_mm} mm` : '')}
           ${row('RIBA stage', esc(r.riba_stage || ''))}

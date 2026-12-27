@@ -77,17 +77,18 @@
             <label class="choice"><input type="checkbox" name="systems" value="bifold"><span>Harmonijkowe</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="facades"><span>Fasada / witryna</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="rooflights"><span>Latarnia dachowa / świetlik</span></label>
+            <label class="choice"><input type="checkbox" name="systems" value="roof-windows"><span>Okna połaciowe</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="unsure"><span>Jeszcze nie wiem</span></label>
           </div>
         </fieldset>
         <fieldset class="field">
           <legend>Materiał <span class="hint">opcjonalnie</span></legend>
           <div class="choice-grid">
-            <label class="choice"><input type="radio" name="material" value="alu"><span>Aluminium</span></label>
-            <label class="choice"><input type="radio" name="material" value="timber"><span>Drewno</span></label>
-            <label class="choice"><input type="radio" name="material" value="pvc"><span>PVC</span></label>
-            <label class="choice"><input type="radio" name="material" value="alutimber"><span>Drewno-aluminium</span></label>
-            <label class="choice"><input type="radio" name="material" value="unsure"><span>Doradźcie</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="alu"><span>Aluminium</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="timber"><span>Drewno</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="pvc"><span>PVC</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="alutimber"><span>Drewno-aluminium</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="unsure"><span>Doradźcie</span></label>
           </div>
         </fieldset>
         <div class="field-row">
@@ -95,6 +96,15 @@
           <div class="field" data-for-role="developer"><label for="f-units">Liczba lokali / otworów <span class="hint">opcjonalnie</span></label><input id="f-units" name="units" maxlength="500" type="text" placeholder="np. 24 lokale, ok. 120 otworów"></div>
           <div class="field" data-for-role="homeowner other"><label for="f-type">Budynek <span class="hint">opcjonalnie</span></label><select id="f-type" name="building"><option value="">Wybierz</option><option value="Extension to an existing house">Dobudowa do istniejącego domu</option><option value="New-build house">Nowy dom</option><option value="Residential scheme">Inwestycja mieszkaniowa</option><option value="Flat / apartment">Mieszkanie</option><option value="Listed or in a conservation area">Budynek zabytkowy lub w strefie konserwatorskiej</option></select></div>
           <div class="field"><label for="f-start">Start budowy <span class="hint">opcjonalnie</span></label><select id="f-start" name="start"><option value="">Wybierz</option><option value="Within 3 months">W ciągu 3 miesięcy</option><option value="3–6 months">3–6 miesięcy</option><option value="6–12 months">6–12 miesięcy</option><option value="Over 12 months / not sure">Ponad 12 miesięcy / nie wiem</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-service">Zakres <span class="hint">opcjonalnie</span></label><select id="f-service" name="service" data-enquiry-detail aria-describedby="service-help"><option value="">Do ustalenia</option><option value="delivery">Sama dostawa</option><option value="installation">Dostawa z montażem</option></select><span class="hint" id="service-help">Montaż w Londynie i okolicy. Sama dostawa w całej Wielkiej Brytanii.</span></div>
+          <div class="field"><label for="f-removal">Demontaż istniejących okien lub drzwi <span class="hint">opcjonalnie</span></label><select id="f-removal" name="removal" data-enquiry-detail><option value="">Do ustalenia</option><option value="yes">Tak</option><option value="no">Nie</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-finish">Kolor lub wykończenie <span class="hint">opcjonalnie</span></label><input id="f-finish" name="finish" type="text" maxlength="160" data-enquiry-detail></div>
+          <div class="field"><label for="f-ventilation">Nawiewniki <span class="hint">opcjonalnie</span></label><input id="f-ventilation" name="ventilation" type="text" maxlength="160" data-enquiry-detail></div>
+          <div class="field"><label for="f-thermal">Wymagany współczynnik U (W/m²K) <span class="hint">opcjonalnie</span></label><input id="f-thermal" name="thermal" type="text" maxlength="160" data-enquiry-detail></div>
         </div>
         <div class="form-nav"><button class="btn btn-ghost" type="button" data-prev>Wstecz</button><button class="btn" type="button" data-next>Dalej</button></div>
       </fieldset>

@@ -48,7 +48,7 @@ export function taskSheet(from, t, o) {
   const ps = fitting(t, o);
   const d = sheet(tr('Task from this email'), `<form class="mf-f" novalidate>
       <label for="mf-title">${tr('What needs doing')}</label><input id="mf-title" name="title" maxlength="300" autocomplete="off" enterkeyhint="done" value="${esc(titleOf(t))}">
-      <div class="mf-2"><span><label for="mf-due">${tr('By')}</label><input id="mf-due" name="due_on" type="date" value="${nextWorkday()}"></span><span><label for="mf-who">${tr('Who')}</label><select id="mf-who" name="assignee_id">${people(o.team, o.me?.id)}</select></span></div>
+      <div class="mf-2"><span><label for="mf-due">${tr('By')}</label><input id="mf-due" name="due_on" type="date" value="${nextWorkday()}"></span><span><label for="mf-who">${tr('Who')}</label><select id="mf-who" name="assignee_id">${people(o.team, t.assignee || (ps.length === 1 ? ps[0].assignee_id : null) || o.me?.id)}</select></span></div>
       ${projectField(ps, tr('No project'))}<p class="hint">${tr('The task keeps a link to this email.')}</p>
       <button class="btn btn-sm" type="submit">${tr('Add task')}</button></form>`, from, true);
   const f = $('form', d), title = f.elements.namedItem('title');

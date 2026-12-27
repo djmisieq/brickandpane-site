@@ -145,7 +145,7 @@ function row(c, best) {
         ${vs != null ? `<span class="note">+${esc(money(vs, 'GBP'))} (+${esc(String(Math.round((vs / best.net) * 1000) / 10))}%) ${esc(tr('vs lowest'))}</span>` : ''}
         <span class="note">${facts.filter(Boolean).join(' · ')}${c.pdf_name ? ` · ${c.pdf_path ? `<button type="button" class="q-link" data-cost-pdf="${esc(c.pdf_path)}">${esc(c.pdf_name)}</button>` : esc(c.pdf_name)}` : ''}</span>
         ${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}</div>
-      ${order}<div class="cost-acts">${acts}${move}</div>
+      ${order}<div class="cost-acts">${acts}${move}${!c.po_number && c.status !== 'accepted' ? `<button type="button" class="btn btn-sm btn-ghost" data-cost-del>${tr('Remove')}</button>` : ''}</div>
     </li>`;
 }
 
@@ -265,6 +265,18 @@ export function bindCosts(root, pid) {
     const h = $('[data-linker-value]', form); if (h) h.value = li.dataset.company || '';
     if (openSheet(form, { title: tr('Price received'), key: 'cost', focus: '#cost-amt' })) return; // a phone: the form comes up as a sheet
     form.scrollIntoView({ block: 'start', behavior: 'smooth' }); form.amount.focus({ preventScroll: true });
+  }));
+  $$('[data-cost-del]', box).forEach((button) => button.addEventListener('click', async () => {
+    const row = button.closest('[data-cost]');
+    if (!await askText(tr('Remove the supplier cost from {name}?', { name: row.dataset.supplier }), [], { text: false })) return;
+    button.disabled = true;
+    try {
+      await store.deleteCost(row.dataset.cost);
+      toast(tr('Supplier cost removed.'), { tone: 'ok' });
+    } catch (err) {
+      button.disabled = false;
+      toast(tr(err.message), { tone: 'error' });
+    }
   }));
   $$('[data-cost-move]', box).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const to = picked(f, 'project');

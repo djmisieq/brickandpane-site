@@ -27,12 +27,12 @@ test('architect and staff see each other’s changes live', async ({ page, conte
 
   // The client approves nothing in the portal (0092): they answer by email or phone, and the team records it.
   await page.locator('[data-tab="documents"]').click();
-  const quote = page.locator('.doc', { hasText: '£23,900 net · £28,680 inc. VAT' });
+  const quote = page.locator('.doc', { hasText: '£23,900' });
   await expect(quote).toContainText('Tell us by email or phone if you accept it');
   await expect(page.locator('#panel-documents .approve-form, #panel-documents [data-record]')).toHaveCount(0);
   await staff.locator('.kcard', { hasText: 'Hartley Road' }).click();
   await staff.locator('[data-tab="documents"]').click();
-  await staff.locator('.doc', { hasText: '£23,900 net' }).locator('[data-record]').click();
+  await staff.locator('.doc', { hasText: '£23,900' }).locator('[data-record]').click();
   await staff.locator('[data-record-form] [type="submit"]').click();
   await expect(staff.locator('[data-record-form] [name="how"]')).toBeFocused(); // who is filled in, how is not
   await staff.selectOption('[data-record-form] [name="how"]', 'phone');
@@ -117,16 +117,16 @@ test('staff build a quote in five steps and get a printable estimate', async ({ 
   await page.locator('[data-act="add-item"]').click();
   await page.locator('[data-b$=":kind"]').nth(1).selectOption('bifold');
   await page.locator('[data-b$=":unitPrice"]').nth(1).fill('2500,50');
-  await expect(page.locator('#q-sum')).toContainText('£4,500.50');
+  await expect(page.locator('#q-sum')).toContainText('£4,620.50');
   // 03 installation, priced separately: not part of the main total
   await page.locator('[data-act="next"]').click();
   await page.locator('[data-act="mode"][data-v="separate"]').click();
   await page.locator('[data-b="il:windows:amount"]').fill('800');
-  await expect(page.locator('#q-total')).toHaveText('£4,500.50');
-  // 04 terms: VAT on, stages must add up to 100%
+  await expect(page.locator('#q-total')).toHaveText('£4,620.50');
+  // 04 terms: the allocated total is the amount to pay, in three stages
   await page.locator('[data-act="next"]').click();
-  await page.locator('[data-act="vat"]').check();
-  await expect(page.locator('#q-total')).toHaveText('£5,400.60');
+  await expect(page.locator('[data-act="vat"]')).toHaveCount(0);
+  await expect(page.locator('#q-total')).toHaveText('£4,620.50');
   await page.locator('[data-b$=":percent"]').first().fill('30');
   await expect(page.locator('#q-paysum')).toContainText('90%');
   await page.locator('[data-b$=":percent"]').first().fill('40');
@@ -139,7 +139,9 @@ test('staff build a quote in five steps and get a printable estimate', async ({ 
   await expect(offer).toContainText('E17 9NJ');
   await expect(offer).toContainText('Dla projektanta · Dostawa, montaż osobno');
   await expect(offer).toContainText('Harmonijkowe');
-  await expect(offer).toContainText('Razem z VAT');
+  await expect(offer).toContainText('Razem');
+  await expect(offer).not.toContainText(/\bVAT\b/);
+  await expect(offer).toContainText('Pomiar na miejscu £______');
   await expect(offer).toContainText('Montaż — osobna wycena');
   await expect(offer).not.toContainText('Call after 5'); // the note stays with the team
   // Saved for the team: back on the list after a reload.
@@ -147,7 +149,7 @@ test('staff build a quote in five steps and get a printable estimate', async ({ 
   await page.goto('/admin.html#/quotes');
   const item = page.locator('.q-item', { hasText: 'Jo Bennett' });
   await expect(item).toContainText(`BP-${new Date().getFullYear()}-001`);
-  await expect(item).toContainText('5400,60'); // amounts follow the quote's language (PL here)
+  await expect(item).toContainText('4620,50'); // amounts follow the quote's language (PL here)
   await item.locator('[data-act="dup"]').click();
   await expect(page.locator('.q-item')).toHaveCount(2);
   await page.locator('.q-item').first().locator('[data-act="del-ask"]').click();
@@ -877,7 +879,7 @@ test('a quote started on a project goes out from it: PDF in Documents, value, pa
   expect(await stageNow()).toBe('submitted');
   await send.locator('[data-act="send-mail"]').click();
   const mail = page.locator('[data-mx-compose]');
-  await expect(mail.locator('#mx-c-subj')).toHaveValue(`Quotation ${ref}`);
+  await expect(mail.locator('#mx-c-subj')).toHaveValue(`Estimate ${ref}`);
   await expect(mail.locator('[data-pick^="doc:"]:checked')).toHaveCount(1);
   if (!(await mail.locator('.mx-rchip').count())) { await mail.locator('#mx-c-to').fill('jo@example.com'); await mail.locator('#mx-c-to').press('Enter'); }
   await mail.locator('[data-mx-review]').click();
@@ -891,7 +893,7 @@ test('a quote started on a project goes out from it: PDF in Documents, value, pa
   await expect(page.locator('[data-project-quotes]')).toContainText('Sent');
   await expect(page.locator('.key-numbers')).toContainText('Quote issued');
   await page.locator('[data-tab="documents"]').click();
-  await expect(page.locator('#app')).toContainText(`Quotation ${ref}`);
+  await expect(page.locator('#app')).toContainText(`Estimate ${ref}`);
 });
 
 test('quote builder: our cost per line shows the margin live and never reaches the printed quote', async ({ page }) => {
@@ -959,7 +961,7 @@ test('quote builder: our cost comes from a supplier quote on the project, the pr
   const margin = page.locator('#q-margin');
   await expect(margin).toContainText('Markup on cost');
   await expect(margin).toContainText(/Our cost£(9,999\.9\d|10,000\.0\d)/);
-  await expect(margin).toContainText(/2[45]\.\d%|25%/);
+  await expect(margin).toContainText(/2[456]\.\d%|25%/);
   // Never on the printed quote.
   await page.locator('[data-act="step"][data-v="offer"]').click();
   await expect(page.locator('.offer')).not.toContainText('Frames Ltd');
@@ -1218,7 +1220,7 @@ test('moving: a supplier quote, a task and an email go to the right project, and
   }).toPass({ timeout: 15000 });
   await pick(page, await mail.locator('.mail-move [data-linker-input]').getAttribute('id'), 'Mews', 'Mews house');
   await mail.locator('.mail-move button[type="submit"]').click();
-  await expect(page.locator('.toast').last()).toContainText('Moved to the other project.');
+  await expect(page.locator('.toast').last()).toContainText('Moved the conversation to the other project.');
   await expect(page.locator('[data-mail-panel] details.mail:not(.is-out)', { hasText: 'threshold detail' })).toHaveCount(0);
   // On the other project, all three arrived, and its feed says where from.
   await card(page, 'Mews house');

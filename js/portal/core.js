@@ -7,13 +7,13 @@ export const STAGES = [
   { id: 'in_review', staff: 'Check sizes, panel weights, compliance and interfaces, then price it.', homeLabel: 'Preparing your price', home: "We're checking your sizes and preparing your price.", label: 'Technical review', phase: 'Quotation', court: 'us', client: "We're checking sizes, panel weights, compliance and interfaces." },
   { id: 'clarification', staff: 'Waiting for the client to answer our questions in Messages.', homeLabel: 'A question for you', home: 'We need a quick answer before we can finish your price. See Messages.', label: 'Questions for you', staffLabel: 'Questions to client', phase: 'Quotation', court: 'you', client: 'We need a few answers before we can price accurately. See Messages.' },
   { id: 'quote_issued', staff: 'Quotation issued. When the client answers, record it here.', homeLabel: 'Your quote is ready', home: 'Your quote is in Documents. Tell us by email or phone if you accept it or want something changed.', label: 'Quote issued', phase: 'Quotation', court: 'you', client: 'Your quotation is in Documents. Tell us by email or phone if you accept it or want changes.' },
-  { id: 'accepted', staff: 'Order confirmed. Book the site survey.', homeLabel: 'Order confirmed', home: "Thank you for your order. We'll book a survey at your home.", label: 'Order confirmed', phase: 'Design', court: 'us', client: 'Thank you. We are booking your site survey.' },
-  { id: 'survey', staff: 'Survey the openings and delivery route, then prepare shop drawings.', homeLabel: 'Home survey', home: "We measure the openings and check how we'll get the glass in.", label: 'Site survey', phase: 'Design', court: 'us', client: 'We survey the openings and the delivery route, then draw the shop drawings.' },
+  { id: 'accepted', staff: 'Order confirmed. Agree the next step for this project.', homeLabel: 'Order confirmed', home: "Thank you for your order. We’ll confirm the next step by email.", label: 'Order confirmed', phase: 'Design', court: 'us', client: 'Thank you. We’ll confirm the next step by email.' },
+  { id: 'survey', staff: 'Survey the openings and delivery route, then prepare shop drawings.', homeLabel: 'Home survey', home: "We measure the openings and check how we'll get the glass in.", label: 'Site survey', phase: 'Design', court: 'us', client: 'We confirm the timing and scope of the survey for your project.' },
   { id: 'drawings', staff: 'Shop drawings issued. When the client answers, record it here.', homeLabel: 'Check your drawings', home: 'Your final drawings are in Documents. Tell us by email or phone if you approve them or want something changed.', label: 'Drawings for approval', phase: 'Design', court: 'you', client: 'Shop drawings are in Documents. Tell us by email or phone if you approve them or want changes.' },
   { id: 'production', staff: 'In production to the signed drawings. Confirm delivery and fitting dates.', homeLabel: 'Being made', home: 'Your doors and windows are being made to your approved drawings.', label: 'In production', phase: 'Delivery', court: 'us', client: 'Your doors and windows are being made to the signed drawings.' },
   { id: 'delivery', staff: 'Delivery booked. Confirm the lifting plan and access.', homeLabel: 'Delivery booked', home: 'Your delivery is booked. We give you the date by email or phone.', label: 'Delivery scheduled', phase: 'Delivery', court: 'us', client: 'Delivery and the lifting plan are arranged. We give you the date by email or phone.' },
   { id: 'installation', staff: 'Installation is under way on site.', homeLabel: 'Installation', home: 'Your doors and windows are being fitted.', label: 'Installation', phase: 'Delivery', court: 'us', client: 'Installation is under way on site.' },
-  { id: 'handover', staff: 'Upload the O&M manual, declarations of performance and guarantee.', homeLabel: 'Finished — your documents', home: 'Your guarantee, certificates and care guide are in Documents.', label: 'Handover', phase: 'Delivery', court: 'us', client: 'O&M manual, declarations of performance and the guarantee are in Documents.' },
+  { id: 'handover', staff: 'Upload the O&M manual, declarations of performance and guarantee.', homeLabel: 'Finished — your documents', home: 'Check Documents for the handover information agreed for your project.', label: 'Handover', phase: 'Delivery', court: 'us', client: 'Check Documents for the handover information agreed for your project.' },
   { id: 'completed', staff: 'Complete. Schedule the first-season check-in.', homeLabel: 'Completed', home: "All done. We'll check in after the first season.", label: 'Completed', phase: 'Delivery', court: 'none', client: 'Project complete. We will check in after the first season.' },
 ];
 export const SIDE_STAGES = [
@@ -64,7 +64,7 @@ export const noteTitle = (t) => {
 };
 // The body the database wrote ("As client.", "Quotation is in Documents.") in the reader's language; a person's text stays.
 export const noteBody = (b) => { const s = String(b || ''); const r = s.match(/^As (\w+)\.$/); if (r) return tr('As {role}.', { role: tr(MEMBER_ROLES[r[1]] || r[1]).toLowerCase() }); if (/^(Survey|Delivery|Fitting) /.test(s)) return trDates(s.replace(/(Survey|Delivery|Fitting)/g, (w) => tr(w))); const n = s.match(/^(\d+) openings?$/); if (n) return tr('{n} openings', { n: +n[1] }); return trDates(tr(s)); };
-export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Quotation'));
+export const docTitle = (t) => String(t || '').replace(/^Quotation(?= (BP-|Q\d))/, tr('Estimate'));
 export const clientNextFresh = (p) => !!(p?.next_step && (p.next_step_stage === undefined || p.next_step_stage === p.stage));
 export const clientNext = (p, audience = 'trade') => (clientNextFresh(p) ? tr(p.next_step) : stageText(p?.stage, audience));
 export const ACCOUNT_TYPES = { architect: 'Architect / designer', developer: 'Developer / contractor', homeowner: 'Homeowner' };
@@ -80,7 +80,7 @@ export const MILESTONES = [
 export const stageIndex = (id) => STAGES.findIndex((s) => s.id === id);
 
 export const DOC_KINDS = {
-  client_upload: 'Your upload', quote: 'Quotation', drawing: 'Shop drawing', survey: 'Survey',
+  client_upload: 'Your upload', quote: 'Estimate', drawing: 'Shop drawing', survey: 'Survey',
   certificate: 'Certificate / DoP', om_manual: 'O&M manual', other: 'Document',
 };
 export const SYSTEMS = { 'lift-slide': 'Lift & slide', sliding: 'Slim sliding', bifold: 'Bi-fold', hinged: 'French / entrance', windows: 'Windows', facades: 'Curtain walling', rooflights: 'Roof lantern / rooflight' };
@@ -92,14 +92,21 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 // Making a formatter costs a hundred times more than using one, and a list of emails needs a thousand dates.
 const formats = new Map();
 const say = (d, opts) => { if (Number.isNaN(+d)) return String(d); const k = Object.keys(opts).filter((x) => opts[x]).join(); if (!formats.has(k)) formats.set(k, new Intl.DateTimeFormat(locale, opts)); return formats.get(k).format(d); };
+const localDate = (value) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value);
+export function dateFromInput(input, time = '17:00:00') {
+  if (input.validity.badInput || (input.value && !/^(?:19\d{2}|[2-9]\d{3})-\d{2}-\d{2}$/.test(input.value))) {
+    throw new Error('Enter a complete date with a four-digit year.');
+  }
+  return input.value ? new Date(`${input.value}T${time}`).toISOString() : null;
+}
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return '—';
-  const d = new Date(iso);
+  const d = localDate(iso);
   const opts = { day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined };
   if (withTime) Object.assign(opts, { hour: '2-digit', minute: '2-digit' });
   return say(d, opts);
 };
-export const fmtDay = (iso) => (iso ? say(new Date(iso), { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
+export const fmtDay = (iso) => (iso ? say(localDate(iso), { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
 export const ago = (iso) => {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 60) return tr('just now');
@@ -108,10 +115,9 @@ export const ago = (iso) => {
   if (s < 86400 * 7) return tr('{n} d ago', { n: Math.floor(s / 86400) });
   return fmtDate(iso);
 };
-// Amounts entered by staff (payment schedule, quotation). Homeowners see them with VAT.
-export const VAT = 0.2;
 export const fmtGBP = (n) => `£${Math.round(n).toLocaleString('en-GB')}`;
-export const incVat = (n) => Math.round((n * (1 + VAT)) / 100) * 100;
+// Only recorded rates apply to historical documents. A missing rate means the saved amount is the total.
+export const documentTotal = (amount, rate) => Math.round(Number(amount) * (100 + (Number(rate) || 0))) / 100;
 export const fmtMoney = (n) => (n == null || n === '' ? '—' : `£${Number(n).toLocaleString('en-GB', { maximumFractionDigits: 0 })}`);
 export const fmtSize = (b) => (b == null ? '' : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 
@@ -161,12 +167,34 @@ export const toast = (msg, { tone = '', undo = null, undoText = '' } = {}) => {
 };
 // A file field in the page's language (BP-R4-60): the browser's "Choose Files / No file chosen" is hidden.
 document.addEventListener('change', (e) => { const i = e.target; if (!(i instanceof HTMLInputElement) || i.type !== 'file') return; const out = i.closest('.file-pick')?.querySelector('[data-file-names]'); if (out) out.textContent = i.files.length ? [...i.files].map((f) => f.name).join(', ') : tr('No file chosen'); });
-// Deleting with a way back (UX audit B7): the row disappears at once, the delete runs after the undo window.
-export const softDelete = (el, msg, run) => {
-  if (el) el.hidden = true;
-  let undone = false;
-  const timer = setTimeout(() => { if (!undone) Promise.resolve(run()).catch((err) => { if (el) el.hidden = false; toast(tr(err.message), { tone: 'error' }); }); }, 10000); // 10 s to change one's mind (BP-K-52)
-  toast(msg, { undo: () => { undone = true; clearTimeout(timer); if (el) el.hidden = false; } });
+// Wait for durable storage to confirm removal before telling the user that it succeeded.
+export const softDelete = async (el, msg, run, restore = null) => {
+  if (el?.dataset.deleting) return;
+  if (el) {
+    el.dataset.deleting = 'true';
+    el.inert = true;
+    el.setAttribute('aria-busy', 'true');
+  }
+  try {
+    await run();
+    if (el) el.hidden = true;
+    const undo = restore && (async () => {
+      try {
+        await restore();
+        if (el) el.hidden = false;
+        toast(tr('Undone.'), { tone: 'ok' });
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    });
+    toast(msg, { undo });
+  } catch (err) {
+    toast(tr(err.message), { tone: 'error' });
+  } finally {
+    if (el) {
+      delete el.dataset.deleting;
+      el.inert = false;
+      el.removeAttribute('aria-busy');
+    }
+  }
 };
 export const stageBadge = (id, audience = 'trade') => {
   const s = stage(id);

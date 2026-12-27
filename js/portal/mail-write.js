@@ -2,7 +2,7 @@
 // addresses, about the text before it goes, and about the project one writes from. STAFF ONLY: used by mail-compose.js.
 // Rules in the open, nothing guessed: every line here is a fact of the CRM, or a question to the person who sends.
 import { store } from './store.js';
-import { fmtGBP, docTitle } from './core.js';
+import { fmtGBP, docTitle, documentTotal } from './core.js';
 import { tr, trIn } from './i18n.js';
 
 // ---------- addresses ----------
@@ -71,8 +71,8 @@ export async function projectFacts(pid, { pl = false, supplier = false, offer = 
   [...(bookings || [])].sort((a, b) => String(a.starts_on).localeCompare(String(b.starts_on))).forEach((b) => when(b.kind, b.starts_on, true));
   when('survey', p.survey_at); when('delivery', p.delivery_at); when('install', p.install_at);
   if (!supplier && offer) {
-    const net = Number(offer.amount), rate = Number(offer.vat_rate), title = `${offer.title}${offer.version && !offer.title.includes(offer.version) ? ` (${offer.version})` : ''}`;
-    add(tr('Quotation'), offer.vat_rate == null ? say(`${title}: ${fmtGBP(net)} net.`, `${title}: ${fmtGBP(net)} netto.`) : rate ? say(`${title}: ${fmtGBP(net)} net, ${fmtGBP(net * (1 + rate / 100))} including VAT.`, `${title}: ${fmtGBP(net)} netto, ${fmtGBP(net * (1 + rate / 100))} z VAT.`) : say(`${title}: ${fmtGBP(net)}, no VAT.`, `${title}: ${fmtGBP(net)}, bez VAT.`));
+    const title = `${offer.title}${offer.version && !offer.title.includes(offer.version) ? ` (${offer.version})` : ''}`;
+    add(tr('Estimate'), `${title}: ${fmtGBP(documentTotal(offer.amount, offer.vat_rate))}.`);
   }
   const pays = supplier ? [] : d.payments || [], sum = (l) => fmtGBP(l.reduce((n, x) => n + Number(x.amount), 0)), next = pays.find((x) => !x.paid_at);
   if (pays.length) add(tr('Payments'), `${say(`Paid so far: ${sum(pays.filter((x) => x.paid_at))} of ${sum(pays)}.`, `Zapłacono dotąd: ${sum(pays.filter((x) => x.paid_at))} z ${sum(pays)}.`)}${next ? ` ${say(`Next: ${next.label}, ${fmtGBP(Number(next.amount))}`, `Następna: ${trIn('pl', next.label)}, ${fmtGBP(Number(next.amount))}`)}${next.due_date ? say(`, due ${longDay(next.due_date, false)}`, `, termin: ${longDay(next.due_date, true)}`) : ''}.` : ''}`);

@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
   STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noImport, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
-  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, incVat, VAT,
+  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, documentTotal,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
@@ -201,18 +201,11 @@ export function tabs(active, c) {
   return `<div class="tabs" role="tablist">${t.map(([id, label, dot]) => `<button type="button" role="tab" id="tab-${id}" aria-selected="${id === active}" aria-controls="panel-${id}" data-tab="${id}">${label}${dot ? ` <span class="dot-you" aria-label="${tr('action needed')}"></span>` : ''}</button>`).join('')}</div>`;
 }
 
-// The amount of a document, said one way everywhere (BP-K-41/42): a quotation without VAT is the amount to pay; with
-// VAT the team sees net and gross, a homeowner the gross. Older documents without a rate keep the old reading (20%).
-export const money = (n, audience, rate = null) => {
-  if (rate === 0 || rate === '0') return `${fmtGBP(n)} ${tr('(no VAT)')}`;
-  const r = rate == null ? VAT : Number(rate) / 100, gross = Math.round(n * (1 + r));
-  return audience === 'home' ? `${fmtGBP(gross)} ${tr('inc. VAT')}` : `${fmtGBP(n)} ${tr('net')} · ${fmtGBP(gross)} ${tr('inc. VAT')}`;
-};
+export const money = (amount, rate) => fmtGBP(documentTotal(amount, rate));
 
-// "Paid £x of £y", with the word about VAT the quotation in force calls for: on Overview and beside an open email.
-export const paidLine = (payments, documents, audience) => {
-  const sum = (l) => l.reduce((t, x) => t + Number(x.amount), 0), q = (documents || []).filter((x) => x.kind === 'quote' && !x.superseded_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-  return `${tr('Paid {paid} of {total}', { paid: fmtGBP(sum(payments.filter((x) => x.paid_at))), total: fmtGBP(sum(payments)) })}${q && Number(q.vat_rate) === 0 && q.vat_rate != null ? ` ${tr('(no VAT)')}` : audience === 'home' ? ` ${tr('(amounts include VAT)')}` : ''}`;
+export const paidLine = (payments) => {
+  const sum = (items) => items.reduce((total, item) => total + Number(item.amount), 0);
+  return tr('Paid {paid} of {total}', { paid: fmtGBP(sum(payments.filter((item) => item.paid_at))), total: fmtGBP(sum(payments)) });
 };
 
 export function overviewPanel(d, viewer = 'client', audience = 'trade', user = null) {
@@ -235,7 +228,7 @@ export function overviewPanel(d, viewer = 'client', audience = 'trade', user = n
           <table class="spec spec-compact"><thead><tr><th scope="col">${tr('Stage')}</th><th scope="col">${tr('Amount')}</th><th scope="col">${tr('Due')}</th><th scope="col">${tr('Status')}</th></tr></thead><tbody>
             ${payments.map((x) => `<tr><th scope="row">${esc(tr(x.label))}</th><td>${fmtGBP(x.amount)}</td><td>${x.due_date ? fmtDay(x.due_date) : '—'}</td><td>${x.paid_at ? `<span class="badge badge-ok">${tr('Paid {date}', { date: fmtDate(x.paid_at) })}</span>` : x.due_date && x.due_date < new Date().toISOString().slice(0, 10) ? `<span class="badge tone-${viewer === 'staff' ? 'danger' : 'warn'}">${tr('Overdue')}</span>` : `<span class="badge">${tr('Not yet due')}</span>`}${viewer === 'staff' ? ` <button type="button" class="btn btn-sm btn-ghost pay-act" data-paid="${esc(x.id)}" aria-label="${esc(`${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}: ${tr(x.label)}`)}">${tr(x.paid_at ? 'Undo payment' : 'Mark paid')}</button>` : ''}</td></tr>`).join('')}
           </tbody></table>
-          <p class="note" style="margin-top:.6rem">${paidLine(payments, d.documents, audience)}.</p>` : ''}
+          <p class="note" style="margin-top:.6rem">${paidLine(payments)}.</p>` : ''}
       </div>
       <div class="start-9" style="grid-column:9 / span 4">
         <h3 class="panel-h">${tr('Project')}</h3>
@@ -289,7 +282,7 @@ export function documentsPanel(d, viewer, user = null) {
       : doc.approval === 'pending' ? `<span class="badge badge-you">${waiting}</span>`
       : doc.approval === 'approved' ? `<span class="badge badge-ok">${tr(L.doneYes)}</span>`
       : doc.approval === 'changes_requested' ? `<span class="badge badge-warn">${tr(L.doneNo)}</span>` : '';
-    const amount = doc.amount ? ` · ${money(doc.amount, viewer === 'client' && user?.account_type === 'homeowner' ? 'home' : 'trade', doc.vat_rate)}` : '';
+    const amount = doc.amount ? ` · ${money(doc.amount, doc.vat_rate)}` : '';
     return `
       <li class="doc">
         <div class="doc-main">

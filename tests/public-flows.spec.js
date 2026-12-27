@@ -244,3 +244,34 @@ test('the enquiry page only confirms a receipt from the current session', async 
   await expect(page.locator('h1')).toContainText('Otrzymaliśmy');
   await expect(page.locator('[data-receipt-lead]')).toBeVisible();
 });
+
+test('mixed materials and the installation details reach the enquiry', async ({ page }) => {
+  let payload;
+  await page.route('**/functions/v1/contact-submit', (route) => {
+    payload = route.request().postData();
+    return route.fulfill({ json: { ok: true, ref: 'BP-DETAILS' } });
+  });
+  await page.goto('/contact.html?role=homeowner');
+  await fillDetails(page);
+  await page.fill('#f-loc', 'E11');
+  await page.check('[name=systems][value=roof-windows]');
+  await page.check('[name=material][value=alu]');
+  await page.check('[name=material][value=pvc]');
+  await page.selectOption('#f-service', 'installation');
+  await page.selectOption('#f-removal', 'yes');
+  await page.fill('#f-finish', 'RAL 7016');
+  await page.fill('#f-ventilation', 'Acoustic');
+  await page.fill('#f-thermal', '1.4');
+  await next(page);
+  await page.check('[name=consent]');
+  await page.locator('#step-3 button[type=submit]').click();
+  await expect(page).toHaveURL(/ref=BP-DETAILS/);
+  expect(payload).toContain('name="material"\r\n\r\nalu');
+  expect(payload).toContain('name="material"\r\n\r\npvc');
+  expect(payload).toContain('roof-windows');
+  expect(payload).toContain('Supply and installation');
+  expect(payload).toContain('Removal: Yes');
+  expect(payload).toContain('RAL 7016');
+  expect(payload).toContain('Acoustic');
+  expect(payload).toContain('1.4');
+});
