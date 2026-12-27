@@ -921,7 +921,16 @@ import { captcha } from './captcha.js';
     let saved = {};
     try { saved = JSON.parse(sessionStorage.getItem('bp-enquiry') || '{}'); } catch { /* ignore */ }
     const ref = new URLSearchParams(location.search).get('ref') || saved.ref;
-    if (ref) { $('[data-ref-value]', refBox).textContent = ref; refBox.hidden = false; }
+    if (ref) {
+      $('[data-ref-value]', refBox).textContent = ref;
+      refBox.hidden = false;
+      $('[data-no-receipt]').hidden = true;
+      $('[data-receipt-next]').hidden = false;
+      if (saved.ref === ref) {
+        $('[data-receipt-heading]').textContent = t('Thank you. We received your enquiry.', 'Dziękujemy. Otrzymaliśmy Twoje zapytanie.');
+        $('[data-receipt-lead]').hidden = false;
+      }
+    }
     const rej = $('[data-rejected]');
     if (rej && saved.ref === ref && saved.rejected?.length) { $('[data-rejected-list]', rej).textContent = saved.rejected.join(', '); rej.hidden = false; }
   }

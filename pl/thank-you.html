@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dziękujemy | Brick & Pane</title>
-<meta name="description" content="Otrzymaliśmy Twoje zapytanie.">
+<title>Zapytanie | Brick & Pane</title>
+<meta name="description" content="Numer zapytania i kolejne kroki.">
 <!-- Robots: set per page by build.mjs (INDEXABLE switch; private pages are always noindex). -->
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Brick &amp; Pane">
-<meta property="og:title" content="Dziękujemy | Brick & Pane">
-<meta property="og:description" content="Otrzymaliśmy Twoje zapytanie.">
+<meta property="og:title" content="Zapytanie | Brick & Pane">
+<meta property="og:description" content="Numer zapytania i kolejne kroki.">
 <meta property="og:url" content="https://brickandpane.co.uk/pl/thank-you.html">
 <meta property="og:locale" content="pl_PL">
 <meta property="og:locale:alternate" content="en_GB">
@@ -70,12 +70,13 @@
 <main id="main">
 <section class="page-hero">
   <div class="container">
-    <span class="eyebrow">Otrzymaliśmy</span>
-    <h1>Dziękujemy. Twoje zapytanie jest już u nas.</h1>
-    <p class="lead">Potwierdzenie jest w drodze na Twoją skrzynkę. Odpowiemy, gdy przejrzymy Twój projekt.</p>
+    <span class="eyebrow">Zapytanie</span>
+    <h1 data-receipt-heading>Twoje zapytanie</h1>
+    <p class="lead" data-receipt-lead hidden>Odpowiemy po przejrzeniu projektu. Zachowaj podany niżej numer, by móc się na niego powołać.</p>
+    <p class="lead" data-no-receipt>Możesz wysłać rysunki lub zadać pytanie przez <a href="contact.html">formularz kontaktowy</a>.</p>
     <p class="ref-line" data-ref hidden>Numer zapytania: <strong data-ref-value></strong></p>
     <p class="form-status is-error" data-rejected hidden>Nie udało się przesłać części plików: <span data-rejected-list></span>. Wyślij je linkiem, np. przez WeTransfer, w odpowiedzi na mail z potwierdzeniem.</p>
-    <div class="callout">
+    <div class="callout" data-receipt-next hidden>
       <h2>Śledź to zapytanie w panelu klienta</h2>
       <p>Załóż konto na ten sam adres e-mail co w formularzu. Zapytanie i jego status pojawią się w panelu zaraz po potwierdzeniu adresu.</p>
       <div class="btn-row"><a class="btn" href="login.html?signup=1&amp;next=portal.html" data-portal-signup>Załóż konto</a><a class="link-arrow" href="login.html?next=portal.html">Mam już konto</a></div>
