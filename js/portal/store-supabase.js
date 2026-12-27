@@ -209,6 +209,12 @@ export const store = {
     // "No project" chosen in the builder (projectId '') unpins it (projects audit 26.11.2026: it could not be unpinned).
     ok(await sb.from('quotes').upsert({ id: q.id, reference: q.reference, data: q, updated_at: new Date(q.updatedAt || Date.now()).toISOString(), ...(q.projectId ? { project_id: q.projectId } : q.projectId === '' ? { project_id: null } : {}) }));
   },
+  async saveEstimateMedia(quoteId, file, type) {
+    const path = `${quoteId}/${crypto.randomUUID()}.${type === 'image/png' ? 'png' : 'jpg'}`;
+    ok(await sb.storage.from('estimate-media').upload(path, file, { contentType: type }));
+    return path;
+  },
+  async estimateMediaBlob(path) { return ok(await sb.storage.from('estimate-media').download(path)); },
   async deleteQuote(id) { ok(await sb.from('quotes').delete().eq('id', id)); },
   async getQuoteSettings() { return ok(await sb.from('quote_settings').select('data').maybeSingle())?.data || {}; },
   async saveQuoteSettings(data) { ok(await sb.from('quote_settings').upsert({ id: true, data, updated_at: new Date().toISOString() })); },
@@ -857,7 +863,7 @@ const shared = new Map();
     return p.then((x) => structuredClone(x));
   };
 });
-const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^documentBlob$|^search|^(orders?Mails|orderMailOptions|ordersOfMail|myMailBoxes|teamAddresses|portalReaders|portalDelivery|quotedProjects|clientUntold|mailThreads?|mailFolders|mailAttachment|mailReplying|projectPeople|projectCompanies|projectFootprint|paymentsMismatch|projectMargin|stageHistory|notifications|watchers)$|Url$/;
+const READS = /^(list|get|on)[A-Z]|^mail(Health|Accounts|Settings|Unfetched|Stats|ThreadLog)$|^portalWaiting$|^personProjects$|^(documentBlob|estimateMediaBlob)$|^search|^(orders?Mails|orderMailOptions|ordersOfMail|myMailBoxes|teamAddresses|portalReaders|portalDelivery|quotedProjects|clientUntold|mailThreads?|mailFolders|mailAttachment|mailReplying|projectPeople|projectCompanies|projectFootprint|paymentsMismatch|projectMargin|stageHistory|notifications|watchers)$|Url$/;
 Object.keys(store).filter((name) => typeof store[name] === 'function' && !READS.test(name)).forEach((name) => {
   const write = store[name].bind(store);
   store[name] = (...args) => { gen += 1; const r = write(...args); r?.finally?.(() => { gen += 1; }).catch(() => {}); return r; };

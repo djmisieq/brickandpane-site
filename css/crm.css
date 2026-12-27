@@ -3150,3 +3150,10 @@ body.crm .is-tight .mx-queues .mx-toggle{min-height:34px;padding-block:3px;line-
 @media (min-width:768px) and (max-height:800px){
   body.crm .is-docked .mx-review{max-height:calc(100dvh - 140px)}
 }
+
+/* Images stay with their specification. Only their display shrinks on narrow screens. */
+.q-media input[type=file]{min-width:0;max-width:100%}
+.q-media .hint{overflow-wrap:anywhere}
+.of-item-media{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px}
+.of-item-media figure{margin:0;max-width:100%;break-inside:avoid}
+.of-item-media img{max-width:100%;height:auto}

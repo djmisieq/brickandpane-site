@@ -240,6 +240,20 @@ export const store = {
     if (q.projectId) { d.meta ||= {}; d.meta[q.id] = { status: 'draft', status_source: null, ...(d.meta[q.id] || {}), id: q.id, project_id: q.projectId }; }
     qsave(d);
   },
+  async saveEstimateMedia(quoteId, file, type) {
+    needStaff(load());
+    const { mediaRequest } = await import('./demo-estimate-media.js');
+    const path = `${quoteId}/${uid()}.${type === 'image/png' ? 'png' : 'jpg'}`;
+    await mediaRequest('readwrite', (images) => images.put(new Blob([file], { type }), path));
+    return path;
+  },
+  async estimateMediaBlob(path) {
+    needStaff(load());
+    const { mediaRequest } = await import('./demo-estimate-media.js');
+    const image = await mediaRequest('readonly', (images) => images.get(path));
+    if (!image) throw new Error('Image not found.');
+    return image;
+  },
   async deleteQuote(id) { needStaff(load()); const d = qload(); d.quotes = d.quotes.filter((x) => x.id !== id); qsave(d); },
   async getQuoteSettings() { needStaff(load()); return qload().firm || {}; },
   async saveQuoteSettings(firm) { needStaff(load()); const d = qload(); d.firm = firm; qsave(d); },

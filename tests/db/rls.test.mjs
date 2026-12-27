@@ -3024,3 +3024,23 @@ test('Email: what a click changes and its Undo, by the staff role (round 5): con
   assert.equal((await one('update public.mail_messages set archived_at = now() where id = any($1) returning id', [ids])).length, 0);
   await fails("insert into public.mail_contacts (match, kind) values ('z@home.test', 'client')"); await fails("insert into public.tasks (title) values ('x')");
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227140949_estimate_media.sql', import.meta.url), 'utf8'));
+
+test('estimate media: original images can only be uploaded and read by staff', async () => {
+  const { db, as, fails } = await setup();
+  try {
+    assert.equal((await db.query("select public from storage.buckets where id = 'estimate-media'")).rows[0].public, false);
+    await as(S);
+    const insert = "insert into storage.objects (bucket_id, name) values ('estimate-media', $1)";
+    const read = "select name from storage.objects where bucket_id = 'estimate-media'";
+    await db.query(insert, ['quote/sample.png']);
+    assert.deepEqual((await db.query(read)).rows, [{ name: 'quote/sample.png' }]);
+    await as(C);
+    assert.deepEqual((await db.query(read)).rows, []);
+    await fails(insert, ['quote/client.png']);
+    await db.exec('reset role; set role anon');
+    await assert.rejects(db.query(read), /permission denied/);
+    await fails(insert, ['quote/anon.png']);
+  } finally { await db.close(); }
+});
