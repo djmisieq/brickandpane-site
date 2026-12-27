@@ -10,6 +10,7 @@ import { store } from './store.js';
 import { esc, $$, toast } from './core.js';
 import { LANG } from './i18n.js';
 import { netOf } from './cost-net.js';
+import { estimateMedia, inspectImage, maxPaperWidth, mediaSize, MEDIA_KINDS } from './estimate-media.js';
 import { compose, currentOffer, offerText } from './mail-compose.js';
 
 const t = (en, pl) => (LANG === 'pl' ? pl : en);
@@ -316,16 +317,99 @@ const loadPdfLib = () => (pdfLib ||= new Promise((ok, fail) => {
   const s = document.createElement('script'); s.src = new URL('../vendor/html2pdf.bundle.min.js', import.meta.url).href;
   s.onload = () => ok(window.html2pdf); s.onerror = () => { pdfLib = null; fail(new Error('pdf')); }; document.head.append(s);
 }));
+const mediaCache = new Map();
+const mediaUploads = new Set();
+const mediaText = {
+  drawing: { en: 'Drawing', pl: 'Rysunek' },
+  photo: { en: 'Product photo', pl: 'Zdjęcie produktu' },
+};
+const mediaError = () => t('An estimate image could not be opened. Check your connection or replace the file.', 'Nie udało się otworzyć obrazu. Sprawdź połączenie lub wybierz plik ponownie.');
+const mediaPending = () => t('Please wait for the estimate image to finish uploading.', 'Poczekaj na zapis obrazu do wyceny.');
+const mediaChanged = () => t('The estimate changed. Generate the PDF again.', 'Wycena się zmieniła. Wygeneruj PDF ponownie.');
+const filenameExt = /\.(?:png|jpg)$/;
+function readMedia(path) {
+  if (!mediaCache.has(path)) {
+    const read = estimateMedia(path, store);
+    mediaCache.set(path, read);
+    if (mediaCache.size > 12) mediaCache.delete(mediaCache.keys().next().value);
+    read.catch(() => { if (mediaCache.get(path) === read) mediaCache.delete(path); });
+  }
+  return mediaCache.get(path);
+}
+async function resolveMedia(el, forExport = false) {
+  await Promise.all($$('img[data-estimate-image]', el).map(async (image) => {
+    const state = image.parentElement.querySelector('[data-estimate-image-status]');
+    try {
+      image.src = await readMedia(image.dataset.estimateImage);
+      image.hidden = false;
+      await image.decode();
+      state.hidden = true;
+    } catch {
+      image.hidden = true;
+      state.textContent = mediaError();
+      state.hidden = false;
+      if (forExport) throw new Error(mediaError());
+    }
+  }));
+}
+function checkMedia(q) {
+  if (mediaUploads.has(q.id)) throw new Error(mediaPending());
+  if (q.products.some((p) => p.drawing && p.drawingMm &&
+      (Number(p.drawingMm) < 1 || Number(p.drawingMm) > maxPaperWidth(p.drawing) || !Number.isFinite(Number(p.drawingMm))))) {
+    throw new Error(t('Check the drawing width in Products so the image fits on A4.', 'Sprawdź szerokość rysunku w Produktach, żeby zmieścił się na A4.'));
+  }
+}
+async function saveMedia(el) {
+  const q = current(), p = q?.products.find((row) => row.id === el.closest('[data-pid]')?.dataset.pid);
+  const kind = el.dataset.estimateFile, file = el.files?.[0];
+  if (!p || !file || !MEDIA_KINDS.includes(kind) || metaOf(q).status === 'accepted' || mediaUploads.has(q.id)) return;
+  mediaUploads.add(q.id);
+  el.disabled = true;
+  const state = el.closest('.q-media').querySelector('[data-q-media-status]');
+  state.textContent = t('Saving image…', 'Zapisuję obraz…');
+  try {
+    let details;
+    try { details = await inspectImage(file); } catch (error) {
+      throw new Error(error.message === 'size'
+        ? t('Choose a PNG or JPEG up to 5 MB and 24 megapixels that fits on the page.', 'Wybierz PNG lub JPEG do 5 MB i 24 megapikseli o proporcjach mieszczących się na stronie.')
+        : t('Choose a valid PNG or JPEG image.', 'Wybierz poprawny obraz PNG lub JPEG.'));
+    }
+    const path = await store.saveEstimateMedia(q.id, file, details.type);
+    if (!quotes.includes(q) || !q.products.includes(p)) return;
+    p[kind] = { path, name: file.name.slice(0, 200), width: details.width, height: details.height };
+    if (kind === 'drawing' && Number(p.drawingMm) > maxPaperWidth(p.drawing)) p.drawingMm = '';
+    touch(q);
+    await flush();
+    if (dirty.has(q.id)) throw new Error(t('The image is uploaded, but the estimate did not save. Try again before closing.', 'Obraz przesłano, ale wycena nie została zapisana. Spróbuj ponownie przed zamknięciem.'));
+    if (current() === q && root?.isConnected && routeIsEstimate(q.id)) {
+      const y = scrollY;
+      draw();
+      scrollTo(0, y);
+      root.querySelector(`[data-pid="${CSS.escape(p.id)}"] [data-estimate-file="${kind}"]`)?.focus({ preventScroll: true });
+    }
+  } catch (error) {
+    toast(error.message, { tone: 'error' });
+  } finally {
+    mediaUploads.delete(q.id);
+    state.textContent = '';
+    el.disabled = false;
+    el.value = '';
+  }
+}
+const routeIsEstimate = (id) => location.hash.split('?')[0] === `#/quotes/${id}`;
+
 async function makePdf(q) {
+  checkMedia(q);
   const html2pdf = await loadPdfLib(), el = root.querySelector('.offer');
   if (!el) throw new Error('no estimate');
   el.classList.add('is-pdf');
   try {
+    await resolveMedia(el, true);
     const blob = await html2pdf().set({
       margin: [12, 12, 14, 12], image: { type: 'jpeg', quality: 0.9 },
       html2canvas: { scale: 2, backgroundColor: '#ffffff', ignoreElements: (n) => n.classList?.contains('no-print') },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
-      pagebreak: { mode: ['css', 'legacy'], avoid: ['.of-item', '.of-keep', '.of-row'] },
+      pagebreak: { mode: ['css', 'legacy'], avoid: ['.of-item', '.of-item-media figure', '.of-keep', '.of-row'] },
     }).from(el).outputPdf('blob');
     return new File([blob], `${pdfBase(q)}.pdf`, { type: 'application/pdf' });
   } finally { el.classList.remove('is-pdf'); }
@@ -486,6 +570,21 @@ function words(lang) {
 const row = (label, value, strong = false) => `<div class="of-row${strong ? ' is-strong' : ''}"><span>${esc(label)}</span><span>${esc(value)}</span></div>`;
 const labelled = (label, value) => (value ? `<p><span class="of-label">${esc(label)}</span>${esc(value)}</p>` : '');
 
+function estimateFigures(p, lang) {
+  const images = MEDIA_KINDS.flatMap((kind) => {
+    const image = p[kind];
+    if (!image?.path || !filenameExt.test(image.path) || !Number.isFinite(image.width) || !Number.isFinite(image.height) || image.width <= 0 || image.height <= 0) return [];
+    const size = mediaSize(image, kind === 'drawing' ? p.drawingMm : 0);
+    const caption = mediaText[kind][lang];
+    return [`<figure>
+      <figcaption class="of-muted of-small">${esc(caption)}</figcaption>
+      <img hidden alt="${esc(caption)}" data-estimate-image="${esc(image.path)}" data-mm-width="${size.width}" data-mm-height="${size.height}" style="width:${size.width}mm">
+      <span class="of-muted of-small" data-estimate-image-status>${lang === 'pl' ? 'Wczytuję obraz…' : 'Loading image…'}</span>
+    </figure>`];
+  });
+  return images.length ? `<div class="of-item-media">${images.join('')}</div>` : '';
+}
+
 function estimate(q) {
   const L = q.docLang, w = words(L), tot = totals(q), ok = payOk(q);
   const base = tot.net;
@@ -511,7 +610,7 @@ function estimate(q) {
         ${p.notes.trim() ? `<p class="of-muted of-small of-gap">${esc(p.notes.trim())}</p>` : ''}
       </div>
       <div class="of-price"><p class="of-amount">${esc(money(tot.itemPrices[i], L))}</p><p class="of-muted of-small">${p.qty === 1 ? esc(w.each) : `${p.qty} ${L === 'pl' ? 'szt.' : 'units'}`}</p></div>
-    </div>`;
+    </div>${estimateFigures(p, L)}`;
   };
   return `<article class="offer" id="offer" lang="${L}">
     <header class="of-head">
@@ -665,6 +764,19 @@ function stepClient(q) {
     </div>`;
 }
 
+function mediaFields(p) {
+  return `<div class="q-grid q-gap">${MEDIA_KINDS.map((kind) => {
+    const image = p[kind];
+    return `<div class="q-media">
+      ${field(mediaText[kind][LANG === 'pl' ? 'pl' : 'en'], `<input type="file" data-estimate-file="${kind}" accept="image/png,image/jpeg">`, t('PNG or JPEG, up to 5 MB. Included in the estimate.', 'PNG lub JPEG do 5 MB. Obraz trafi do wyceny.'))}
+      <p class="hint" role="status" data-q-media-status></p>
+      ${image ? `<p class="hint">${esc(image.name)}</p><button class="btn btn-sm btn-ghost" type="button" data-act="media-remove" data-v="${kind}">${t('Remove image', 'Usuń obraz')}</button>` : ''}
+    </div>`;
+  }).join('')}
+  ${p.drawing ? field(t('Drawing width on paper (mm)', 'Szerokość rysunku na papierze (mm)'),
+    `<input type="number" min="1" max="${maxPaperWidth(p.drawing)}" step="any" data-b="p:${esc(p.id)}:drawingMm" value="${esc(p.drawingMm || '')}">`,
+    t('Enter the original printed width for 1:1. Print at actual size. Leave blank to fit the image to the page.', 'Do skali 1:1 wpisz oryginalną szerokość na papierze. Drukuj w rzeczywistym rozmiarze. Puste pole dopasuje obraz do strony.')) : ''}</div>`;
+}
 function stepProducts(q) {
   const pl = q.docLang === 'pl', L = q.docLang;
   const opts = (list, value) => list.map((x) => `<option value="${x.id}" ${x.id === value ? 'selected' : ''}>${esc(pl ? x.pl : x.en)}</option>`).join('');
@@ -698,7 +810,7 @@ function stepProducts(q) {
           ${SPEC.map((s) => field(pl ? s.pl : s.en, text(`p:${p.id}:${s.key}`, p[s.key]), s.key === 'opening' ? t('Describe the direction as viewed on the drawing.', 'Opisz kierunek zgodnie z widokiem na rysunku.') : '')).join('')}
           ${field(pl ? 'Rysunek' : 'Drawing', text(`p:${p.id}:drawingRef`, p.drawingRef, 'A-01'))}
           ${field(pl ? 'Uwaga przy pozycji' : 'Note on this item', area(`p:${p.id}:notes`, p.notes, '', 2), '', 'wide')}
-        </div>` : ''}
+        </div>${mediaFields(p)}` : ''}
       </article>`;
     }).join('')}</div>
     <button type="button" class="btn q-gap" data-act="add-item">+ ${t('Add a window or door', 'Dodaj okno lub drzwi')}</button>
@@ -1088,6 +1200,8 @@ function draw() {
   const q = current();
   if (!q) return;
   root.innerHTML = editorPage(q);
+  const preview = root.querySelector('.offer');
+  if (preview) resolveMedia(preview);
   // On a phone the steps are one row of pills that scrolls sideways: keep the open step in view (sideways only).
   const bar = root.querySelector('.q-steps'), on = bar?.querySelector('[aria-current]');
   if (bar && on && bar.scrollWidth > bar.clientWidth) { const a = bar.getBoundingClientRect(), b = on.getBoundingClientRect(); bar.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
@@ -1156,31 +1270,49 @@ async function act(btn) {
     case 'prev': step = STEPS[i - 1]?.id || 'client'; break;
     case 'next': step = STEPS[i + 1]?.id || 'offer'; break;
     case 'word': {
-      const { makeDocx } = await import('./docx.js');
-      const body = document.createElement('template');
-      body.innerHTML = estimate(q);
-      body.content.querySelectorAll('.no-print, svg').forEach((el) => el.remove());
-      const paragraphs = [...body.content.querySelectorAll('h2, h3, p, .of-row, .of-spec > div')].flatMap((el) => {
-        if (el.closest('.of-brand')) return [];
-        const text = el.matches('.of-row, .of-spec > div')
-          ? [...el.children].map((child) => child.textContent.trim()).join(' — ')
-          : el.textContent.trim();
-        return text ? [{ text, heading: el.matches('h2, h3') }] : [];
-      });
-      const url = URL.createObjectURL(makeDocx('Brick & Pane', paragraphs));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${pdfBase(q)}.docx`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      try {
+        checkMedia(q);
+        const body = document.createElement('div');
+        body.innerHTML = estimate(q);
+        body.querySelectorAll('.no-print, svg').forEach((el) => el.remove());
+        await resolveMedia(body, true);
+        const { makeDocx } = await import('./docx.js');
+        const paragraphs = [...body.querySelectorAll('h2, h3, p, .of-row, .of-spec > div, figcaption, img[data-estimate-image]')].flatMap((el) => {
+          if (el.closest('.of-brand')) return [];
+          if (el.matches('img')) return [{ image: el.src, alt: el.alt, width: Number(el.dataset.mmWidth), height: Number(el.dataset.mmHeight) }];
+          const text = el.matches('.of-row, .of-spec > div')
+            ? [...el.children].map((child) => child.textContent.trim()).join(' — ')
+            : el.textContent.trim();
+          return text ? [{ text, heading: el.matches('h2, h3') }] : [];
+        });
+        const url = URL.createObjectURL(makeDocx('Brick & Pane', paragraphs));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${pdfBase(q)}.docx`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) { toast(error.message, { tone: 'error' }); }
       return;
     }
     case 'print': {
-      // The browser names the PDF after the page title: Brick-and-Pane-<reference>-rev<nn>.pdf
-      step = 'offer'; draw(); await flush();
-      const title = document.title; document.title = pdfBase(q);
-      addEventListener('afterprint', () => { document.title = title; }, { once: true });
-      setTimeout(() => print(), 60); return;
+      try {
+        checkMedia(q);
+        step = 'offer'; draw();
+        await flush();
+        await resolveMedia(root.querySelector('.offer'), true);
+        const title = document.title;
+        document.title = pdfBase(q);
+        addEventListener('afterprint', () => { document.title = title; }, { once: true });
+        print();
+      } catch (error) { toast(error.message, { tone: 'error' }); }
+      return;
+    }
+    case 'media-remove': {
+      const p = q.products.find((row) => row.id === pid);
+      if (!p || !MEDIA_KINDS.includes(v) || mediaUploads.has(q.id)) return;
+      delete p[v];
+      if (v === 'drawing') delete p.drawingMm;
+      break;
     }
     case 'lang':
       if (q.leadTime === DEFAULT_LEAD[q.docLang]) q.leadTime = DEFAULT_LEAD[v];
@@ -1192,7 +1324,8 @@ async function act(btn) {
     case 'add-item': q.products.push(newProduct()); break;
     case 'lib-save': {
       const p = q.products.find((x) => x.id === pid); if (!p) return;
-      const { id, ref, location, qty, showSpec, ...item } = JSON.parse(JSON.stringify(p)); void id; void ref; void location; void qty; void showSpec;
+      const item = JSON.parse(JSON.stringify(p));
+      for (const key of ['id', 'ref', 'location', 'qty', 'showSpec', 'drawing', 'drawingMm', 'drawingRef', 'photo']) delete item[key];
       const name = libName(p), lib = libItems().filter((x) => x.name !== name);
       firm.library = [...lib, { ...item, name }].slice(-200); firmDirty = true; later();
       toast(t(`Saved to the library: ${name}.`, `Zapisano w bibliotece: ${name}.`)); const y = scrollY; draw(); scrollTo(0, y); return;
@@ -1265,10 +1398,22 @@ async function sendAct(a, v, q) {
     }
     if (a === 'send-make') {
       if (!sendForm || sendForm.busy) return;
-      sendForm.making = true; sendForm.busy = true; sendForm.error = ''; redraw();
-      try { await flush(); const file = await makePdf(q); file.made = true; sendForm.file = file; }
-      catch { sendForm.error = t('The PDF could not be made here. Print it and choose the file below.', 'Nie udało się zrobić PDF. Wydrukuj go i wybierz plik poniżej.'); }
-      sendForm.making = false; sendForm.busy = false; redraw(); return;
+      const form = sendForm;
+      form.making = true; form.busy = true; form.error = ''; form.file = null; redraw();
+      try {
+        checkMedia(q);
+        const revision = q.revision, version = content(q);
+        await flush();
+        const file = await makePdf(q);
+        if (version !== content(q) || revision !== q.revision) throw new Error(mediaChanged());
+        file.made = true;
+        form.file = file;
+        form.version = version;
+        form.revision = revision;
+      } catch (error) { form.error = failed(error); }
+      form.making = false; form.busy = false;
+      if (sendForm === form && routeIsEstimate(q.id)) redraw();
+      return;
     }
     if (a === 'send-make-open') { const f = sendForm?.file; if (f) { const u = URL.createObjectURL(f); open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); } return; }
     if (a === 'send-go') return await sendGo(q, redraw);
@@ -1285,7 +1430,9 @@ async function sendGo(q, redraw) {
   const share = !!root.querySelector('#q-send-share')?.checked; f.share = share;
   // Changed after the form opened: the number must move first, and the PDF be saved again with it.
   if (plan.bump) { q.revision = nextRevision(plan.last.revision); touch(q); return fail(t(`The quote changed, so it is now revision ${q.revision}. Save the PDF again with this number and choose it.`, `Oferta się zmieniła, więc teraz to rewizja ${q.revision}. Zapisz PDF jeszcze raz z tym numerem i wybierz go.`)); }
+  try { checkMedia(q); } catch (error) { return fail(error.message); }
   if (!f.file) return fail(t('Choose the PDF you sent to the client.', 'Wybierz PDF wysłany do klienta.'));
+  if (f.file.made && (f.version !== content(q) || f.revision !== q.revision)) return fail(mediaChanged());
   if (!/\.pdf$/i.test(f.file.name) && f.file.type !== 'application/pdf') return fail(t('This is not a PDF.', 'To nie jest PDF.'));
   if (f.file.size > MAX_PDF) return fail(t('The PDF is over 10 MB.', 'PDF ma ponad 10 MB.'));
   if (!f.file.name.toLowerCase().includes(q.reference.toLowerCase()) && !root.querySelector('#q-send-sure')?.checked) return fail(t(`Tick that this is the PDF of ${q.reference}.`, `Zaznacz, że to PDF oferty ${q.reference}.`));
@@ -1373,6 +1520,7 @@ function bind(app) {
   app.addEventListener('input', (e) => { const el = e.target; if (el.dataset?.b && inDesk(el) && el.type !== 'checkbox' && el.tagName !== 'SELECT') { setValue(el); live(); } });
   app.addEventListener('change', (e) => {
     const el = e.target; if (!inDesk(el)) return;
+    if (el.dataset.estimateFile) { saveMedia(el); return; }
     if (el.id === 'q-send-share') { if (sendForm) sendForm.share = el.checked; return; }
     if (el.id === 'q-import-file') { const file = el.files?.[0]; if (file) file.text().then((txt) => { const box = root.querySelector('#q-import'); if (box) { box.value = txt; box.focus(); } }); return; }
     if (el.dataset.actCheck === 'by-others') { const q = current(); if (!q) return; const set = new Set(q.byOthers || []); if (el.checked) set.add(el.dataset.v); else set.delete(el.dataset.v); q.byOthers = Object.keys(BY_OTHERS).filter((k) => set.has(k)); touch(q); return; }
