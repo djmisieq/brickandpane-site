@@ -328,6 +328,11 @@ test('mail views: filters stay with their queue and search survives a reload', a
   await page.reload();
   await expect(page.locator('#mx-q')).toHaveValue('glass');
   await expect(chips).toHaveText('Suppliers');
+
+  await page.goto('about:blank');
+  await page.goto('/admin.html#/mail');
+  await expect(page.locator('[data-mx-queue="us"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mx-q')).toHaveValue('');
 });
 
 test('mail views: a view keeps the queue, filters, groups and order; rename, order, remove with Undo', async ({ page }) => {
