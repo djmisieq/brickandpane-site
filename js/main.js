@@ -95,19 +95,31 @@ import { captcha } from './captcha.js';
   });
 
   // Small screens: matrix tables become stacked cards, so give each cell its column name.
-  const labelTables = (root = document) => {
-    $$('table', root).forEach((t) => {
-      if (t.matches('[role=grid]')) return; // CRM sheets (js/portal/grid.js) lay themselves out on phones
-      const heads = $$('thead th', t).map((th) => th.textContent.trim());
-      if (!heads.length) return;
-      $$('tbody tr', t).forEach((tr) => [...tr.children].forEach((cell, i) => { if (!cell.dataset.label && heads[i] && cell.colSpan === 1) cell.dataset.label = heads[i]; }));
-      // The product matrix stacks its own way on phones; the generic card layout would repeat its row heading.
-      if (!t.classList.contains('matrix')) t.classList.add('has-labels');
-    });
+  const labelTable = (table) => {
+    if (table.matches('[role=grid]')) return; // CRM sheets (js/portal/grid.js) lay themselves out on phones
+    const heads = $$('thead th', table).map((th) => th.textContent.trim());
+    if (!heads.length) return;
+    $$('tbody tr', table).forEach((row) => [...row.cells].forEach((cell, i) => {
+      if (!cell.dataset.label && heads[i] && cell.colSpan === 1) cell.dataset.label = heads[i];
+    }));
+    // The product matrix already has its own mobile layout.
+    if (!table.classList.contains('matrix')) table.classList.add('has-labels');
   };
-  labelTables();
-  let lt = null;
-  new MutationObserver(() => { clearTimeout(lt); lt = setTimeout(() => labelTables(), 60); }).observe(document.body, { childList: true, subtree: true });
+  $$('table').forEach(labelTable);
+  new MutationObserver((changes) => {
+    // When the form, navigation or status changes, leave unrelated tables alone.
+    const changed = new Set();
+    changes.forEach((change) => {
+      const table = change.target.closest?.('table');
+      if (table) changed.add(table);
+      for (const node of change.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches('table')) changed.add(node);
+        $$('table', node).forEach((added) => changed.add(added));
+      }
+    });
+    changed.forEach(labelTable);
+  }).observe(document.body, { childList: true, subtree: true });
 
   // Hide the sticky mobile action bar while typing so it never covers a field.
   document.addEventListener('focusin', (e) => { if (e.target.matches('input, select, textarea')) document.body.classList.add('is-typing'); });
