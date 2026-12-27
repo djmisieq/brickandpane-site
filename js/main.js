@@ -309,14 +309,20 @@ import { captcha } from './captcha.js';
       liveTimer = setTimeout(() => { live.textContent = msgBox.textContent; }, 800);
     };
     const invalid = (W, H) => {
-      const valid = W >= 1200 && W <= 20000 && H >= 1800 && H <= 4000;
+      const widthOK = Number.isInteger(W) && W >= 1200 && W <= 20000;
+      const heightOK = Number.isInteger(H) && H >= 1800 && H <= 4000;
+      const valid = widthOK && heightOK;
+      for (const [field, ok] of [[f.width, widthOK], [f.height, heightOK]]) {
+        if (ok) field.removeAttribute('aria-invalid');
+        else field.setAttribute('aria-invalid', 'true');
+      }
       $('[data-tool-add]', tool).disabled = !valid;
       $('[data-tool-quote]', tool).hidden = !valid;
       if (valid) return false;
       $('[data-tool-quote]', tool).removeAttribute('href');
       $('[data-elevation]', tool).replaceChildren();
       $$('[data-out]', tool).forEach((el) => { el.textContent = '—'; });
-      show([['warn', t('Enter an opening between 1,200–20,000 mm wide and 1,800–4,000 mm high.', 'Wpisz otwór o szerokości 1200–20 000 mm i wysokości 1800–4000 mm.')]]);
+      show([['warn', t('Enter whole millimetres. Width can be 1,200–20,000 mm and height 1,800–4,000 mm.', 'Podaj pełne milimetry. Szerokość może wynosić 1200–20 000 mm, a wysokość 1800–4000 mm.')]]);
       return true;
     };
 
@@ -590,7 +596,7 @@ import { captcha } from './captcha.js';
       if (sysKey === 'bifold' && ['in', 'out'].includes(params.get('swing'))) o.swing = params.get('swing');
       if (!layoutName(sysKey, o.config)) o.config = '';
       if (!Object.hasOwn(GLASS, o.glazing)) o.glazing = '';
-      if (o.width_mm >= 300 && o.width_mm <= 30000 && o.height_mm >= 300 && o.height_mm <= 6000) {
+      if (Number.isInteger(o.width_mm) && Number.isInteger(o.height_mm) && o.width_mm >= 300 && o.width_mm <= 30000 && o.height_mm >= 300 && o.height_mm <= 6000) {
         o.note = openingNote(o);
         const same = (x) => ['system', 'width_mm', 'height_mm', 'config', 'glazing', 'swing'].every((k) => (x[k] || '') === (o[k] || ''));
         if (!readList().some(same)) addToList(o);
