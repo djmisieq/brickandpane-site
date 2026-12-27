@@ -79,6 +79,18 @@ export const MILESTONES = [
 ];
 export const stageIndex = (id) => STAGES.findIndex((s) => s.id === id);
 
+// The customer timeline groups related states while the CRM keeps the operational stages.
+export const PORTAL_STEPS = [
+  { ids: ['submitted'] },
+  { ids: ['in_review', 'clarification'], label: 'Review and questions' },
+  { ids: ['quote_issued'], label: 'Estimate issued', homeLabel: 'Your estimate is ready' },
+  { ids: ['accepted'] },
+  { ids: ['survey', 'drawings'], label: 'Survey and drawings' },
+  { ids: ['production'] },
+  { ids: ['delivery', 'installation'], label: 'Delivery or installation' },
+  { ids: ['handover', 'completed'], label: 'Handover and completion' },
+];
+
 export const DOC_KINDS = {
   client_upload: 'Your upload', quote: 'Estimate', drawing: 'Shop drawing', survey: 'Survey',
   certificate: 'Certificate / DoP', om_manual: 'O&M manual', other: 'Document',
@@ -212,10 +224,12 @@ export const courtLabel = (id, viewer = 'client') => {
   if (viewer !== 'staff') return tr(c === 'you' ? 'Waiting on you' : 'With Brick & Pane');
   return tr(c === 'you' ? 'Waiting on client' : 'With us');
 };
-export const progressBar = (id) => {
-  const i = stageIndex(id);
-  const pct = i < 0 ? 0 : Math.round(((i + 1) / STAGES.length) * 100);
-  return `<div class="progress" role="img" aria-label="${tr('Stage {i} of {n}', { i: i + 1, n: STAGES.length })}"><span class="st-${stageTone(id)}" style="width:${pct}%"></span></div>`;
+export const progressBar = (id, client = false) => {
+  const count = client ? PORTAL_STEPS.length : STAGES.length;
+  const i = client ? PORTAL_STEPS.findIndex((step) => step.ids.includes(id)) : stageIndex(id);
+  if (client && i < 0) return '';
+  const pct = i < 0 ? 0 : Math.round(((i + 1) / count) * 100);
+  return `<div class="progress" role="img" aria-label="${tr('Stage {i} of {n}', { i: i + 1, n: count })}"><span class="st-${stageTone(id)}" style="width:${pct}%"></span></div>`;
 };
 
 // ---------- project team & decision rights ----------

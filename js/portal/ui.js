@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
-  STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noImport, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
+  STAGES, PORTAL_STEPS, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageLabel, stageText, clientNextFresh, docTitle, noImport, noteTitle, noteBody, esc, fmtDate, fmtDay, ago, fmtSize,
   stageBadge, courtLabel, estimatePanel, $, $$, toast, softDelete, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, documentTotal,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
@@ -129,27 +129,36 @@ function newVersionCheck(el) {
 
 // ---------- pipeline ----------
 export function pipeline(project, events, audience = 'trade') {
-  const reached = {};
-  events.forEach((e) => { if (!reached[e.to_stage]) reached[e.to_stage] = e.created_at; }); // first time each stage was reached
-  // A closed or completed project shows its road as walked (BP-K-35/BP-R3-09); a survey done ticks its step even
-  // before the stage moves on (BP-R3-13).
-  const ended = ['closed', 'completed'].includes(project.stage);
-  const cur = ended ? STAGES.length : stageIndex(project.stage);
-  const side = cur < 0 ? stage(project.stage) : null;
-  const surveyed = project.survey_at && project.survey_at <= new Date().toISOString();
+  const reached = new Map();
+  events.forEach((e) => { if (!reached.has(e.to_stage)) reached.set(e.to_stage, e.created_at); });
+  const staff = audience === 'staff';
+  const steps = staff ? STAGES.map((s) => ({ ...s, ids: [s.id] }))
+    : PORTAL_STEPS.map((step) => {
+        const first = stage(step.ids[0]);
+        return { ...first, ...step, homeLabel: step.homeLabel || step.label || first.homeLabel };
+      });
+  const completed = project.stage === 'completed', closed = project.stage === 'closed';
+  const ended = completed || closed;
+  const cur = ended ? steps.length : steps.findIndex((s) => s.ids.includes(project.stage));
+  const side = cur < 0 || (!staff && closed) ? stage(project.stage) : null;
+  const surveyed = staff && project.survey_at && project.survey_at <= new Date().toISOString();
   return `
     <div class="pipeline" aria-label="${tr('Project pipeline')}">
       ${side ? `<p class="pipeline-side">${stageBadge(project.stage, audience)} ${esc(tr(side.client))}</p>` : ''}
       ${PHASES.map((ph) => `
         <div class="pipeline-phase">
           <h3 class="pipeline-phase-title">${tr(ph)}</h3>
-          <ol>${STAGES.map((s, i) => ({ s, i })).filter(({ s }) => s.phase === ph).map(({ s, i }) => {
-            const st = (ended && (reached[s.id] || s.id === 'completed')) || (s.id === 'survey' && surveyed) ? 'done' : ended ? 'skipped' : i < cur ? (reached[s.id] ? 'done' : 'skipped') : i === cur ? 'current' : 'todo';
-            if (s.id === 'survey' && surveyed && !reached[s.id]) reached[s.id] = project.survey_at;
-            return `<li class="ps ps-${st}${s.court === 'you' ? ' ps-you' : ''}" ${st === 'current' ? 'aria-current="step"' : ''}>
+          <ol>${steps.map((s, i) => ({ s, i })).filter(({ s }) => s.phase === ph).map(({ s, i }) => {
+            const surveyDone = surveyed && s.id === 'survey';
+            const at = s.ids.map((id) => reached.get(id)).filter(Boolean).sort()[0] || (surveyDone ? project.survey_at : null);
+            const finished = ended && (at || ((completed || staff) && s.ids.includes('completed')));
+            const st = finished || surveyDone ? 'done' : ended ? 'skipped' : i < cur ? (at ? 'done' : 'skipped') : i === cur ? 'current' : 'todo';
+            const court = st === 'current' ? stage(project.stage).court : s.court;
+            const label = staff ? stageLabel(s.id, audience) : tr(audience === 'home' ? s.homeLabel || s.label : s.label);
+            return `<li class="ps ps-${st}${court === 'you' ? ' ps-you' : ''}" ${st === 'current' ? 'aria-current="step"' : ''}>
               <span class="ps-dot" aria-hidden="true"></span>
-              <span class="ps-label">${esc(stageLabel(s.id, audience))}</span>
-              <span class="ps-date">${st === 'skipped' && !ended ? tr('not needed') : audience === 'staff' && reached[s.id] && st !== 'todo' ? fmtDate(reached[s.id]) : ''}</span>
+              <span class="ps-label">${esc(label)}</span>
+              <span class="ps-date">${st === 'skipped' && !ended ? tr('not needed') : staff && at && st !== 'todo' ? fmtDate(at) : ''}</span>
             </li>`;
           }).join('')}</ol>
         </div>`).join('')}
@@ -172,7 +181,6 @@ export function nowCard(project, viewer, audience = viewer === 'staff' ? 'staff'
   ].join('');
   return `
     <section class="now-card ${s.court === 'you' ? 'is-you' : ''}" aria-label="${tr('Current status')}">
-      ${audience === 'home' ? tracker(project.stage) : ''}
       <div class="now-head">${stageBadge(project.stage, audience)}${court ? `<span class="court court-${s.court}">${court}</span>` : ''}</div>
       <p class="now-text">${esc(noQuote ? tr(QUOTE_BY_EMAIL) : viewer === 'client' ? stageText(project.stage, audience) : tr(s.staff || s.client))}</p>
       ${noQuote ? '' : clientNextFresh(project) ? `<p class="now-next"><strong>${tr(viewer === 'client' ? 'Next step' : 'Next step shown to client')}:</strong> ${esc(tr(project.next_step))}</p>`

@@ -536,7 +536,7 @@ test('sizing tool opening carries into a homeowner’s new request, with no auto
   await page.locator('.newp button[type="submit"]').click();
   await expect(page.locator('.now-card')).toContainText('Request received');
   await expect(page.locator('#panel-overview .estimate')).toHaveCount(0);
-  await expect(page.locator('.tracker li.is-current')).toHaveText('Quote');
+  await expect(page.locator('.pipeline [aria-current="step"] .ps-label')).toHaveText('Request received');
 });
 
 test('homeowner tracks an order like an online shop', async ({ page }) => {

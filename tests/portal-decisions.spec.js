@@ -19,6 +19,7 @@ for (const [who, name] of [['client', 'Hartley Road'], ['homeowner', 'Kitchen ex
     for (const text of await page.locator('.pcard').allInnerTexts()) expect(text).not.toMatch(DATE);
     await page.locator('.pcard', { hasText: name }).click();
     for (const part of ['.now-card', '.pipeline']) { await expect(page.locator(part)).toBeVisible(); expect(await page.locator(part).innerText()).not.toMatch(DATE); }
+    await expect(page.locator('.pipeline .ps')).toHaveCount(8);
     for (const tab of ['documents', 'changes', 'timeline']) {
       await page.locator(`[data-tab="${tab}"]`).click(); const panel = page.locator(`#panel-${tab}`); await expect(panel).toBeVisible();
       expect(await panel.innerText()).not.toMatch(DATE);
@@ -28,6 +29,26 @@ for (const [who, name] of [['client', 'Hartley Road'], ['homeowner', 'Kitchen ex
     await page.goto('/portal.html#/settings'); await expect(page.locator('#s-name')).toBeVisible(); await expect(page.locator('[name="notify_email"]')).toHaveCount(0);
   });
 }
+
+test('portal: closing a project keeps its visited stages without marking handover complete', async ({ page }) => {
+  await page.goto('/portal.html');
+  await page.locator('[data-demo-login="client"]').click();
+  await expect(page.locator('.pcard', { hasText: 'Hartley Road' })).toBeVisible();
+  const id = await page.evaluate((key) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    const project = data.projects.find((p) => p.name.includes('Hartley Road'));
+    project.stage = 'closed';
+    localStorage.setItem(key, JSON.stringify(data));
+    return project.id;
+  }, KEY);
+  await page.goto('about:blank');
+  await page.goto(`/portal.html#/p/${id}`);
+  const steps = page.locator('.pipeline .ps');
+  await expect(steps).toHaveCount(8);
+  await expect(page.locator('.pipeline-side')).toContainText('Closed');
+  await expect(page.locator('.pipeline [aria-current="step"]')).toHaveCount(0);
+  await expect(steps.last()).not.toHaveClass(/ps-done/);
+});
 
 test('decision: the window asks who, how and on what day, and the team reads it on the document', async ({ page }) => {
   await staffIn(page); const id = await idOf(page, 'Hartley');
