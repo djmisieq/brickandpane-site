@@ -73,6 +73,17 @@ test('menu: Email first, five at the top, no Inbox; notifications stay under the
   await expect(page).toHaveURL(/#\/inbox/);
 });
 
+test('the compact CRM menu closes on navigation from outside the menu', async ({ page }) => {
+  test.skip(page.viewportSize().width >= 1100, 'desktop keeps the expanded sidebar');
+  await staffIn(page);
+  const more = page.locator('.side-nav [data-more]');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await page.evaluate(() => { location.hash = '#/calendar'; });
+  await expect(page.locator('.side-nav [aria-current="page"]')).toHaveAttribute('href', '#/calendar');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('mail Junk: shows under Spam, is not waiting for us, and one click brings it back', async ({ page }) => {
   await staffIn(page);
   await page.evaluate((k) => {

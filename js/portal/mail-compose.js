@@ -210,10 +210,9 @@ async function loadDocs(pid) {
     const documents = store.listProjectDocuments
       ? store.listProjectDocuments(pid, { staff: true, signal: AbortSignal.timeout?.(15000) })
       : store.getProject(pid).then((d) => d?.documents);
-    const request = documents.then((rows) => (rows || []).filter((doc) => doc.kind !== 'link')).catch((err) => {
+    const request = documents.then((rows) => (rows || []).filter((doc) => doc.kind !== 'link')).catch(() => {
       if (docsOf.get(pid) === request) docsOf.delete(pid);
-      toast(tr(err.message), { tone: 'error' });
-      return [];
+      return null;
     });
     docsOf.set(pid, request);
   }
@@ -224,7 +223,7 @@ async function loadDocs(pid) {
 export const isOffer = (d) => d.kind === 'quote' && Number(d.amount) > 0 && !d.superseded_at;
 export async function currentOffer(pid, quoteId = null) {
   docsOf.delete(pid);
-  return (await loadDocs(pid)).filter((d) => isOffer(d) && (!quoteId || d.quote_id === quoteId)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+  return (await loadDocs(pid) || []).filter((d) => isOffer(d) && (!quoteId || d.quote_id === quoteId)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
 }
 // In the language of the quotation; the amounts are in the PDF only, so the two can never differ.
 export const offerText = (d) => (/^(?:Oferta|Wycena)\b/.test(d.title) ? `Dzień dobry,\n\nw załączniku przesyłamy ofertę: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nW razie pytań lub zmian prosimy o odpowiedź na tego maila.` : `Hello,\n\nPlease find attached our estimate: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nIf you have any questions or would like something changed, just reply to this email.`);
@@ -390,7 +389,11 @@ function intoOpen({ mode: want = 'new', m, pid, lead = '', attach = [], fresh })
     st.attach = [...(st.attach || []), ...attach];
     if (lead && !answerText(written(st))) st.text = `${lead}${st.text.startsWith('\n') ? '' : '\n\n'}${st.text}`;
     changed();
-    loadDocs(st.project_id).then((docs) => { const got = docs.filter((x) => attach.includes(x.id)); toast(got.length ? tr('Attached to your answer: {name}.', { name: got.map((x) => x.title).join(', ') }) : tr('Not attached: this file is no longer in the project’s Documents.'), { tone: got.length ? 'ok' : 'error' }); });
+    loadDocs(st.project_id).then((docs) => {
+      if (!docs) { toast(tr('Could not load the project’s documents.'), { tone: 'error' }); return; }
+      const got = docs.filter((x) => attach.includes(x.id));
+      toast(got.length ? tr('Attached to your answer: {name}.', { name: got.map((x) => x.title).join(', ') }) : tr('Not attached: this file is no longer in the project’s Documents.'), { tone: got.length ? 'ok' : 'error' });
+    });
   }
   draw(); return true;
 }
@@ -539,7 +542,8 @@ function attsHtml(docs0) {
   return `<fieldset class="mx-atts" data-mx-atts>
     <legend>${MI.clip}<span>${tr('Attachments')}</span>${total.n ? ` <span class="mx-pill">${tr('{n} files · {size}', { n: total.n, size: fmtSize(total.bytes) })}</span>` : ''}</legend>
     ${pickedMail.length ? `<p class="mx-att-g">${tr('From the email')}</p><ul class="mx-att-list">${pickedMail.map((a) => row(a, a.key)).join('')}</ul>` : ''}
-    ${st.project_id ? (docs == null ? `<p class="hint">${tr('Loading…')}</p>` : docs.length ? `<p class="mx-att-g">${tr('From the project’s documents')}</p><ul class="mx-att-list">${docs.map((d) => row({ name: d.title, size: d.size_bytes, type: d.mime || d.content_type || '' }, `doc:${d.id}`, d.version || '')).join('')}</ul>` : `<p class="hint">${tr('This project has no documents yet.')}</p>`)
+    ${st.project_id ? (docs === undefined ? `<p class="hint" role="status">${tr('Loading…')}</p>`
+      : docs === null ? `<p class="hint"><span role="alert">${tr('Could not load the project’s documents.')}</span> <button type="button" class="linkish" data-mx-docs-retry>${tr('Try again')}</button></p>` : docs.length ? `<p class="mx-att-g">${tr('From the project’s documents')}</p><ul class="mx-att-list">${docs.map((d) => row({ name: d.title, size: d.size_bytes, type: d.mime || d.content_type || '' }, `doc:${d.id}`, d.version || '')).join('')}</ul>` : `<p class="hint">${tr('This project has no documents yet.')}</p>`)
       : `<p class="hint">${tr('Choose the project above to attach its documents.')}</p>`}
     ${hid ? `<p class="hint">${tr('{n} documents for the client are hidden: this email goes to a supplier.', { n: hid })} <button type="button" class="linkish" data-mx-alldocs>${tr('Show all')}</button></p>` : st.forSupplier && st.allDocs ? `<p class="mx-warn">${tr('Careful: a client quotation shows the client’s prices to the supplier.')}</p>` : ''}
     ${total.bytes > LIMIT ? `<p class="mx-warn" role="alert">${tr('Over 10 MB in all: many mail servers refuse an email this big. Send fewer files, or share them from the portal.')}</p>` : ''}
@@ -547,7 +551,7 @@ function attsHtml(docs0) {
       <span class="hint">${tr(st.project_id ? 'The file goes into the project’s Documents (team only) and is attached from there: one copy.' : 'Choose the project first: the file is kept in its Documents and attached from there.')}</span></div>
   </fieldset>`;
 }
-let docsNow = null;
+let docsNow;
 function totalSize(docs = docsNow) {
   let n = 0, bytes = 0;
   st.mailAtts.forEach((a) => { if (st.picks[a.key]) { n += 1; bytes += a.size || 0; } });
@@ -596,7 +600,7 @@ function draw() {
       ${tail ? `<button type="button" class="mw-quote" data-mw-quote aria-label="${esc(tr('Show the quoted emails in the text'))}" title="${esc(tr('The emails quoted under your answer: show them in the text'))}">•••</button>` : ''}
       <div data-mw-picked></div>
       ${small ? '' : projectHtml()}
-      <div data-mx-atts-slot ${small && !ui.files ? 'hidden' : ''}>${attsHtml(st.project_id ? null : [])}</div>
+      <div data-mx-atts-slot ${small && !ui.files ? 'hidden' : ''}></div>
       <label class="consent mx-copy" ${small && !ui.files && !st.copy_me ? 'hidden' : ''}><input type="checkbox" name="copy_me" ${st.copy_me ? 'checked' : ''}> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     </div>
     <footer class="mx-c-foot">
@@ -607,14 +611,8 @@ function draw() {
       <button type="submit" class="btn" data-mx-review title="Ctrl Enter">${tr('Review and send')}</button>
     </footer>
   </form>`;
-  bind(panel); drawPens(); drawNote(); drawSaved(); headSays(); drawPicked(panel); drawOdd();
-  const d0 = st, initialProject = st.project_id;
-  loadDocs(initialProject).then((docs) => {
-    if (!wrap || st !== d0 || st.project_id !== initialProject || st.step !== 'edit' || !panel.isConnected) return;
-    docsNow = docs;
-    if (docsOf.has(initialProject)) selectRequestedDocs(docs);
-    setAtts(panel, docs);
-  });
+  bind(panel); drawPens(); drawNote(); drawSaved(); headSays(); drawOdd();
+  redrawAtts(panel);
   const f = $(!st.to.length ? '#mx-c-to' : '#mx-c-text', panel), said = answerText(written(st));
   f?.focus({ preventScroll: true });
   // The cursor goes on where the person's own words end, above the signature.
@@ -696,7 +694,7 @@ async function addFiles(files, mine = st) {
     const docs = await loadDocs(pid);
     // Different revisions often have identical filenames. Only attach the new records.
     if (mine !== st || mine.dead || mine.project_id !== pid || mine.step !== 'edit' ||
-        ids?.length !== files.length || !ids.every((id) => docs.some((doc) => doc.id === id))) {
+        !docs || ids?.length !== files.length || !ids.every((id) => docs.some((doc) => doc.id === id))) {
       toast(tr('Files saved in Documents, but not attached.'), { tone: 'error' });
       return;
     }
@@ -717,6 +715,7 @@ function bindAtts(panel) {
   // Said before the file window opens, not after a file has been picked.
   $('[data-mx-upload]', panel)?.addEventListener('click', (e) => { if (!st.project_id) { e.preventDefault(); noProject(); } });
   $('[data-mx-upload]', panel)?.addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files, mine); });
+  $('[data-mx-docs-retry]', panel)?.addEventListener('click', () => redrawAtts(panel));
   $('[data-mx-alldocs]', panel)?.addEventListener('click', () => { st.allDocs = true; setAtts(panel, docsNow); });
   $$('[data-pick]', panel).forEach((cb) => cb.addEventListener('change', () => { st.picks[cb.dataset.pick] = cb.checked; changed(); setAtts(panel, docsNow); $(`[data-pick="${CSS.escape(cb.dataset.pick)}"]`, panel)?.focus(); }));
 }
@@ -742,7 +741,7 @@ function bind(panel) {
   // A picture or a file from the clipboard is a file, not text: it goes where dropped files go.
   f.text.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])]; if (!files.length || e.clipboardData.getData('text/plain')) return; e.preventDefault(); addFiles(files.map((x) => (/^image\.\w+$/.test(x.name) ? new File([x], `${tr('Pasted picture')} ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.${x.name.split('.').pop()}`, { type: x.type }) : x))); });
   $('[data-mw-det]', panel)?.addEventListener('click', () => { unfold('det', !ui.det); if (ui.det) f.from.focus({ preventScroll: true }); });
-  $('[data-mw-files]', panel)?.addEventListener('click', () => { unfold('files', !ui.files); if (ui.files) { const slot = $('[data-mx-atts-slot]', panel); slot.scrollIntoView({ block: 'nearest' }); $('input:not(:disabled)', slot)?.focus({ preventScroll: true }); } });
+  $('[data-mw-files]', panel)?.addEventListener('click', () => { unfold('files', !ui.files); if (ui.files) { const slot = $('[data-mx-atts-slot]', panel); slot.scrollIntoView({ block: 'nearest' }); $('button[data-mx-docs-retry], input:not(:disabled)', slot)?.focus({ preventScroll: true }); } });
   $('[data-mw-big]', panel)?.addEventListener('click', () => { st.big = !st.big; relay(); });
   $('[data-mw-others]', panel)?.addEventListener('click', () => { if (!commitTyped(f)) return; addOthers(); draw(); });
   $('[data-mw-quote]', panel)?.addEventListener('click', () => { const at = f.text.selectionStart; st.tail = ''; f.text.value = st.text; $('[data-mw-quote]', panel).remove(); f.text.focus({ preventScroll: true }); f.text.setSelectionRange(at, at); if (st.touched) saveDraft(); });
@@ -780,7 +779,6 @@ function bind(panel) {
     $$('[name="askp"]', panel).forEach((r) => { r.checked = false; });
     touch(); redrawAtts(panel); headSays();
   });
-  bindAtts(panel);
   $$('[name="askp"]', panel).forEach((r) => r.addEventListener('change', () => { if (!commitTyped(f)) { $$('[name=askp]', f).forEach((el) => { el.checked = el.value === st.askedProject; }); return; } const p = st.askProject.find((x) => x.id === r.value); st.askedProject = r.value; st.project_id = p?.id || null; st.project_label = p?.label || ''; touch(); draw(); $(`[name="askp"][value="${CSS.escape(r.value)}"]`, panel)?.focus({ preventScroll: true }); }));
   // Enter on a project is a yes to it, and on with the check that asked for it.
   $$('[name="askp"]', panel).forEach((r) => r.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey) return; e.preventDefault(); const on = r.closest('.is-invalid'); if (!r.checked) { r.checked = true; r.dispatchEvent(new Event('change')); } if (on && st?.askedProject === r.value) $('[data-mx-review]', wrap)?.click(); }));
@@ -789,10 +787,16 @@ function bind(panel) {
   f.addEventListener('submit', (e) => { e.preventDefault(); toReview(); });
 }
 function redrawAtts(panel) {
-  const slot = $('[data-mx-atts-slot]', panel), d = st; docsNow = null;
-  slot.innerHTML = attsHtml(st.project_id ? null : []); drawPicked(panel);
-  const pid = st.project_id;
-  loadDocs(pid).then((docs) => { if (d !== st || st.project_id !== pid || st.step !== 'edit' || !slot.isConnected) return; docsNow = docs; setAtts(panel, docs); });
+  const slot = $('[data-mx-atts-slot]', panel), d = st, pid = d.project_id;
+  docsNow = pid ? undefined : [];
+  setAtts(panel, docsNow);
+  if (!pid) return;
+  loadDocs(pid).then((docs) => {
+    if (d !== st || st.project_id !== pid || st.step !== 'edit' || !slot.isConnected) return;
+    docsNow = docs;
+    if (docs) selectRequestedDocs(docs);
+    setAtts(panel, docs);
+  });
 }
 // Recipients as chips: type a name or an address, pick from the CRM's people and companies; Enter, a comma or
 // leaving the field turns what was typed into a chip; Backspace in an empty field takes the last one back.
@@ -897,7 +901,13 @@ async function toReview() {
   const pid = st.project_id, revision = st.send_id;
   const [docs, projSet, , projects] = await Promise.all([loadDocs(pid), projectAddrs(pid), addressBook().catch(() => {}), store.listProjects().catch(() => [])]);
   if (!wrap || st !== d || st.project_id !== pid || st.send_id !== revision || uploading.has(d) || !f.isConnected) return;
-  if (pid && !docsOf.has(pid)) return; // A failed document lookup must not silently drop attachments.
+  if (!docs) {
+    docsNow = null;
+    setAtts(f.closest('.mx-compose'), docsNow);
+    unfold('files');
+    $('[data-mx-docs-retry]', f)?.focus();
+    return;
+  }
   if (pid) selectRequestedDocs(docs);
   docsNow = docs; on = projects;
   st.outside = [...st.to, ...st.cc].filter((a) => !OUR.test(a) && !projSet.has(a.toLowerCase()) && !(st.known || []).includes(a.toLowerCase()));

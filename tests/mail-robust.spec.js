@@ -135,6 +135,27 @@ const reply = async (page, text) => { await page.locator('[data-mx-act="reply"]:
 const review = async (page) => { await page.locator('[data-mx-review]').click(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); };
 const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send').map((x) => x.args.send_id));
 
+test('a project attachment list can be retried without losing the reply', async ({ page }) => {
+  await open(page, { filed: 2 }, '#/mail/m1');
+  await fail(page, 'select', 'documents');
+  await reply(page, 'Yes, on Monday.');
+  await page.locator('[data-mx-review]').click();
+  const retry = page.locator('[data-mx-docs-retry]');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.fake.tables.documents = [{ id: 'plan', project_id: 'p0', kind: 'drawing', title: 'Elevation.pdf', size_bytes: 4096 }];
+  });
+  await calm(page);
+  await retry.click();
+  await page.getByRole('checkbox', { name: /Elevation\.pdf/ }).check();
+  await expect(page.locator('#mx-c-text')).toHaveValue(/^Yes, on Monday\./);
+  await review(page);
+  await expect(page.locator('[data-mx-review-step]')).toContainText('Elevation.pdf');
+  expect(await sends(page)).toHaveLength(0);
+});
+
 test('the answer to Send never comes back: said so, and sending again is the same email, not a second one', async ({ page }) => {
   await open(page, {}, '#/mail/m1'); await reply(page, 'Yes, on Monday.'); await review(page);
   await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
