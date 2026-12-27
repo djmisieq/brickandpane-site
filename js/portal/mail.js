@@ -211,7 +211,8 @@ function restoreBrowsing(accounts) {
   browsingUser = me.id;
   let saved;
   try { saved = JSON.parse(sessionStorage.getItem(browsingKey())); } catch { /* private mode */ }
-  const last = saved?.last || {};
+  const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  const last = isReload ? saved?.last || {} : {};
   const own = accounts.find((a) => me.email && a.address.toLowerCase() === me.email.toLowerCase())?.address || '';
   vs.account = last.account === '' || accounts.some((a) => a.address === last.account) ? last.account : own;
   vs.queue = QUEUES.some(([id]) => id === last.queue) ? last.queue : 'us';
@@ -219,7 +220,7 @@ function restoreBrowsing(accounts) {
   vs.q = typeof last.q === 'string' ? last.q : '';
   vs.view = '';
   queueFilters = { ...saved?.queues };
-  restoreFilters(last);
+  restoreFilters(isReload ? last : queueFilters[vs.queue]);
 }
 function rememberBrowsing() {
   if (!browsingUser || vs.view) return;
