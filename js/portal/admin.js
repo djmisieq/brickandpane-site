@@ -1,6 +1,6 @@
 // Internal CRM for Brick & Pane staff: pipeline board, list, enquiries from the public form, project control panel.
 import { store } from './store.js';
-import { dateFromInput, STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
+import { dateFromInput, STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, clientNextFresh, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
 const TODAY_TONE = { fresh: 'info', tell: 'info', tasks: 'warn', overdue: 'danger', answer: 'info', quotes: 'warn', soon: 'neutral', chase: 'warn', waiting: 'warn' };
 const REQ_TONE = { new: 'info', replied: 'ok', converted: 'ok', closed: 'neutral', spam: 'neutral' };
@@ -354,6 +354,10 @@ async function today(app = page) {
   const liveOnly = (arr) => arr.filter((p) => !p.archived_at); // conversations, as the Email view counts them
 
   const pname = (p) => `${esc(p.ref)} · ${esc(p.name)}`;
+  const projectStage = (p) => {
+    const description = clientNextFresh(p) ? p.next_step : stage(p.stage).staff;
+    return `${stageBadge(p.stage, 'staff')} ${esc(tr(description || ''))}`;
+  };
   const days = (iso) => (daysSince(iso) < 1 ? esc(ago(iso)) : tr('{n} d', { n: daysSince(iso) }));
   const row = ({ href, title, sub, age, late }) => `<li><a class="today-row${late ? ' is-late' : ''}" href="${href}"><span class="today-t">${title}</span><span class="today-s">${sub}</span><span class="today-age">${age}</span></a></li>`;
   const SECTIONS = [
@@ -365,12 +369,12 @@ async function today(app = page) {
     ['fresh', 'New enquiries, no reply yet', fresh, (r) => row({ href: `#/enquiries/${esc(r.id)}`, title: esc(`${r.name}${r.company ? `, ${r.company}` : ''}`), sub: `${esc(r.location || r.email || '')}${Date.now() - new Date(r.created_at) > 2 * DAY ? ` · <strong>${esc(tr('no reply for over 48 h'))}</strong>` : ''}`, age: days(r.created_at), late: Date.now() - new Date(r.created_at) > DAY }), 'No new enquiries.'],
     ['tell', 'The client has had no email about this', tell, ({ p, of, at }) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: esc(`${untoldText(of[of.length - 1])}${of.length > 1 ? ` (+${of.length - 1})` : ''}`), age: days(at) }), 'Clients know everything that is in their portal.'],
     ['tasks', 'Tasks for today and late', dueT, (t) => { const p = t.project_id && pOf(t.project_id); return row({ href: mailOf(t) ? `#/mail/${esc(mailOf(t))}` : p ? `#/p/${esc(p.id)}` : t.request_id ? `#/enquiries/${esc(t.request_id)}` : '#/today', title: esc(taskTitle(t)), sub: `${p ? pname(p) : esc(tr(t.request_id ? 'Enquiry' : 'General'))}${mailOf(t) ? ` · ${esc(tr('from an email'))}` : ''}`, age: esc(taskLate(t) ? tr('Overdue {date}', { date: fmtDay(t.due_on) }) : tr('Today')), late: taskLate(t) }); }, 'No task due today.'],
-    ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
+    ['overdue', 'Overdue (with us)', overdue, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: projectStage(p), age: esc(tr('Overdue {date}', { date: fmtDay(p.due_at) })), late: true }), 'Nothing overdue.'],
     ['quotes', 'Quotes sent, no answer: chase', chase, (x) => {
       const lapse = x.validUntil ? Math.floor((new Date(`${x.validUntil}T23:59:59`) - Date.now()) / DAY) : null; // whole days left after today
       return row({ href: `#/quotes/${esc(x.id)}`, title: esc(`${x.reference}${x.customer ? ` · ${x.customer}` : ''}`), sub: `${esc(x.project)}${lapse != null && lapse <= 5 ? ` · <strong>${esc(lapse < 0 ? tr('expired') : tr('valid {n} more days', { n: lapse }))}</strong>` : ''}`, age: days(x.sentAt), late: daysSince(x.sentAt) >= 7 || (lapse != null && lapse <= 5) });
     }, 'No quote waiting for an answer.'],
-    ['soon', 'Due in the next 3 days', soon, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${stageBadge(p.stage, 'staff')} ${esc(tr(p.next_step || ''))}`, age: esc(tr('Due {date}', { date: fmtDay(p.due_at) })) }), 'Nothing due in the next 3 days.'],
+    ['soon', 'Due in the next 3 days', soon, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: projectStage(p), age: esc(tr('Due {date}', { date: fmtDay(p.due_at) })) }), 'Nothing due in the next 3 days.'],
     ['chase', 'Chase today (waiting on someone)', chaseToday, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: `${esc(tr('Waiting on {who}', { who: tr(WAITING[p.internal.waiting_on]) }))}${p.internal.waiting_note ? `: ${esc(p.internal.waiting_note)}` : ''}`, age: esc(fmtDay(p.internal.chase_on)), late: p.internal.chase_on < new Date().toISOString().slice(0, 10) }), 'Nobody to chase today.'],
     ['waiting', `Waiting on the client for ${WAIT_DAYS}+ days: chase`, waiting, (p) => row({ href: `#/p/${esc(p.id)}`, title: pname(p), sub: stageBadge(p.stage, 'staff'), age: days(p.stage_changed_at) }), 'No client has kept us waiting that long.'],
   ];

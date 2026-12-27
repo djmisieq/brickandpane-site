@@ -1543,6 +1543,7 @@ const PL_FORMS = {
 // The database writes dates as "Mon 21 Dec" (to_char Dy DD Mon); in Polish they read "pon. 21 gru" (BP-K-19, BP-R4-24).
 const PL_DY = { Mon: 'pon.', Tue: 'wt.', Wed: 'śr.', Thu: 'czw.', Fri: 'pt.', Sat: 'sob.', Sun: 'niedz.' };
 const PL_MON = { Jan: 'sty', Feb: 'lut', Mar: 'mar', Apr: 'kwi', May: 'maj', Jun: 'cze', Jul: 'lip', Aug: 'sie', Sep: 'wrz', Oct: 'paź', Nov: 'lis', Dec: 'gru' };
+export const trDayMonth = (s) => LANG === 'pl' ? s.replace(/^(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/, (_, day, month) => `${Number(day)} ${PL_MON[month]}`) : s;
 export const trDates = (s) => (LANG !== 'pl' ? String(s ?? '') : String(s ?? '').replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, d, n, m) => `${PL_DY[d]} ${Number(n)} ${PL_MON[m]}`));
 const form = (out, n) => {
   const f = out.split('||'); if (f.length < 2) return out;
