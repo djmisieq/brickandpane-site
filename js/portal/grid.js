@@ -54,9 +54,9 @@ const PARSE = {
   number: (s) => num(s),
   date: (s) => {
     const t = String(s ?? '').trim(); if (!t) return null;
-    const real = (y, m, d) => { const x = new Date(Date.UTC(+y, +m - 1, +d)); if (x.getUTCFullYear() !== +y || x.getUTCMonth() !== +m - 1 || x.getUTCDate() !== +d) throw new Error('date'); return x.toISOString().slice(0, 10); };
+    const real = (y, m, d) => { if (+y < 1900) throw new Error('date'); const x = new Date(Date.UTC(+y, +m - 1, +d)); if (x.getUTCFullYear() !== +y || x.getUTCMonth() !== +m - 1 || x.getUTCDate() !== +d) throw new Error('date'); return x.toISOString().slice(0, 10); };
     let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/); if (m) return real(m[3], m[2], m[1]); // day first, as in the UK and Poland
-    m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return real(m[1], m[2], m[3]);
+    m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if (m) return real(m[1], m[2], m[3]);
     if (/^\d{5}$/.test(t)) return new Date(Date.UTC(1899, 11, 30) + Number(t) * 864e5).toISOString().slice(0, 10); // Excel serial
     throw new Error('date');
   },
@@ -291,7 +291,7 @@ export function grid(host, opt) {
     if (r < 0 || ci < 0) { cancel(); return true; }
     const c = cols[ci]; let v;
     const refuse = (msg) => { editor.classList.add('is-error'); toast(msg, { tone: 'error' }); st.sel = st.anchor = { r, c: ci }; paint(false); editor.focus(); return false; };
-    try { v = c.options ? (editor.value || null) : parse(c, editor.value); } catch { return refuse(tr('That is not a valid {kind}.', { kind: tr(c.type === 'date' ? 'date' : isNum(c) ? 'number' : 'choice') })); }
+    try { if (editor.validity.badInput) throw new Error('date'); v = c.options ? (editor.value || null) : parse(c, editor.value); } catch { return refuse(tr('That is not a valid {kind}.', { kind: tr(c.type === 'date' ? 'date' : isNum(c) ? 'number' : 'choice') })); }
     const msg = invalid(c, rows[r], v); if (msg) return refuse(tr(msg));
     editor.remove(); editor = null; editing = null; busy = false;
     st.sel = st.anchor = { r, c: ci };

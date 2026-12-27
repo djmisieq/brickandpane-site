@@ -42,7 +42,7 @@ test('mail offer: reply with the quotation attaches the one in force and moves t
   await page.locator('.mx-more > summary').click(); await page.locator('[data-mx-offer-reply]').click();
   const c = page.locator('[data-mx-compose]');
   await expect(c.locator('#mx-c-subj')).toHaveValue('Re: Six windows');
-  await expect(c.locator('#mx-c-text')).toHaveValue(/^Hello,\n\nPlease find attached our quotation: Quotation Q-9 \(rev 01\)/);
+  await expect(c.locator('#mx-c-text')).toHaveValue(/^Hello,\n\nPlease find attached our estimate: Quotation Q-9 \(rev 01\)/);
   await expect(c.locator('[data-pick="doc:doc-0"]')).toBeChecked();
   await expect(c.locator('[data-pick="doc:doc-1"]')).not.toBeChecked();
   await c.locator('[data-mx-review]').click();

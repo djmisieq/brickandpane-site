@@ -30,9 +30,10 @@ test('quotation: the client is asked about the revision in force only, with its 
   const live = page.locator('.doc', { hasText: 'Tell us by email or phone if you accept it' });
   await expect(live).toHaveCount(1);
   await expect(live).toContainText('rev 01');
-  await expect(live).toContainText('£6,250 net · £7,500 inc. VAT');
-  const old = page.locator('.doc', { hasText: '(no VAT)' });
-  await expect(old).toContainText('£5,000 (no VAT)');
+  await expect(live).toContainText('£7,500')
+  await expect(live).not.toContainText(/\b(?:VAT|net|gross)\b/i);
+  const old = page.locator('.doc', { hasText: '£5,000' });
+  await expect(old).not.toContainText('VAT');
   await expect(old).toContainText('Replaced by a newer revision');
 });
 

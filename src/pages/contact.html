@@ -77,17 +77,18 @@
             <label class="choice"><input type="checkbox" name="systems" value="bifold"><span>Bi-fold</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="facades"><span>Curtain walling / shopfront</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="rooflights"><span>Roof lantern / rooflight</span></label>
+            <label class="choice"><input type="checkbox" name="systems" value="roof-windows"><span>Pitched roof windows</span></label>
             <label class="choice"><input type="checkbox" name="systems" value="unsure"><span>Not sure yet</span></label>
           </div>
         </fieldset>
         <fieldset class="field">
           <legend>Material <span class="hint">optional</span></legend>
           <div class="choice-grid">
-            <label class="choice"><input type="radio" name="material" value="alu"><span>Aluminium</span></label>
-            <label class="choice"><input type="radio" name="material" value="timber"><span>Timber</span></label>
-            <label class="choice"><input type="radio" name="material" value="pvc"><span>PVC</span></label>
-            <label class="choice"><input type="radio" name="material" value="alutimber"><span>Timber-aluminium</span></label>
-            <label class="choice"><input type="radio" name="material" value="unsure"><span>Advise me</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="alu"><span>Aluminium</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="timber"><span>Timber</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="pvc"><span>PVC</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="alutimber"><span>Timber-aluminium</span></label>
+            <label class="choice"><input type="checkbox" name="material" value="unsure"><span>Advise me</span></label>
           </div>
         </fieldset>
         <div class="field-row">
@@ -95,6 +96,15 @@
           <div class="field" data-for-role="developer"><label for="f-units">Number of units / openings <span class="hint">optional</span></label><input id="f-units" name="units" maxlength="500" type="text" placeholder="e.g. 24 units, c. 120 openings"></div>
           <div class="field" data-for-role="homeowner other"><label for="f-type">Building <span class="hint">optional</span></label><select id="f-type" name="building"><option value="">Select</option><option>Extension to an existing house</option><option>New-build house</option><option>Residential scheme</option><option>Flat / apartment</option><option>Listed or in a conservation area</option></select></div>
           <div class="field"><label for="f-start">Start on site <span class="hint">optional</span></label><select id="f-start" name="start"><option value="">Select</option><option>Within 3 months</option><option>3–6 months</option><option>6–12 months</option><option>Over 12 months / not sure</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-service">Service <span class="hint">optional</span></label><select id="f-service" name="service" data-enquiry-detail aria-describedby="service-help"><option value="">To be agreed</option><option value="delivery">Delivery only</option><option value="installation">Supply and installation</option></select><span class="hint" id="service-help">Installation in London and nearby. Delivery only across the UK.</span></div>
+          <div class="field"><label for="f-removal">Remove existing windows or doors <span class="hint">optional</span></label><select id="f-removal" name="removal" data-enquiry-detail><option value="">To be agreed</option><option value="yes">Yes</option><option value="no">No</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-finish">Colour or finish <span class="hint">optional</span></label><input id="f-finish" name="finish" type="text" maxlength="160" data-enquiry-detail></div>
+          <div class="field"><label for="f-ventilation">Trickle vents <span class="hint">optional</span></label><input id="f-ventilation" name="ventilation" type="text" maxlength="160" data-enquiry-detail></div>
+          <div class="field"><label for="f-thermal">Required U-value (W/m²K) <span class="hint">optional</span></label><input id="f-thermal" name="thermal" type="text" maxlength="160" data-enquiry-detail></div>
         </div>
         <div class="form-nav"><button class="btn btn-ghost" type="button" data-prev>Back</button><button class="btn" type="button" data-next>Continue</button></div>
       </fieldset>

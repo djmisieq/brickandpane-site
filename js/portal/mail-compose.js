@@ -224,7 +224,7 @@ export async function currentOffer(pid, quoteId = null) {
   return (await loadDocs(pid)).filter((d) => isOffer(d) && (!quoteId || d.quote_id === quoteId)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
 }
 // In the language of the quotation; the amounts are in the PDF only, so the two can never differ.
-export const offerText = (d) => (/^Oferta\b/.test(d.title) ? `Dzień dobry,\n\nw załączniku przesyłamy ofertę: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nW razie pytań lub zmian prosimy o odpowiedź na tego maila.` : `Hello,\n\nPlease find attached our quotation: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nIf you have any questions or would like something changed, just reply to this email.`);
+export const offerText = (d) => (/^(?:Oferta|Wycena)\b/.test(d.title) ? `Dzień dobry,\n\nw załączniku przesyłamy ofertę: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nW razie pytań lub zmian prosimy o odpowiedź na tego maila.` : `Hello,\n\nPlease find attached our estimate: ${d.title}${d.version ? ` (${d.version})` : ''}.\n\nIf you have any questions or would like something changed, just reply to this email.`);
 
 // My draft of this very email: an answer in the conversation to the same people, or a new one with the same subject on
 // the same project (an order). sameWho is false for a draft in the conversation written to somebody else (a supplier).

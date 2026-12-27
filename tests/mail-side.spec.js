@@ -53,7 +53,7 @@ test('side panel: the project beside the email, with the money as the project pa
   await expect(part(page, 'head')).toContainText('Confirm access');
   await expect(part(page, 'people').locator('a[href="tel:07700900123"]')).toBeVisible();
   await expect(part(page, 'people')).toContainText('in this conversation');
-  await expect(part(page, 'offer')).toContainText('£19,400 net · £23,280 inc. VAT');
+  await expect(part(page, 'offer')).toContainText('£19,400');
   await expect(part(page, 'offer')).toContainText('Accepted');
   await expect(part(page, 'money')).toContainText('£16,296');
   await expect(part(page, 'dates')).toContainText('PO-0007');

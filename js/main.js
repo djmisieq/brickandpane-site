@@ -714,22 +714,25 @@ import { captcha } from './captcha.js';
         if (sel.selectedOptions[0]?.disabled) sel.value = 'quote';
       }
     };
-    const productChoices = $$('input[name="systems"]', form);
-    const unsure = productChoices.find((choice) => choice.value === 'unsure');
-    if (unsure && productChoices.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
+    const choices = Object.fromEntries(['systems', 'material'].map((name) => [name, $$(`input[name="${name}"]`, form)]));
+    for (const group of Object.values(choices)) {
+      const unsure = group.find((choice) => choice.value === 'unsure');
+      if (unsure && group.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
+    }
     form.addEventListener('change', (e) => {
       const name = e.target.name;
       if (name === 'role') { showRoleFields(); dropParams('role', 'type'); }
-      if (name === 'systems') {
-        if (e.target.checked) {
-          if (e.target === unsure) productChoices.forEach((choice) => { if (choice !== unsure) choice.checked = false; });
-          else if (unsure) unsure.checked = false;
+      const group = Object.hasOwn(choices, name) ? choices[name] : null;
+      if (group) {
+        const unsure = group.find((choice) => choice.value === 'unsure');
+        if (e.target.checked && unsure) {
+          if (e.target === unsure) group.forEach((choice) => { if (choice !== unsure) choice.checked = false; });
+          else unsure.checked = false;
         }
-        dropParams('system');
-        // Save again after clearing conflicting options (the input event comes before change).
+        dropParams(name === 'systems' ? 'system' : name);
         saveDraft();
       }
-      if (name === 'material' || name === 'topic') dropParams(name);
+      if (name === 'topic') dropParams(name);
     });
     showRoleFields();
 
@@ -855,6 +858,16 @@ import { captcha } from './captcha.js';
       zone.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); });
     }
 
+    // The existing enquiry endpoint stores notes with the project and includes them in the team email.
+    const enquiryNotes = () => {
+      const names = PL
+        ? { service: 'Zakres', removal: 'Demontaż', finish: 'Kolor lub wykończenie', ventilation: 'Nawiewniki', thermal: 'Współczynnik U (W/m²K)' }
+        : { service: 'Service', removal: 'Removal', finish: 'Colour or finish', ventilation: 'Trickle vents', thermal: 'U-value (W/m²K)' };
+      const details = $$('[data-enquiry-detail]', form).filter((field) => field.value.trim()).map((field) =>
+        `${names[field.name]}: ${field.selectedOptions?.[0]?.textContent || field.value.trim()}`);
+      return [details.join('\n'), form.elements.message.value.trim()].filter(Boolean).join('\n\n');
+    };
+
     const SUBMIT = t('Send enquiry', 'Wyślij zapytanie');
     const ERRORS = {
       files: t('The files are too large or too many (up to 20 files, 50 MB each, 100 MB in total). Paste a WeTransfer or Dropbox link instead.', 'Pliki są za duże albo jest ich za dużo (do 20 plików, po 50 MB, łącznie 100 MB). Zamiast tego wklej link WeTransfer lub Dropbox.'),
@@ -890,6 +903,13 @@ import { captcha } from './captcha.js';
         return;
       }
       if (form.openings) form.openings.value = JSON.stringify(opRead().filter((o) => o.width_mm || o.height_mm || o.note));
+      const notes = enquiryNotes();
+      if (notes.length > 10000) {
+        status.textContent = t('Please shorten your notes so we can save all your project details.', 'Skróć uwagi, żebyśmy mogli zapisać wszystkie dane projektu.');
+        status.classList.add('is-error');
+        status.focus();
+        return;
+      }
       const big = kept.reduce((n, x) => n + x.size, 0) > 10e6;
       btn.disabled = true; btn.textContent = t('Sending…', 'Wysyłanie…');
       status.textContent = big ? t('Uploading your files. With large drawings this can take a minute or two, please keep this page open.', 'Wysyłamy pliki. Przy dużych rysunkach może to potrwać minutę lub dwie, nie zamykaj tej strony.') : '';
@@ -898,6 +918,8 @@ import { captcha } from './captcha.js';
       const timer = setTimeout(() => ctrl.abort(), 5 * 60e3);
       try {
         const body = new FormData(form);
+        body.set('message', notes);
+        $$('[data-enquiry-detail]', form).forEach((field) => body.delete(field.name));
         body.delete('files');
         kept.forEach((file) => body.append('files', file));
         lockSubmission(true);
