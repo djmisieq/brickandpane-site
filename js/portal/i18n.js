@@ -404,6 +404,7 @@ const PL = {
   'We couldn’t confirm you’re a person. Please try again.': 'Nie udało się potwierdzić, że jesteś człowiekiem. Spróbuj ponownie.',
   'We can’t reach the portal right now. Check your connection and try again.': 'Nie możemy teraz połączyć się z panelem. Sprawdź połączenie i spróbuj ponownie.',
   'Something went wrong. Please try again.': 'Coś poszło nie tak. Spróbuj ponownie.',
+  'Could not load the project’s documents.': 'Nie udało się wczytać dokumentów projektu.',
 
   // ---------- next steps and notes in the demo data ----------
   'We’ll confirm receipt.': 'Potwierdzimy przyjęcie.',

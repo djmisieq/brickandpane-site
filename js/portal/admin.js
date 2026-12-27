@@ -79,6 +79,7 @@ async function render(fromStore = false) {
   if (fromStore) { await draw(fromStore); return; }
   // Only on the way into another view: a redraw of the same view keeps what it reads back from the page (open rows).
   const r = route(), place = `${r.name}/${r.id}`, fresh = place !== render.at;
+  if (fresh && side?.classList.contains('is-more') && compactNav()) setMore(false);
   if (fresh && (drawing || r.name !== render.screen)) { page = newScreen(page); bindScreen(page); render.title = ''; }
   render.at = place; render.screen = r.name;
   const app = page;
@@ -433,20 +434,27 @@ const freshMarks = () => {
   if (navFresh) { li.insertAdjacentHTML('beforeend', `<span class="seg-count">${navFresh}</span>`); more.insertAdjacentHTML('beforeend', '<span class="side-dot" aria-hidden="true"></span>'); }
 };
 const newEnquiries = () => listRequests(true).then((l) => { navFresh = l.filter((x) => x.status === 'new').length; if (side) freshMarks(); }).catch(() => {});
+const phoneNav = () => matchMedia('(max-width:767px)').matches;
+const compactNav = () => matchMedia('(max-width:1099px)').matches;
+function setMore(open) {
+  side.classList.toggle('is-more', open);
+  $('[data-more]', side)?.setAttribute('aria-expanded', String(open));
+  if (!phoneNav()) try { localStorage.setItem('bp-menu-more', open ? '1' : ''); } catch { /* private mode */ }
+}
+
 async function sideNav(r) {
   if (!side) {
     side = document.createElement('nav'); side.className = 'side-nav'; side.id = 'side-nav'; side.setAttribute('aria-label', tr('CRM menu'));
     document.querySelector('main').prepend(side);
     // CRM UI 2: "More" says whether it is open; Escape and a tap outside close it.
     // On a computer the rest of the menu stays as the person left it; on a phone it is a sheet that closes.
-    const sheet = () => matchMedia('(max-width:767px)').matches, more = (on) => { side.classList.toggle('is-more', on); $('[data-more]', side)?.setAttribute('aria-expanded', String(on)); };
-    try { if (!sheet() && localStorage.getItem('bp-menu-more') === '1') side.classList.add('is-more'); } catch { /* private mode */ }
+    try { if (!phoneNav() && localStorage.getItem('bp-menu-more') === '1') side.classList.add('is-more'); } catch { /* private mode */ }
     side.addEventListener('click', (e) => {
-      if (e.target.closest('[data-more]')) { const on = !side.classList.contains('is-more'); more(on); if (!sheet()) try { localStorage.setItem('bp-menu-more', on ? '1' : ''); } catch { /* private mode */ } }
-      else if (sheet() && e.target.closest('a')) more(false);
+      if (e.target.closest('[data-more]')) setMore(!side.classList.contains('is-more'));
+      else if (compactNav() && side.classList.contains('is-more') && e.target.closest('a')) setMore(false);
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet() && side.classList.contains('is-more')) { more(false); $('[data-more]', side)?.focus(); } });
-    document.addEventListener('click', (e) => { if (sheet() && side.classList.contains('is-more') && !side.contains(e.target)) more(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && compactNav() && side.classList.contains('is-more')) { setMore(false); $('[data-more]', side)?.focus(); } });
+    document.addEventListener('click', (e) => { if (phoneNav() && side.classList.contains('is-more') && !side.contains(e.target)) setMore(false); });
   }
   // How many wait for our answer, on Email in the menu: drawn from the last count, then corrected when the new one is in.
   const request = ++navRequest;
