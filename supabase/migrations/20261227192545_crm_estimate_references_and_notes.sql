@@ -29,7 +29,7 @@ grant execute on function public.next_quote_reference() to authenticated;
 -- A portal insert used the column default and then consumed another number in the guard.
 alter table public.projects alter column ref drop default;
 create or replace function public.guard_project_insert() returns trigger
-language plpgsql set search_path = '' as $
+language plpgsql set search_path = '' as $$
 declare
   from_client boolean := auth.uid() is not null and not public.is_staff();
   serial_no text;
