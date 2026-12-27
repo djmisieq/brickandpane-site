@@ -642,6 +642,7 @@ import { captcha } from './captcha.js';
         if (list[i].note === openingNote(row._o)) list[i].note = '';
         list[i].ref = nextRef(list.filter((_, j) => j !== i), list[i].system); list[i].config = ''; list[i].glazing = ''; delete list[i].swing;
         writeList(list, 'form'); opRender(list);
+        $$('[data-op]', opBox)[i].querySelector('[data-k="system"]').focus();
       });
       opBox.addEventListener('click', (e) => {
         const rm = e.target.closest('[data-op-remove]'); if (!rm) return;
@@ -762,11 +763,10 @@ import { captcha } from './captcha.js';
       steps[current].hidden = true; current = i; steps[current].hidden = false;
       markers.forEach((m, j) => { m.classList.toggle('is-active', j === current); m.classList.toggle('is-done', j < current); m.removeAttribute('aria-current'); });
       markers[current]?.setAttribute('aria-current', 'step');
-      const h = $('h2,legend', steps[current]); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+      const h = $('h2', steps[current]); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
     };
     $$('[data-next]', form).forEach((b) => b.addEventListener('click', () => { if (validateStep(current)) go(current + 1); }));
     $$('[data-prev]', form).forEach((b) => b.addEventListener('click', () => go(current - 1)));
-
     // Files
     const fileInput = $('input[type=file]', form), list = $('[data-file-list]', form), zone = $('.dropzone', form);
     const MAX_MB = 50, MAX_TOTAL = 100, MAX_FILES = 20;
