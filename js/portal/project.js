@@ -311,9 +311,9 @@ export async function projectView(app, id, ctx) {
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
   const wantTab = route().q.tab;
   if (wantTab && TABS.some(([tab]) => tab === wantTab)) activeTab = wantTab;
-  const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
-    loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : []]);
-  const nameOf = await names();
+  const [d, staff, costs, mail, pq, reqs, tasks, pco, log, bookings, ownFields, nameOf, queue, notices, watchIds] = await Promise.all([store.getProject(id), store.listStaff(), loadCosts(id), loadMail(id), projectQuotes(id).catch(() => []), listRequests(), loadTasks({ projectId: id }),
+    loadProjectCompanies(id), store.crmLog ? store.crmLog({ projectId: id }).catch(() => []) : [], store.listBookings ? store.listBookings({ projectId: id }).catch(() => []) : [], store.listFields ? store.listFields().catch(() => []) : [],
+    names(), waitingNow(), untoldFor(id).catch(() => null), store.watchers ? store.watchers(id).catch(() => []) : []]);
   const openTasks = (tasks || []).filter((t) => !t.done_at), lateTasks = openTasks.filter(taskLate).length;
   const src = (reqs || []).find((r) => r.project_id === id) || null;
   const p = d.project, wait = d.internal || {};
@@ -322,14 +322,11 @@ export async function projectView(app, id, ctx) {
   if (!current()) return;
   document.title = `${p.ref} · ${p.name} | CRM`;
   // Somebody on this project waits for our answer: said above the stage, which only knows whose move the stage is.
-  const queue = await waitingNow();
   const portalNow = queue.portal.find((x) => x.project_id === id);
-  const notices = await untoldFor(id).catch(() => null);
   const untold = notices || []; // in the portal, and no email about it yet (0092)
   const waitStrip = [...waitingThreads(mail || []).slice(0, 2).map((t) => ({ href: `#/mail/${t.id}`, late: t.hot, text: `${t.party}: ${t.subject || tr('(no subject)')}`, at: t.since })), ...(portalNow ? [{ href: portalHref(portalNow), late: portalLate(portalNow), text: `${portalNow.who}, ${portalKind(portalNow)}: ${String(portalNow.body || '').slice(0, 90)}`, at: portalNow.at }] : [])]
     .map((x) => `<a class="ph-waits${x.late ? ' is-late' : ''}" data-ph-waits href="${esc(x.href)}"><strong>${esc(tr('Waiting for us since {date}', { date: fmtDay(x.at) }))}</strong> <span>${esc(x.text)}</span></a>`).join('');
   // Who follows the project (0073, BP-K-33): the account manager and people with tasks hear the client anyway.
-  const watchIds = store.watchers ? await store.watchers(id).catch(() => []) : [];
   const watching = watchIds.includes(user.id);
   const watchersLine = watchIds.length ? tr('Following: {names}', { names: watchIds.map((w) => staff.find((s) => s.id === w)?.full_name || '').filter(Boolean).join(', ') }) : tr('Following: only the account manager and people with tasks on it');
   const nextIdx = STAGES.findIndex((s) => s.id === p.stage) + 1;

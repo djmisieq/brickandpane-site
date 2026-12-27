@@ -207,7 +207,10 @@ const docsOf = new Map(); // project id → its documents (those with a file)
 async function loadDocs(pid) {
   if (!pid) return [];
   if (!docsOf.has(pid)) {
-    const request = store.getProject(pid).then((d) => (d?.documents || []).filter((x) => x.kind !== 'link')).catch((err) => {
+    const documents = store.listProjectDocuments
+      ? store.listProjectDocuments(pid, { staff: true, signal: AbortSignal.timeout?.(15000) })
+      : store.getProject(pid).then((d) => d?.documents);
+    const request = documents.then((rows) => (rows || []).filter((doc) => doc.kind !== 'link')).catch((err) => {
       if (docsOf.get(pid) === request) docsOf.delete(pid);
       toast(tr(err.message), { tone: 'error' });
       return [];
