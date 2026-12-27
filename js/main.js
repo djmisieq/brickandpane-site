@@ -156,12 +156,19 @@ import { captcha } from './captcha.js';
     const visible = new Set();
     const mark = () => {
       const current = [...byId.keys()].find((id) => visible.has(id));
-      links.forEach((a) => a.toggleAttribute('aria-current', false));
       const a = byId.get(current);
+      if (a?.hasAttribute('aria-current')) return;
+      links.forEach((link) => link.removeAttribute('aria-current'));
       if (!a) return;
-      a.setAttribute('aria-current', 'true');
-      const ul = a.parentElement.parentElement;
-      ul.scrollTo({ left: a.offsetLeft - ul.clientWidth / 2 + a.offsetWidth / 2, behavior: 'smooth' });
+      a.setAttribute('aria-current', 'location');
+      const ul = a.closest('ul');
+      // Keep the active chip fully visible without scrolling the document or overriding keyboard focus.
+      if (ul.contains(document.activeElement) || !ul.clientWidth) return;
+      const chip = a.getBoundingClientRect();
+      const bounds = ul.getBoundingClientRect();
+      if (chip.left < bounds.left || chip.right > bounds.right) {
+        ul.scrollBy({ left: chip.left - bounds.left - (ul.clientWidth - chip.width) / 2, behavior: 'instant' });
+      }
     };
     const so = new IntersectionObserver((entries) => {
       entries.forEach((en) => (en.isIntersecting ? visible.add(en.target.id) : visible.delete(en.target.id)));

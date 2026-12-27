@@ -1162,8 +1162,10 @@ body.app .site-header{position:static}
   .section-nav{display:block;position:sticky;top:var(--header-h);z-index:45;background:var(--bg);border-block:1px solid var(--line)}
   .section-nav ul{list-style:none;display:flex;gap:var(--s-2xs);overflow-x:auto;scrollbar-width:none;padding-block:.5rem}
   .section-nav ul::-webkit-scrollbar{display:none}
+  .section-nav li{flex-shrink:0}
+  .section-nav a:focus-visible{outline-offset:-3px}
   .section-nav a{display:inline-flex;align-items:center;min-height:36px;padding:.35rem .8rem;border:1px solid var(--line-strong);font-size:var(--step--1);font-weight:500;text-decoration:none;white-space:nowrap;color:var(--ink-2)}
-  .section-nav a[aria-current="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+  .section-nav a[aria-current="location"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
   html:has(.section-nav){scroll-padding-top:calc(var(--header-h) + 72px)}
 }
 
