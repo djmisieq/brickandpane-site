@@ -169,12 +169,22 @@ function sampleQuote(all, f) {
     products: [a, b, c],
   };
 }
-function productPrices(q) {
-  const bases = q.products.map((item) => Math.round(r2(item.qty * item.unitPrice) * 100));
-  const price = bases.reduce((sum, amount) => sum + amount, 0);
-  const fees = price > 0 ? Math.round((Number(q.surveyDelivery || 0) + Number(q.customsCharge || 0)) * 100) : 0;
+const QUOTE_OPTIONS = ['A', 'B'];
+const itemOption = (p) => QUOTE_OPTIONS.includes(p.option) ? p.option : '';
+const hasOptions = (q) => q.products.some(itemOption);
+const optionHasItems = (q, option) => q.products.some((p) => !itemOption(p) || itemOption(p) === option);
+const issuedOption = (q) => hasOptions(q) && QUOTE_OPTIONS.includes(q.issueOption) && optionHasItems(q, q.issueOption) ? q.issueOption : '';
+const isComparison = (q) => hasOptions(q) && !issuedOption(q);
+const optionName = (option, lang) => lang === 'pl' ? `Wariant ${option}` : `Option ${option}`;
+const optionRequired = () => t('Choose the option to issue first.', 'Najpierw wybierz wariant do wystawienia.');
+const priceInPence = (p) => Math.round(r2(p.qty * p.unitPrice) * 100);
+const sumPence = (items) => items.reduce((sum, { product }) => sum + priceInPence(product), 0);
+
+function allocatePrices(items, fees) {
+  const price = sumPence(items);
   let priced = 0, allocated = 0;
-  return bases.map((amount) => {
+  return items.map(({ product }) => {
+    const amount = priceInPence(product);
     priced += amount;
     const throughLine = price > 0 ? Math.round(fees * priced / price) : 0;
     const total = (amount + throughLine - allocated) / 100;
@@ -182,8 +192,27 @@ function productPrices(q) {
     return total;
   });
 }
-function totals(q) {
-  const itemPrices = productPrices(q);
+
+function estimateItems(q, option) {
+  const items = q.products.map((product, index) => ({ product, index }));
+  const fees = Math.round((Number(q.surveyDelivery || 0) + Number(q.customsCharge || 0)) * 100);
+  if (!option) return { items, itemPrices: allocatePrices(items, fees) };
+
+  const shared = items.filter(({ product }) => !itemOption(product));
+  const alternatives = Object.fromEntries(QUOTE_OPTIONS.map((choice) => [choice, items.filter(({ product }) => itemOption(product) === choice)]));
+  const base = sumPence(shared), a = sumPence(alternatives.A), b = sumPence(alternatives.B);
+  // One common allocation across both options. Each option still includes the whole freight and customs amount.
+  const share = base <= 0 ? 0 : a <= 0 || b <= 0 ? fees : Math.round(fees * base / (base + (a + b) / 2));
+  const sharedPrices = allocatePrices(shared, share), alternativePrices = allocatePrices(alternatives[option], fees - share);
+  const prices = new Map([
+    ...shared.map(({ index }, i) => [index, sharedPrices[i]]),
+    ...alternatives[option].map(({ index }, i) => [index, alternativePrices[i]]),
+  ]);
+  const included = items.filter(({ index }) => prices.has(index));
+  return { items: included, itemPrices: included.map(({ index }) => prices.get(index)) };
+}
+function totals(q, option = issuedOption(q)) {
+  const { items, itemPrices } = estimateItems(q, option || (hasOptions(q) ? 'A' : ''));
   const productNet = r2(itemPrices.reduce((sum, amount) => sum + amount, 0));
   const discount = r2(q.discount);
   const installNet = q.installMode === 'none' ? 0 : r2(q.installLines.filter((l) => l.included).reduce((s, l) => s + r2(l.amount), 0));
@@ -191,7 +220,7 @@ function totals(q) {
   // stay outside it until the client takes them.
   const extras = (q.extras || []).filter((x) => x.kind === 'extra'), extrasNet = r2(extras.reduce((s, x) => s + r2(x.amount), 0));
   const net = r2(productNet - discount + extrasNet + (q.installMode === 'included' ? installNet : 0));
-  return { productNet, discount, itemPrices, extrasNet, installNet, net, units: q.products.reduce((s, p) => s + (Number(p.qty) || 0), 0) };
+  return { productNet, discount, items, itemPrices, extrasNet, installNet, net, units: items.reduce((s, { product }) => s + (Number(product.qty) || 0), 0) };
 }
 // Margin while pricing (audit K3): the team's own costs per line and for installation, never printed. Installation
 // priced separately is still our sale, so it counts here even though it is outside the quote's main total.
@@ -206,7 +235,7 @@ function marginOf(q) {
   const tot = totals(q);
   const sale = r2(tot.net + (q.installMode === 'separate' ? tot.installNet : 0));
   // Survey and delivery are sold (in the net total) and also cost us: freight from the factory, racks, the survey.
-  const base = r2(q.products.reduce((s, p) => s + r2(p.qty * (Number(p.unitCost) || 0)), 0) + (q.installMode === 'none' ? 0 : installCostOf(q)) + (Number(q.deliveryCost) || 0)
+  const base = r2(tot.items.reduce((s, { product }) => s + r2(product.qty * (Number(product.unitCost) || 0)), 0) + (q.installMode === 'none' ? 0 : installCostOf(q)) + (Number(q.deliveryCost) || 0)
     + (q.extras || []).filter((x) => x.kind === 'extra').reduce((s, x) => s + (Number(x.cost) || 0), 0));
   // A reserve for what moves after the survey, the exchange rate on a factory order, transport damage: cost, never shown.
   const reserve = r2((base * (Number(q.contingencyPct) || 0)) / 100), cost = r2(base + reserve);
@@ -307,7 +336,7 @@ function sendPlan(q) {
   if (changed) return { kind: 'revision', last, bump: q.revision.trim() === last.revision };
   return { kind: q.revision.trim() === last.revision ? 'resend' : 'revision', last, bump: false };
 }
-const pdfBase = (q) => `Brick-and-Pane-${q.reference}-rev${q.revision.trim() || '00'}`.replace(/[^\w.-]+/g, '-');
+const pdfBase = (q) => `Brick-and-Pane-${q.reference}-rev${q.revision.trim() || '00'}${hasOptions(q) ? (issuedOption(q) ? `-option-${issuedOption(q)}` : '-comparison') : ''}`.replace(/[^\w.-]+/g, '-');
 // The PDF made in the browser from the estimate on screen (no print dialog, no download and upload again).
 // html2pdf.js 0.14.0 (MIT, html2canvas + jsPDF) is kept in js/vendor and loaded only when a PDF is made: the CRM's
 // CSP runs scripts from this site alone. The pages are images of the estimate, A4, with items kept whole.
@@ -354,7 +383,8 @@ async function resolveMedia(el, forExport = false) {
 }
 function checkMedia(q) {
   if (mediaUploads.has(q.id)) throw new Error(mediaPending());
-  if (q.products.some((p) => p.drawing && p.drawingMm &&
+  const products = isComparison(q) ? q.products : totals(q).items.map(({ product }) => product);
+  if (products.some((p) => p.drawing && p.drawingMm &&
       (Number(p.drawingMm) < 1 || Number(p.drawingMm) > maxPaperWidth(p.drawing) || !Number.isFinite(Number(p.drawingMm))))) {
     throw new Error(t('Check the drawing width in Products so the image fits on A4.', 'Sprawdź szerokość rysunku w Produktach, żeby zmieścił się na A4.'));
   }
@@ -444,9 +474,9 @@ export async function projectQuotes(pid) {
   await flush(); await load();
   return quotes.filter((q) => projectOf(q) === pid).sort((a, b) => b.updatedAt - a.updatedAt).map((q) => {
     // The amount the client was sent, not the one being edited (BP-K-44); changes not sent yet said apart.
-    const tot = totals(q), last = sendsOf(q)[0], working = tot.net;
+    const last = sendsOf(q)[0], working = isComparison(q) ? null : totals(q).net;
     const sent = last ? Number(last.total) : null;
-    return { id: q.id, reference: q.reference, revision: last?.revision || q.revision, total: sent ?? working, unsent: sent != null && Math.abs(sent - working) > 0.5 ? working : null, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
+    return { id: q.id, reference: q.reference, revision: last?.revision || q.revision, total: sent ?? working, unsent: sent != null && working != null && Math.abs(sent - working) > 0.5 ? working : null, status: metaOf(q).status, statusName: statusName(metaOf(q).status), lang: q.docLang };
   });
 }
 // "New quote" on a project card: client, site and openings come along, so nobody types them twice.
@@ -500,7 +530,7 @@ function flush() {
   return chain;
 }
 const later = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 600); };
-function touch(q) { q.updatedAt = Date.now(); dirty.add(q.id); later(); }
+function touch(q) { if (q.issueOption && !issuedOption(q)) delete q.issueOption; q.updatedAt = Date.now(); dirty.add(q.id); later(); }
 addEventListener('pagehide', () => { flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
@@ -586,6 +616,8 @@ function estimateFigures(p, lang) {
 
 function estimate(q) {
   const L = q.docLang, w = words(L), tot = totals(q), ok = payOk(q);
+  const comparison = isComparison(q), chosen = issuedOption(q);
+  const options = comparison ? QUOTE_OPTIONS : [chosen];
   const base = tot.net;
   const amounts = payAmounts(q.payments, base, ok);
   const stages = q.payments.map((s, i) => ({ s, amount: amounts[i] ?? 0 })).filter(({ s }) => (Number(s.percent) || 0) > 0 || s.label.trim());
@@ -595,8 +627,8 @@ function estimate(q) {
   const lines = q.installLines.filter((l) => l.included);
   const showRev = q.revision.trim() !== '' && q.revision.trim() !== '00';
   const legal = [firm.legalEntity.trim() && `${w.legal}: ${firm.legalEntity.trim()}`, firm.companyNo.trim() && `${w.companyNo}: ${firm.companyNo.trim()}`].filter(Boolean);
-  const bank = !!(firm.accountName.trim() || firm.sortCode.trim() || firm.accountNumber.trim());
-  const item = (p, i) => {
+  const bank = !comparison && !!(firm.accountName.trim() || firm.sortCode.trim() || firm.accountNumber.trim());
+  const item = (p, i, price) => {
     const spec = specRows(p, L);
     const meta = [named(FRAMES, p.frame, L), p.system.trim() ? named(KINDS, p.kind, L) : '', size(p.widthMm, p.heightMm, L), p.drawingRef.trim() ? `${w.drawing} ${p.drawingRef.trim()}` : ''].filter(Boolean);
     return `<div class="of-item of-keep">
@@ -608,7 +640,7 @@ function estimate(q) {
         ${spec.length ? `<dl class="of-spec">${spec.map((s) => `<div><dt class="of-label">${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join('')}</dl>` : ''}
         ${p.notes.trim() ? `<p class="of-muted of-small of-gap">${esc(p.notes.trim())}</p>` : ''}
       </div>
-      <div class="of-price"><p class="of-amount">${esc(money(tot.itemPrices[i], L))}</p><p class="of-muted of-small">${p.qty === 1 ? esc(w.each) : `${p.qty} ${L === 'pl' ? 'szt.' : 'units'}`}</p></div>
+      <div class="of-price"><p class="of-amount">${esc(money(price, L))}</p><p class="of-muted of-small">${p.qty === 1 ? esc(w.each) : `${p.qty} ${L === 'pl' ? 'szt.' : 'units'}`}</p></div>
     </div>${estimateFigures(p, L)}`;
   };
   return `<article class="offer" id="offer" lang="${L}">
@@ -626,17 +658,21 @@ function estimate(q) {
       <p class="of-tag">${esc(audienceName(q.audience, L))} · ${esc(scopeName(q, L))}</p>
     </div>
     ${site.length ? `<p class="of-small of-gap"><span class="of-muted">${esc(w.site)}. </span>${esc(site.join(', '))}</p>` : ''}
-    <p class="of-lead">${esc(intro(q, tot))}</p>
+    <p class="of-lead">${esc(comparison ? (L === 'pl' ? 'Porównanie wariantów. Brick & Pane potwierdzi osobno wybraną wycenę i jej warunki płatności.' : 'Comparison of options. Brick & Pane will confirm the selected estimate and its payment terms separately.') : intro(q, tot))}</p>
     <p class="of-muted of-small of-gap">${esc(w.promise[q.audience])}</p>
-    <section class="of-items">${q.products.length ? q.products.map(item).join('') : `<p class="of-empty of-muted no-print">${esc(w.noItems)}</p>`}</section>
-    <section class="of-totals of-keep">
-      ${row(w.products, money(tot.productNet, L))}
-      ${tot.discount ? row(w.discount, `− ${money(Math.abs(tot.discount), L)}`) : ''}
-      ${(q.extras || []).filter((x) => x.kind === 'extra' && (x.label.trim() || x.amount)).map((x) => row(x.label.trim() || w.products, money(x.amount, L))).join('')}
-      ${q.installMode === 'included' ? row(w.installation, tot.installNet === 0 ? w.included : money(tot.installNet, L)) : ''}
-      ${row(w.total, money(tot.net, L), true)}
-      <p class="of-muted of-tiny">${esc(w.sterling)}</p>
-    </section>
+    ${options.map((option) => {
+      const priced = option ? totals(q, option) : tot;
+      return `${option ? `<h3 class="of-gap">${esc(optionName(option, L))}</h3>` : ''}
+      <section class="of-items">${priced.items.length ? priced.items.map(({ product, index }, i) => item(product, index, priced.itemPrices[i])).join('') : `<p class="of-empty of-muted no-print">${esc(w.noItems)}</p>`}</section>
+      ${priced.items.length || !option ? `<section class="of-totals of-keep">
+        ${row(w.products, money(priced.productNet, L))}
+        ${priced.discount ? row(w.discount, `− ${money(Math.abs(priced.discount), L)}`) : ''}
+        ${(q.extras || []).filter((x) => x.kind === 'extra' && (x.label.trim() || x.amount)).map((x) => row(x.label.trim() || w.products, money(x.amount, L))).join('')}
+        ${q.installMode === 'included' ? row(w.installation, priced.installNet === 0 ? w.included : money(priced.installNet, L)) : ''}
+        ${row(w.total, money(priced.net, L), true)}
+        <p class="of-muted of-tiny">${esc(w.sterling)}</p>
+      </section>` : ''}`;
+    }).join('')}
     ${optionsSection(q, w, L)}
     ${q.projectNotes.trim() ? `<p class="of-small of-notes"><span class="of-muted">${esc(w.notes)}. </span>${esc(q.projectNotes.trim())}</p>` : ''}
     ${q.installMode === 'none' ? '' : `<section class="of-sec of-keep">
@@ -659,7 +695,7 @@ function estimate(q) {
       <p class="of-muted of-small of-gap">${esc(q.termsNote.trim() || w.terms)}</p>
       ${showRev ? `<p class="of-muted of-small">${esc(w.revision)} ${esc(q.revision)}</p>` : ''}
     </section>
-    ${stages.length ? `<section class="of-keep of-pay">
+    ${!comparison && stages.length ? `<section class="of-keep of-pay">
       <h3>${esc(w.payment)}</h3>
       <p class="of-muted of-small">${esc(w.basisPlain)}</p>
       ${ok ? '' : `<p class="of-warn of-small">${esc(w.mismatch)}</p>`}
@@ -669,14 +705,14 @@ function estimate(q) {
       ${bank ? `<div><p class="of-label">${esc(w.bank)}</p>${firm.accountName.trim() ? `<p>${esc(firm.accountName.trim())}</p>` : ''}${firm.bankName.trim() ? `<p>${esc(firm.bankName.trim())}</p>` : ''}<p class="of-muted">${esc([firm.sortCode.trim() && `${w.sort} ${firm.sortCode.trim()}`, firm.accountNumber.trim() && `${w.accountNo} ${firm.accountNumber.trim()}`].filter(Boolean).join('  ·  '))}</p><p class="of-muted">${esc(w.payRef)}: ${esc(q.reference)}</p></div>` : ''}
       ${legal.length ? `<div><p class="of-label">${esc(w.supplier)}</p><p>Brick &amp; Pane</p>${legal.map((l) => `<p class="of-muted">${esc(l)}</p>`).join('')}</div>` : ''}
     </section>` : ''}
-    <section class="of-sec of-keep">
+    ${comparison ? '' : `<section class="of-sec of-keep">
       <h3>${esc(w.acceptance)}</h3>
       <p class="of-small of-gap">${esc(w.acceptLine)}</p>
       <div class="of-sign">
         <div><p class="of-label">${esc(w.customer)}</p><p class="of-gap">${esc(q.customerName.trim()) || '&nbsp;'}</p><div class="of-sign-line"></div><p class="of-muted of-small of-gap">${esc(w.signature)}</p></div>
         <div><p class="of-label">Brick &amp; Pane</p><p class="of-gap">${esc(q.preparedBy.trim() || FIRM.name)}</p><div class="of-sign-line"></div><p class="of-muted of-small of-gap">${esc(w.signature)}</p></div>
       </div>
-    </section>
+    </section>`}
     <footer class="of-foot"><span>${esc(firm.replyEmail.trim() || FIRM.email)}</span><span>${esc(firm.phone.trim() || FIRM.phone)}</span><span>${FIRM.web}</span>${q.preparedBy.trim() ? `<span>${esc(w.preparedBy)}: ${esc(q.preparedBy.trim())}</span>` : ''}</footer>
   </article>`;
 }
@@ -695,7 +731,7 @@ function sendPanel(q) {
     : plan.kind === 'resend' ? t(`The same revision ${q.revision} again, with no changes`, `Ta sama rewizja ${q.revision} jeszcze raz, bez zmian`)
     : t(`Revision ${q.revision}, replacing revision ${plan.last.revision} of ${fmtDay(plan.last.sent_on)}`, `Rewizja ${q.revision} w miejsce rewizji ${plan.last.revision} z ${fmtDay(plan.last.sent_on)}`);
   let form = '';
-  if (sendForm?.quoteId === q.id) {
+  if (sendForm?.quoteId === q.id && !isComparison(q)) {
     const f = sendForm.file, nameOk = !f || f.name.toLowerCase().includes(q.reference.toLowerCase());
     form = `<div class="q-sendform q-gap">
       <p><strong>${esc(what)}</strong> · ${esc(money(totals(q).net, q.docLang))}</p>
@@ -703,6 +739,7 @@ function sendPanel(q) {
         <li>${t('Make the PDF the client gets:', 'Zrób PDF, który dostaje klient:')} <button type="button" class="btn btn-sm" data-act="send-make" ${sendForm.busy ? 'disabled' : ''}>${sendForm.making ? t('Making the PDF…', 'Robię PDF…') : t('Make the PDF', 'Zrób PDF')}</button>${f?.made ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-make-open">${t('Look at it', 'Podgląd')}</button>` : ''}<span class="hint">${t('Made from the estimate below. Or print it yourself:', 'Z oferty poniżej. Albo wydrukuj samodzielnie:')}</span> <button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print → Save as PDF', 'Drukuj → Zapisz jako PDF')}</button><span class="hint">${t('File name', 'Nazwa pliku')}: ${esc(pdfBase(q))}.pdf</span></li>
         <li><label class="field q-field"><span class="q-lab">${t('The PDF sent to the client', 'PDF wysłany do klienta')}</span><input type="file" id="q-send-file" accept="application/pdf,.pdf"></label>
           ${f ? `<span class="hint">${t('Chosen', 'Wybrany')}: ${esc(f.name)} (${Math.round(f.size / 1024)} KB)</span>` : ''}
+          ${issuedOption(q) && f && !f.made ? `<label class="q-check"><input type="checkbox" id="q-send-option"><span>${t('This PDF contains only the selected option.', 'Ten PDF zawiera tylko wybrany wariant.')}</span></label>` : ''}
           ${nameOk ? '' : `<label class="q-check"><input type="checkbox" id="q-send-sure"><span>${t(`The file name has no ${q.reference}. It is the PDF of this quote.`, `W nazwie pliku nie ma ${q.reference}. To jest PDF tej oferty.`)}</span></label>`}</li>
         <li><label class="field q-field"><span class="q-lab">${t('Sent to the client on', 'Wysłana do klienta dnia')}</span><input type="date" id="q-send-date" value="${today()}" max="${today()}"></label></li>
       </ol>
@@ -715,12 +752,12 @@ function sendPanel(q) {
   const locked = m.status === 'accepted' && sends.length > 0;
   const openBtn = locked
     ? canSend ? `<button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the saved PDF…', 'Wyślij zapisany PDF…')}</button>` : ''
-    : sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
+    : sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend && !isComparison(q) ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
     ${canSend ? '' : `<p class="hint">${t('Choose the project first (step 01, Client).', 'Najpierw wybierz projekt (krok 01, Klient).')}</p>`}`;
   return `<section class="q-box q-send no-print" id="q-send">
     <div class="q-subrow"><h3 class="q-sub">${t('Sending', 'Wysyłka')}</h3>${statusTag(q)}</div>
     ${pr ? `<p class="q-item-meta">${t('Project', 'Projekt')}: <a href="#/p/${esc(pr.id)}">${esc(pr.ref)} · ${esc(pr.name)}</a></p>` : ''}
-    ${hist}${statusBtns}${openBtn}${form}
+    ${hist}${statusBtns}${openBtn}${isComparison(q) && !locked ? `<p class="hint">${esc(optionRequired())}</p>` : ''}${form}
   </section>`;
 }
 // Above the steps: a sent quote that has changed since must go out as a new revision.
@@ -776,10 +813,22 @@ function mediaFields(p) {
     `<input type="number" min="1" max="${maxPaperWidth(p.drawing)}" step="any" data-b="p:${esc(p.id)}:drawingMm" value="${esc(p.drawingMm || '')}">`,
     t('Enter the original printed width for 1:1. Print at actual size. Leave blank to fit the image to the page.', 'Do skali 1:1 wpisz oryginalną szerokość na papierze. Drukuj w rzeczywistym rozmiarze. Puste pole dopasuje obraz do strony.')) : ''}</div>`;
 }
+function optionChoice(q) {
+  if (!hasOptions(q)) return '';
+  const selected = issuedOption(q);
+  const select = `<select data-b="q:issueOption" data-re>
+    <option value="">${t('Compare both options', 'Porównaj oba warianty')}</option>
+    ${QUOTE_OPTIONS.filter((option) => optionHasItems(q, option)).map((option) => `<option value="${option}" ${option === selected ? 'selected' : ''}>${esc(optionName(option, LANG))}</option>`).join('')}
+  </select>`;
+  return `<div class="q-box no-print">${field(t('Option to issue', 'Wariant do wystawienia'), select,
+    t('Choose the agreed option to issue it and set its payments.', 'Wybierz uzgodniony wariant, aby wystawić ofertę i ustalić raty.'))}</div>`;
+}
+
 function stepProducts(q) {
   const pl = q.docLang === 'pl', L = q.docLang;
   const opts = (list, value) => list.map((x) => `<option value="${x.id}" ${x.id === value ? 'selected' : ''}>${esc(pl ? x.pl : x.en)}</option>`).join('');
   return `${head(t('02 / products', '02 / produkty'), t('What you are pricing', 'Co wyceniasz'), t('Material first, as on the website: aluminium, timber, PVC or timber-aluminium. Then a window, door, slider or facade.', 'Najpierw materiał, jak na stronie: aluminium, drewno, PVC albo drewno z aluminium. Potem okno, drzwi, przesuw albo fasada.'))}
+    ${optionChoice(q)}
     <div class="q-stack">${q.products.map((p, i) => {
       const filled = specRows(p, L).length;
       return `<article class="q-box" data-pid="${esc(p.id)}">
@@ -795,6 +844,10 @@ function stepProducts(q) {
           ${field(t('Code', 'Kod'), text(`p:${p.id}:ref`, p.ref, `W${String(i + 1).padStart(2, '0')}`), t('As on the drawings and the schedule: W01, D01, RL01.', 'Jak na rysunkach i w zestawieniu: W01, D01, RL01.'), 'q-ref')}
           <label class="field q-field q-uw"><span class="q-lab">Uw, W/m²K</span>${num(`p:${p.id}:uw`, p.uw, '')}<span class="hint">${esc(uwLimit(p) ? t(`Part L, existing homes and extensions: up to ${uwLimit(p)}. New homes about 1.2.`, `Part L, istniejące domy i rozbudowy: najwyżej ${uwLimit(p)}. Nowe domy ok. 1,2.`) : t('Curtain walling and shopfronts: check with the system data.', 'Ściany kurtynowe i witryny: według danych systemu.'))}</span><span class="q-warn" data-uw-warn="${esc(p.id)}">${esc(uwWarn(p))}</span></label>
           ${field(t('Where', 'Gdzie'), text(`p:${p.id}:location`, p.location, pl ? 'Elewacja frontowa' : 'Front elevation'))}
+          ${field(t('Included in', 'Zakres wariantu'), `<select data-b="p:${esc(p.id)}:option" data-re>
+            <option value="">${t('Both options', 'Oba warianty')}</option>
+            ${QUOTE_OPTIONS.map((option) => `<option value="${option}" ${option === itemOption(p) ? 'selected' : ''}>${esc(optionName(option, LANG))}</option>`).join('')}
+          </select>`)}
           ${field(t('Material', 'Materiał'), `<select data-b="p:${esc(p.id)}:frame">${opts(FRAMES, p.frame)}</select>`)}
           ${field(t('Type', 'Rodzaj'), `<select data-b="p:${esc(p.id)}:kind">${GROUPS.map((g) => `<optgroup label="${esc(pl ? g.pl : g.en)}">${opts(KINDS.filter((k) => k.group === g.id), p.kind)}</optgroup>`).join('')}</select>`)}
           ${field(t('Name on the quote', 'Nazwa w ofercie'), text(`p:${p.id}:system`, p.system, pl ? 'Zostaw puste, jeśli wystarczy rodzaj' : 'Leave blank to use the product type'), t('Leave blank if the type is enough.', 'Zostaw puste, jeśli wystarczy rodzaj.'), 'wide')}
@@ -882,7 +935,7 @@ function stepTerms(q) {
       ${field(t('Name', 'Nazwa'), text(`pay:${s.id}:label`, s.label, stageName({ ...s, label: '' }, L)))}
       ${field('%', num(`pay:${s.id}:percent`, s.percent))}
       ${field(t('When', 'Kiedy'), text(`pay:${s.id}:trigger`, s.trigger, stageWhen({ ...s, trigger: '' }, L)))}
-      <div class="q-pay-end"><span class="q-pay-amt" data-pay-amt="${i}">${esc(money(amounts[i] ?? 0, L))}</span><button type="button" class="q-icon" data-act="del-stage" aria-label="${t('Remove stage', 'Usuń etap')}" ${q.payments.length <= 1 ? 'disabled' : ''}>${ICON.bin}</button></div>
+      <div class="q-pay-end"><span class="q-pay-amt" data-pay-amt="${i}">${isComparison(q) ? '—' : esc(money(amounts[i] ?? 0, L))}</span><button type="button" class="q-icon" data-act="del-stage" aria-label="${t('Remove stage', 'Usuń etap')}" ${q.payments.length <= 1 ? 'disabled' : ''}>${ICON.bin}</button></div>
     </div>`).join('')}</div>
     <button type="button" class="btn btn-sm btn-ghost q-gap" data-act="add-stage">+ ${t('Add a stage', 'Dodaj etap')}</button>
     <details class="q-firm q-box">
@@ -904,7 +957,8 @@ function stepTerms(q) {
 function summary(q) {
   const tot = totals(q), L = q.docLang;
   const li = (label, value) => `<li><span>${esc(label)}</span><span>${esc(value)}</span></li>`;
-  return `<p class="q-sum-k">${t('TOTAL', 'RAZEM')}</p>
+  if (isComparison(q)) return `<ul class="q-sum-list">${QUOTE_OPTIONS.filter((option) => optionHasItems(q, option)).map((option) => li(optionName(option, LANG), money(totals(q, option).net, L))).join('')}</ul>`;
+  return `<p class="q-sum-k">${issuedOption(q) ? esc(optionName(issuedOption(q), LANG)) : t('TOTAL', 'RAZEM')}</p>
     <p class="q-sum-v">${esc(money(tot.net, L))}</p>
     <ul class="q-sum-list">
       ${li(t('Products', 'Produkty'), money(tot.productNet, L))}
@@ -1123,6 +1177,11 @@ function rfqBox(q) {
 }
 
 // ---------- pages ----------
+function estimateAmount(q) {
+  return isComparison(q) ? QUOTE_OPTIONS.filter((option) => optionHasItems(q, option)).map((option) => `${option} ${money(totals(q, option).net, q.docLang)}`).join(' · ')
+    : money(totals(q).net, q.docLang);
+}
+
 function listPage(nav) {
   const sorted = [...quotes].sort((a, b) => b.updatedAt - a.updatedAt);
   return `<div class="container section-tight q-list-page">
@@ -1133,7 +1192,7 @@ function listPage(nav) {
     <p class="note q-gap">${store.mode === 'demo' ? t('Demo mode: quotes stay in this browser.', 'Tryb demo: oferty zostają w tej przeglądarce.') : t('Saved for the whole team. Nothing is sent on its own: print the quote or save it as PDF.', 'Zapisuje się dla całego zespołu. Nic nie wysyła się samo: wydrukuj ofertę albo zapisz ją jako PDF.')}</p>
     <h2 class="q-sub">${t('Saved', 'Zapisane')}</h2>
     ${sorted.length ? `<ul class="q-list">${sorted.map((q) => { const tot = totals(q); return `<li class="q-item" data-qid="${esc(q.id)}">
-      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = tot.net; const shown = last ? Number(last.total) : working; return `${esc(money(shown, q.docLang))}${last && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
+      <a class="q-item-open" href="#/quotes/${esc(q.id)}"><span class="q-item-head"><span class="q-item-name">${esc(q.customerName.trim() || t('Untitled', 'Bez nazwy'))}</span><span class="q-item-total">${(() => { const last = sendsOf(q)[0], working = tot.net; const shown = last ? Number(last.total) : working; return `${esc(last ? money(shown, q.docLang) : estimateAmount(q))}${last && !isComparison(q) && Math.abs(shown - working) > 0.5 ? ` <span class="q-warn">${esc(t(`changes not sent: ${money(working, q.docLang)}`, `zmiany niewysłane: ${money(working, q.docLang)}`))}</span>` : ''}`; })()}</span></span>
       <span class="q-item-meta">${esc(q.reference)} · ${esc(longDate(q.date, LANG))} · ${esc(scopeShort(q))} · ${q.docLang === 'pl' ? 'PL' : 'EN'}</span>
       <span class="q-item-meta q-item-st">${statusTag(q)}</span></a>
       <div class="btn-row q-gap"><button type="button" class="btn btn-sm btn-ghost" data-act="dup">${t('Duplicate', 'Duplikuj')}</button>${sendsOf(q).length ? `<span class="hint">${t('Sent quotes are kept.', 'Wysłanych ofert się nie usuwa.')}</span>` : pendingDelete === q.id
@@ -1153,10 +1212,9 @@ function reviewWarnings(q) {
 }
 function editorPage(q) {
   const i = STEPS.findIndex((s) => s.id === step);
-  const tot = totals(q);
   const accepted = metaOf(q).status === 'accepted' ? sendsOf(q)[0] : null;
   const body = { client: stepClient, products: stepProducts, install: stepInstall, terms: stepTerms,
-    offer: (x) => accepted ? sendPanel(x) : reviewWarnings(x) + sendPanel(x) + estimate(x) }[step](q);
+    offer: (x) => accepted ? sendPanel(x) : optionChoice(x) + reviewWarnings(x) + sendPanel(x) + estimate(x) }[step](q);
   return `<div class="container-wide section-tight q-desk">
     <div class="q-top no-print">
       <nav class="breadcrumb" aria-label="${t('Breadcrumb', 'Ścieżka')}"><ol><li><a href="#/board">${t('Pipeline', 'Lejek')}</a></li><li><a href="#/quotes">${t('Quotes', 'Oferty')}</a></li><li aria-current="page" id="q-crumb">${esc(q.customerName.trim() || t('New quote', 'Nowa oferta'))}</li></ol></nav>
@@ -1175,7 +1233,7 @@ function editorPage(q) {
     </div>
     <div class="q-foot no-print">
       <button type="button" class="btn btn-sm btn-ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← ${t('Back', 'Wstecz')}</button>
-      <p class="q-foot-total"><small>${t('Total', 'Razem')}</small><strong id="q-total">${esc(money(accepted ? Number(accepted.total) : tot.net, q.docLang))}</strong></p>
+      <p class="q-foot-total"><small>${t('Total', 'Razem')}</small><strong id="q-total">${esc(accepted ? money(Number(accepted.total), q.docLang) : estimateAmount(q))}</strong></p>
       ${accepted ? '' : step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
     </div>
   </div>`;
@@ -1186,11 +1244,11 @@ function live() {
   const q = current(); if (!q || !root) return;
   const tot = totals(q);
   const sum = root.querySelector('#q-sum'); if (sum) sum.innerHTML = summary(q);
-  const total = root.querySelector('#q-total'); if (total) total.textContent = money(tot.net, q.docLang);
+  const total = root.querySelector('#q-total'); if (total) total.textContent = estimateAmount(q);
   const crumb = root.querySelector('#q-crumb'); if (crumb) crumb.textContent = q.customerName.trim() || t('New quote', 'Nowa oferta');
   const ps = root.querySelector('#q-paysum'); if (ps) ps.outerHTML = paySumLine(q);
   const amounts = payAmounts(q.payments, tot.net, payOk(q));
-  $$('[data-pay-amt]', root).forEach((el) => { el.textContent = money(amounts[+el.dataset.payAmt] ?? 0, q.docLang); });
+  $$('[data-pay-amt]', root).forEach((el) => { el.textContent = isComparison(q) ? '—' : money(amounts[+el.dataset.payAmt] ?? 0, q.docLang); });
   const fit = root.querySelector('#q-fit-sum'); if (fit) fit.innerHTML = fitLine(q);
   $$('[data-uw-warn]', root).forEach((el) => { const p = q.products.find((x) => x.id === el.dataset.uwWarn); el.textContent = p ? uwWarn(p) : ''; });
 }
@@ -1224,8 +1282,16 @@ function setValue(el) {
   const [scope, a, b] = el.dataset.b.split(':');
   if (scope === 'firm') { firm[a] = v; firmDirty = true; later(); return; }
   const q = current(); if (!q) return;
-  if (scope === 'q') q[a] = v;
-  else if (scope === 'p') { const p = q.products.find((x) => x.id === a); if (p) p[b] = v; }
+  if (scope === 'q') {
+    q[a] = v;
+    if (a === 'issueOption') { if (!v) delete q.issueOption; sendForm = null; }
+  } else if (scope === 'p') {
+    const p = q.products.find((x) => x.id === a);
+    if (p) {
+      if (b === 'option' && !v) delete p.option;
+      else p[b] = v;
+    }
+  }
   else if (scope === 'il') { const l = q.installLines.find((x) => x.key === a); if (l) l[b] = v; }
   else if (scope === 'pay') { const s = q.payments.find((x) => x.id === a); if (s) s[b] = v; }
   else if (scope === 'x') { const x = (q.extras || []).find((e) => e.id === a); if (x) x[b] = v; }
@@ -1335,7 +1401,7 @@ async function act(btn) {
     case 'lib-save': {
       const p = q.products.find((x) => x.id === pid); if (!p) return;
       const item = JSON.parse(JSON.stringify(p));
-      for (const key of ['id', 'ref', 'location', 'qty', 'showSpec', 'drawing', 'drawingMm', 'drawingRef', 'photo']) delete item[key];
+      for (const key of ['id', 'ref', 'location', 'qty', 'showSpec', 'drawing', 'drawingMm', 'drawingRef', 'photo', 'option']) delete item[key];
       const name = libName(p), lib = libItems().filter((x) => x.name !== name);
       firm.library = [...lib, { ...item, name }].slice(-200); firmDirty = true; later();
       toast(t(`Saved to the library: ${name}.`, `Zapisano w bibliotece: ${name}.`)); const y = scrollY; draw(); scrollTo(0, y); return;
@@ -1387,6 +1453,7 @@ async function sendAct(a, v, q) {
       toast(t(`Status: ${statusName(status)}.`, `Status: ${statusName(status)}.`)); redraw(); return;
     }
     if (a === 'send-open') {
+      if (isComparison(q)) { toast(optionRequired(), { tone: 'error' }); return; }
       const plan = sendPlan(q);
       if (plan.bump) {
         q.revision = nextRevision(plan.last.revision); touch(q);
@@ -1407,7 +1474,7 @@ async function sendAct(a, v, q) {
       return;
     }
     if (a === 'send-make') {
-      if (!sendForm || sendForm.busy) return;
+      if (!sendForm || sendForm.busy || isComparison(q)) return;
       const form = sendForm;
       form.making = true; form.busy = true; form.error = ''; form.file = null; redraw();
       try {
@@ -1436,12 +1503,14 @@ async function sendGo(q, redraw) {
   const fail = (msg) => { f.error = msg; redraw(); root?.querySelector('.q-send-err')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const pid = projectOf(q);
   if (m.status === 'accepted' && sendsOf(q).length) return fail(t('Use the saved PDF for this accepted estimate.', 'Użyj zapisanego PDF zaakceptowanej wyceny.'));
+  if (isComparison(q)) return fail(optionRequired());
   if (!pid) return fail(t('Choose the project first.', 'Najpierw wybierz projekt.'));
   const share = !!root.querySelector('#q-send-share')?.checked; f.share = share;
   // Changed after the form opened: the number must move first, and the PDF be saved again with it.
   if (plan.bump) { q.revision = nextRevision(plan.last.revision); touch(q); return fail(t(`The quote changed, so it is now revision ${q.revision}. Save the PDF again with this number and choose it.`, `Oferta się zmieniła, więc teraz to rewizja ${q.revision}. Zapisz PDF jeszcze raz z tym numerem i wybierz go.`)); }
   try { checkMedia(q); } catch (error) { return fail(error.message); }
   if (!f.file) return fail(t('Choose the PDF you sent to the client.', 'Wybierz PDF wysłany do klienta.'));
+  if (issuedOption(q) && !f.file.made && !root.querySelector('#q-send-option')?.checked) return fail(t('Confirm that the PDF contains only the selected option.', 'Potwierdź, że PDF zawiera tylko wybrany wariant.'));
   if (f.file.made && (f.version !== content(q) || f.revision !== q.revision)) return fail(mediaChanged());
   if (!/\.pdf$/i.test(f.file.name) && f.file.type !== 'application/pdf') return fail(t('This is not a PDF.', 'To nie jest PDF.'));
   if (f.file.size > MAX_PDF) return fail(t('The PDF is over 10 MB.', 'PDF ma ponad 10 MB.'));
