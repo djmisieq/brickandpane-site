@@ -480,9 +480,18 @@ import { captcha } from './captcha.js';
     $('[data-list-close]', drawer).focus();
   };
   const closeList = () => { drawer.close(); };
-  drawer.addEventListener('close', () => { listOpener?.focus?.(); });
-  // A click on the dimmed page beside the panel closes it.
-  drawer.addEventListener('click', (e) => { if (e.target === drawer) closeList(); });
+  drawer.addEventListener('close', () => {
+    const fallback = $('.menu-toggle:not([hidden])');
+    if (listOpener?.getClientRects().length) listOpener.focus();
+    else if (fallback?.getClientRects().length) fallback.focus();
+    else $('.brand')?.focus();
+  });
+  // Clicks on the backdrop target the dialog too. Leave clicks on its padding alone.
+  drawer.addEventListener('click', (e) => {
+    if (e.target !== drawer) return;
+    const rect = drawer.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) closeList();
+  });
   $('[data-list-close]', drawer).addEventListener('click', closeList);
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-list-open]'); if (b) openList('', b); });
   listRows.addEventListener('input', (e) => {
@@ -498,7 +507,8 @@ import { captcha } from './captcha.js';
     const [gone] = list.splice(i, 1);
     writeList(list, 'drawer'); renderList();
     listStatus.textContent = t(`Removed ${gone.ref}.`, `Usunięto ${gone.ref}.`);
-    ($('.list-row input', listRows) || $('[data-list-close]', drawer)).focus();
+    const rows = $$('[data-list-remove]', listRows);
+    (rows[Math.min(i, rows.length - 1)] || $('[data-list-close]', drawer)).focus();
   });
   $('[data-list-share]', drawer).addEventListener('click', async () => {
     const url = new URL(`contact.html?list=${encodeList(readList())}`, location.href).href;
