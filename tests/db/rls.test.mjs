@@ -3025,7 +3025,7 @@ test('Email: what a click changes and its Undo, by the staff role (round 5): con
   await fails("insert into public.mail_contacts (match, kind) values ('z@home.test', 'client')"); await fails("insert into public.tasks (title) values ('x')");
 });
 
-MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227140228_estimate_media.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227140949_estimate_media.sql', import.meta.url), 'utf8'));
 
 test('estimate media: original images can only be uploaded and read by staff', async () => {
   const { db, as, fails } = await setup();
