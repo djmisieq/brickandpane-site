@@ -308,6 +308,28 @@ test('mail views: the order of the list, kept for the queue', async ({ page }) =
   await expect(page.locator('.mx-names').last()).toContainText('Trade News');
 });
 
+test('mail views: filters stay with their queue and search survives a reload', async ({ page }) => {
+  await start(page);
+  const chips = page.locator('.mx-fchip');
+  await setSelect(page, 'kind', 'supplier');
+  await page.keyboard.press('Escape');
+  await expect(chips).toHaveText('Suppliers');
+
+  await page.locator('[data-mx-queue="us"]').click();
+  await expect(chips).toHaveCount(0);
+  await page.locator('[data-mx-queue="loose"]').click();
+  await expect(chips).toHaveText('Suppliers');
+  await page.reload();
+  await expect(page.locator('[data-mx-queue="loose"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(chips).toHaveText('Suppliers');
+
+  await page.locator('#mx-q').fill('glass');
+  await expect(page.locator('[data-mx-queue][aria-pressed="true"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('#mx-q')).toHaveValue('glass');
+  await expect(chips).toHaveText('Suppliers');
+});
+
 test('mail views: a view keeps the queue, filters, groups and order; rename, order, remove with Undo', async ({ page }) => {
   await start(page);
   const rows = page.locator('.mx-li'), names = page.locator('.mx-vw .mx-it'), more = (n) => page.locator('.mx-vw', { hasText: n }).locator('.mx-vw-m');
