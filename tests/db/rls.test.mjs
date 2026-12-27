@@ -3027,6 +3027,65 @@ test('Email: what a click changes and its Undo, by the staff role (round 5): con
 
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227140949_estimate_media.sql', import.meta.url), 'utf8'));
 
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261227192545_crm_estimate_references_and_notes.sql', import.meta.url), 'utf8'));
+
+test('estimate references keep old reservations and retain four-digit serials', async () => {
+  const { db, as, fails } = await setup();
+  try {
+    const { year } = (await db.query("select to_char(now() at time zone 'Europe/London', 'YYYY') as year")).rows[0];
+    await db.query("insert into public.quote_reference_holds (year, n2, held_at) values ($1, 999, now() - interval '1 day')", [year]);
+    await as(S);
+    const allocate = async () => (await db.query('select public.next_quote_reference() as ref')).rows[0].ref;
+    assert.equal(await allocate(), `BP-${year}-1000`);
+    const quoteId = (await db.query("insert into public.quotes (id, reference, data) values (gen_random_uuid(), 'draft', '{}') returning id")).rows[0].id;
+    await db.query("insert into public.quote_sends (quote_id, reference, kind, total, pdf_path, snapshot) values ($1, $2, 'new', 100, 'test.pdf', '{}')", [quoteId, `BP-${year}-1050`]);
+    assert.equal(await allocate(), `BP-${year}-1051`);
+    await as(C);
+    await fails('select public.next_quote_reference()');
+  } finally { await db.close(); }
+});
+
+test('project note removal hides only internal notes and undo restores the original record', async () => {
+  const { db, as, fails } = await setup();
+  try {
+    const { id: pid } = (await db.query("insert into public.projects (name, owner_id) values ('Note test project', $1) returning id", [A])).rows[0];
+    await as(S);
+    const write = async (internal) => (await db.query("insert into public.messages (project_id, author_id, body, internal) values ($1, $2, 'retirable sample', $3) returning id", [pid, S, internal])).rows[0].id;
+    const note = await write(true), message = await write(false);
+    const find = (id) => db.query('select id from public.messages where id = $1', [id]);
+    const remove = 'select public.move_project_note($1, $2)::text as stamp';
+    const restore = 'select public.move_project_note($1, $2, $3::timestamptz)';
+    await fails(remove, [pid, message]);
+    await as(A);
+    await fails(remove, [pid, note]);
+    await as(S);
+    const { stamp } = (await db.query(remove, [pid, note])).rows[0];
+    assert.equal((await find(note)).rows.length, 0);
+    assert.equal((await find(message)).rows.length, 1);
+    assert.deepEqual((await db.query("select id from public.crm_search('retirable')")).rows, [{ id: message }]);
+    assert.equal((await db.query('select public.project_footprint($1) as footprint', [pid])).rows[0].footprint.messages, 1);
+    await fails(restore, [pid, note, '2026-01-01T10:00:00Z']);
+    await db.query(restore, [pid, note, stamp]);
+    assert.deepEqual((await find(note)).rows, [{ id: note }]);
+    await as(A);
+    assert.equal((await find(note)).rows.length, 0);
+  } finally { await db.close(); }
+});
+
+test('a project created from the portal consumes one number and the client cannot choose the reference', async () => {
+  const { db, as } = await setup();
+  try {
+    await as(A);
+    const omitted = (await db.query("insert into public.projects (name, owner_id) values ('Portal project', $1) returning ref", [A])).rows[0].ref;
+    const supplied = (await db.query("insert into public.projects (name, owner_id, ref) values ('Portal project', $1, 'CLIENT-REF') returning ref", [A])).rows[0].ref;
+    assert.match(omitted, /^BP-\d{4}-0001$/);
+    assert.match(supplied, /^BP-\d{4}-0002$/);
+    await as(S);
+    const { ref } = (await db.query("insert into public.projects (name, owner_id) values ('CRM project', $1) returning ref", [S])).rows[0];
+    assert.match(ref, /^BP-\d{4}-0003$/);
+  } finally { await db.close(); }
+});
+
 test('estimate media: original images can only be uploaded and read by staff', async () => {
   const { db, as, fails } = await setup();
   try {

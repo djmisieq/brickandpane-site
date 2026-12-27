@@ -384,7 +384,7 @@ export const store = {
       ...(s.mail || []).filter((m) => !m.dismissed && hit(`${m.subject} ${m.from_name} ${m.from_addr} ${(m.to_addrs || []).join(' ')} ${m.body_text}`)).map((m) => ({ kind: 'mail', id: m.id, project_id: m.project_id, title: m.subject || '(no subject)', snippet: `${m.from_name} · ${m.from_addr} — ${String(m.body_text || '').slice(0, 400)}`, at: m.sent_at })),
       ...s.documents.filter((x) => hit(`${x.title} ${x.version || ''}`)).map((x) => ({ kind: 'document', id: x.id, project_id: x.project_id, title: x.title, snippet: x.kind, at: x.created_at })),
       ...(s.mail || []).flatMap((m) => (m.attachments || []).filter((a) => hit(a.name)).map((a) => ({ kind: 'attachment', id: m.id, project_id: m.project_id, title: a.name, snippet: `${m.subject} · ${m.from_name}`, at: m.sent_at }))),
-      ...s.messages.filter((m) => hit(m.body)).map((m) => ({ kind: 'message', id: m.id, project_id: m.project_id, title: m.internal ? 'Note' : 'Message', snippet: m.body.slice(0, 400), at: m.created_at })),
+      ...s.messages.filter((m) => !m.trashed_at && hit(m.body)).map((m) => ({ kind: 'message', id: m.id, project_id: m.project_id, title: m.internal ? 'Note' : 'Message', snippet: m.body.slice(0, 400), at: m.created_at })),
       ...(s.tasks || []).filter((t) => hit(`${t.title} ${t.note || ''}`)).map((t) => ({ kind: 'task', id: t.id, project_id: t.project_id, title: t.title, snippet: t.note || '', at: t.created_at })),
       ...s.openings.filter((o) => hit(`${o.ref} ${o.system} ${o.notes || ''}`)).map((o) => ({ kind: 'opening', id: o.id, project_id: o.project_id, title: o.ref, snippet: `${o.system} · ${o.width_mm}×${o.height_mm} · ${o.notes || ''}`, at: o.created_at })),
     ].slice(0, 30);
@@ -446,7 +446,14 @@ export const store = {
     if (row) Object.assign(row, p); else { row = { id: uid(), job_title: '', email: '', phone: '', notes: '', ...p, created_at: now() }; s.people.push(row); }
     save(s); return row;
   },
-  async deletePerson(id) { const s = load(); needStaff(s); s.people = (s.people || []).filter((p) => p.id !== id); save(s); },
+  async deletePerson(id) {
+    const s = load(); needStaff(s);
+    if (!(s.people || []).some((p) => p.id === id)) throw new Error('It is not there any more: somebody has removed it. Nothing was changed.');
+    s.people = s.people.filter((p) => p.id !== id);
+    s.projectPeople = (s.projectPeople || []).filter((l) => l.person_id !== id);
+    (s.mail || []).filter((m) => m.person_id === id).forEach((m) => { m.person_id = null; });
+    save(s);
+  },
   async projectCompanies(pid) { const s = load(); needStaff(s); return (s.projectCompanies || []).filter((l) => l.project_id === pid).map((l) => ({ role: l.role, company: (s.companies || []).find((c) => c.id === l.company_id) })).filter((x) => x.company); },
   async linkCompany(pid, companyId, role) {
     const s = load(); needStaff(s); s.projectCompanies ||= [];
@@ -891,7 +898,7 @@ export const store = {
       events: s.events.filter((e) => e.project_id === id && (staff || e.visible_to_client)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((e) => ({ ...e, actor: byId(e.actor_id) })),
       documents: s.documents.filter((d) => d.project_id === id && (staff || d.visible_to_client)).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((d) => ({ ...d, uploader: byId(d.uploaded_by) })),
       approvals: s.approvals.filter((a) => a.project_id === id).map((a) => ({ ...a, actor: byId(a.actor_id) })),
-      messages: s.messages.filter((m) => m.project_id === id && (staff || !m.internal)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => ({ ...m, author: byId(m.author_id) })),
+      messages: s.messages.filter((m) => m.project_id === id && !m.trashed_at && (staff || !m.internal)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => ({ ...m, author: byId(m.author_id) })),
       internal: staff ? s.internal[id] : undefined,
       decisions: staff ? (s.decisions || []).filter((x) => x.project_id === id).map((x) => ({ ...x, recorder: byId(x.recorded_by) })) : [],
       members: s.members.filter((m) => m.project_id === id).map((m) => ({ ...m, user: byId(m.user_id) })),
@@ -995,7 +1002,7 @@ export const store = {
   },
   async watchers(pid) { const s = load(); return (s.watchers || []).filter((w) => w.project_id === pid).map((w) => w.user_id); },
   async watchProject(pid, on = true) { const s = load(); const u = needStaff(s); s.watchers = (s.watchers || []).filter((w) => !(w.project_id === pid && w.user_id === u.id)); if (on) s.watchers.push({ project_id: pid, user_id: u.id }); save(s); },
-  async projectFootprint(id) { const s = load(); needStaff(s); const n = (k, f = (x) => x.project_id === id) => (s[k] || []).filter(f).length; const out = { documents: n('documents'), messages: n('messages'), emails: n('mail'), tasks: n('tasks'), instalments: n('payments'), openings: n('openings') }; Object.keys(out).forEach((k) => { if (!out[k]) delete out[k]; }); return out; },
+  async projectFootprint(id) { const s = load(); needStaff(s); const n = (k, f = (x) => x.project_id === id) => (s[k] || []).filter(f).length; const out = { documents: n('documents'), messages: n('messages', (m) => m.project_id === id && !m.trashed_at), emails: n('mail'), tasks: n('tasks'), instalments: n('payments'), openings: n('openings') }; Object.keys(out).forEach((k) => { if (!out[k]) delete out[k]; }); return out; },
   async withdrawQuoteOffer(id, reason, backTo = null, unpaid = 'keep') { await store.withdrawQuoteDoc(id, reason); const s = load(); const d = s.documents.find((x) => x.id === id); const p = s.projects.find((x) => x.id === d?.project_id); if (p && backTo && ['quote_issued', 'accepted'].includes(p.stage)) { p.stage = backTo; p.stage_changed_at = now(); } if (p && unpaid === 'delete') s.payments = (s.payments || []).filter((x) => x.project_id !== p.id || x.paid_at); save(s); },
   async clientAddOpenings(pid, rows) { const s = load(); const p = s.projects.find((x) => x.id === pid); if (!p) throw new Error('Project not found.'); if (['closed', 'completed'].includes(p.stage)) throw new Error('This project is closed: start a new one.'); rows.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'lift-slide', material: o.material || '', width_mm: +o.width_mm || null, height_mm: +o.height_mm || null, config: o.config || '', glazing: o.glazing || '', qty: +o.qty || 1, notes: o.notes || '', added_at: now() })); save(s); return rows.length; },
   async withdrawQuoteDoc(id, reason) { const s = load(); needStaff(s); if (String(reason || '').trim().length < 3) throw new Error('Say why the quotation is withdrawn.'); const d = s.documents.find((x) => x.id === id && x.kind === 'quote' && x.approval === 'pending'); if (!d) throw new Error('Only a quotation still waiting for the client can be withdrawn.'); d.superseded_at = now(); d.withdrawn_reason = String(reason).trim(); save(s); },
@@ -1037,13 +1044,24 @@ export const store = {
     const s = load(); const u = need(s);
     if (!canSee(s, u, pid)) throw new Error('Project not found.');
     const isInternal = u.role === 'staff' && internal;
-    s.messages.push({ id: uid(), project_id: pid, author_id: u.id, body, internal: isInternal, created_at: now() });
+    const id = uid();
+    s.messages.push({ id, project_id: pid, author_id: u.id, body, internal: isInternal, created_at: now() });
     const p = s.projects.find((x) => x.id === pid); p.updated_at = now();
     if (!isInternal) (u.role === 'staff' ? notifyMembers : notifyStaff)(s, pid, 'message', `${u.role === 'staff' ? 'New message' : 'Client message'}: ${p.name}`, body.slice(0, 200));
     // on_internal_mention (0050): "@Kate" in an internal note reaches Kate.
     if (isInternal) s.users.filter((x) => x.role === 'staff' && x.id !== u.id && x.full_name && new RegExp(`(^|[^\\w])@${x.full_name.split(' ')[0].replace(/[^\w]/g, '')}(\\W|$)`, 'i').test(body))
       .forEach((x) => note(s, x.id, pid, 'mention', `You were mentioned: ${p.ref} · ${p.name}`, body.slice(0, 200)));
     save(s);
+    return id;
+  },
+
+  async moveProjectNote(pid, noteId, restoreFrom = null) {
+    const s = load(); needStaff(s);
+    const note = s.messages.find((m) => m.project_id === pid && m.id === noteId && m.internal);
+    if (!note || (note.trashed_at || null) !== restoreFrom) throw new Error('Note status changed. Refresh the project.');
+    note.trashed_at = restoreFrom ? null : now();
+    save(s);
+    return note.trashed_at;
   },
 
   async uploadFiles(pid, files, meta = {}) {

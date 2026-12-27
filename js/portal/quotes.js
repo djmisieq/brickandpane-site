@@ -463,8 +463,7 @@ export async function newQuoteFor(d, crm = null) {
     audience: c?.account_type === 'homeowner' ? 'home' : c?.account_type === 'developer' ? 'developer' : 'architect',
     products: (d.openings || []).map((o) => ({ ...newProduct(), kind: KIND_OF[o.system] || 'casement', ref: o.ref || '', widthMm: o.width_mm ? String(o.width_mm) : '', heightMm: o.height_mm ? String(o.height_mm) : '', qty: Number(o.qty) || 1, notes: o.notes || '' })),
   });
-  await store.saveQuote(q);
-  quotes.unshift(q);
+  await saveNewQuote(q);
   return q.id;
 }
 
@@ -759,7 +758,7 @@ function stepClient(q) {
       ${field(t('Revision', 'Rewizja'), text('q:revision', q.revision), t('00 is not printed on the quote.', '00 nie drukuje się na ofercie.'))}
       ${field(t('Date', 'Data'), text('q:date', q.date, '', 'date'))}
       ${field(t('Valid until', 'Ważna do'), text('q:validUntil', q.validUntil, '', 'date'))}
-      <div class="wide"><button type="button" class="btn btn-sm btn-ghost" data-act="valid30">${t('Set validity to 30 days', 'Ustaw ważność na 30 dni')}</button></div>
+      <div class="wide btn-row"><button type="button" class="btn btn-sm btn-ghost" data-act="copy-reference">${t('Copy estimate number', 'Skopiuj numer oferty')}</button><button type="button" class="btn btn-sm btn-ghost" data-act="valid30">${t('Set validity to 30 days', 'Ustaw ważność na 30 dni')}</button></div>
       ${field(t('Note just for you', 'Notatka tylko dla Ciebie'), area('q:internalNote', q.internalNote, t('For example: call after 5 pm', 'Na przykład: dzwonić po 17')), t('It never goes into the quote or the printout.', 'Nie trafia do oferty ani na wydruk.'), 'wide')}
     </div>`;
 }
@@ -1130,7 +1129,7 @@ function listPage(nav) {
     <div class="dash-head"><div><span class="eyebrow">${t('Internal', 'Wewnętrzne')}</span><h1 class="app-h1">${t('Quotes', 'Oferty')}</h1></div></div>
     <div class="board-tools">${nav}</div>
     <p class="q-intro">${t('The same offer as on the website. Aluminium, timber, PVC or timber-aluminium. The client sees the system on every line and one total. Empty fields are left out.', 'Ta sama oferta co na stronie. Aluminium, drewno, PVC albo drewno z aluminium na zewnątrz. Klient widzi system przy każdej pozycji i jedną sumę. Puste pola nie wchodzą.')}</p>
-    <div class="btn-row"><button type="button" class="btn" data-act="new">+ ${t('New quote', 'Nowa oferta')}</button><button type="button" class="btn btn-ghost" data-act="sample">${t('See an example', 'Zobacz na przykładzie')}</button></div>
+    <div class="btn-row"><button type="button" class="btn" data-act="new">+ ${t('New quote', 'Nowa oferta')}</button><button type="button" class="btn btn-ghost" data-act="word-number">${t('Reserve a number for Word', 'Zarezerwuj numer do Worda')}</button><button type="button" class="btn btn-ghost" data-act="sample">${t('See an example', 'Zobacz na przykładzie')}</button></div>
     <p class="note q-gap">${store.mode === 'demo' ? t('Demo mode: quotes stay in this browser.', 'Tryb demo: oferty zostają w tej przeglądarce.') : t('Saved for the whole team. Nothing is sent on its own: print the quote or save it as PDF.', 'Zapisuje się dla całego zespołu. Nic nie wysyła się samo: wydrukuj ofertę albo zapisz ją jako PDF.')}</p>
     <h2 class="q-sub">${t('Saved', 'Zapisane')}</h2>
     ${sorted.length ? `<ul class="q-list">${sorted.map((q) => { const tot = totals(q); return `<li class="q-item" data-qid="${esc(q.id)}">
@@ -1235,8 +1234,19 @@ function setValue(el) {
 
 async function act(btn) {
   const a = btn.dataset.act, v = btn.dataset.v;
-  if (['new', 'sample', 'dup', 'del-ask', 'del-yes', 'del-no'].includes(a)) return listAct(a, btn);
+  if (['new', 'word-number', 'sample', 'dup', 'del-ask', 'del-yes', 'del-no'].includes(a)) return listAct(a, btn);
   const q = current(); if (!q) return;
+  if (a === 'copy-reference') {
+    try {
+      await navigator.clipboard.writeText(q.reference);
+      toast(t('Estimate number copied.', 'Skopiowano numer oferty.'), { tone: 'ok' });
+    } catch {
+      const input = root.querySelector('[data-b="q:reference"]');
+      input?.focus(); input?.select();
+      toast(t('The number is selected. Copy it from the field.', 'Numer jest zaznaczony. Skopiuj go z pola.'));
+    }
+    return;
+  }
   if (/^(send|st)-/.test(a)) return sendAct(a, v, q);
   if (a === 'cost-pick') { costPick = v; const y = scrollY; draw(); scrollTo(0, y); return; }
   if (a === 'cost-spread' || a === 'cost-price') {
@@ -1478,26 +1488,34 @@ async function toProject(q, pid, file, tot) {
   // The stage is not moved here: it moves when an email with this PDF goes to the client (the price rule, 0083).
 }
 
-// ERP audit 28.11.2026: the number comes from the database (all quotations, two people at once); the browser's guess
-// stays for the demo and when the database cannot answer.
-const serverRef = async (guess) => (store.nextQuoteReference ? store.nextQuoteReference().catch(() => guess) : guess);
+async function saveNewQuote(q) {
+  if (store.nextQuoteReference) {
+    const ref = await store.nextQuoteReference();
+    if (!ref) throw new Error(t('Could not reserve an estimate number. Try again.', 'Nie udało się zarezerwować numeru oferty. Spróbuj ponownie.'));
+    q.reference = ref;
+  }
+  await store.saveQuote(q);
+  quotes.unshift(q);
+}
+
 async function listAct(a, btn) {
   const id = btn.closest('[data-qid]')?.dataset.qid;
+  if (btn.disabled) return;
+  btn.disabled = true;
   try {
-    if (a === 'new' || a === 'sample') {
+    if (a === 'new' || a === 'word-number' || a === 'sample') {
       const q = a === 'sample' ? sampleQuote(quotes, firm) : newQuote(quotes, firm);
-      q.reference = await serverRef(q.reference);
-      await store.saveQuote(q);
-      quotes.unshift(q);
+      await saveNewQuote(q);
       location.hash = `#/quotes/${q.id}`;
+      if (a === 'word-number') toast(t(`Reserved ${q.reference} in a draft. Copy the number to your Word estimate.`, `Zarezerwowano ${q.reference} w szkicu. Skopiuj numer do oferty w Wordzie.`), { tone: 'ok' });
       return;
     }
     if (a === 'dup') {
       const src = quotes.find((q) => q.id === id); if (!src) return;
       const copy = JSON.parse(JSON.stringify(src));
-      Object.assign(copy, { id: uid(), reference: await serverRef(nextRef(quotes)), revision: '00', updatedAt: Date.now() });
+      Object.assign(copy, { id: uid(), reference: nextRef(quotes), revision: '00', updatedAt: Date.now() });
       copy.products.forEach((p) => { p.id = uid(); }); copy.payments.forEach((s) => { s.id = uid(); });
-      await store.saveQuote(copy); quotes.unshift(copy);
+      await saveNewQuote(copy);
       // A copy is a separate quote (say, timber beside aluminium), on the same project, with its own number.
       toast(t(`Copied as ${copy.reference}.`, `Skopiowano jako ${copy.reference}.`));
     }
@@ -1510,7 +1528,8 @@ async function listAct(a, btn) {
       toast(t('Quote deleted.', 'Oferta usunięta.'));
     }
     root.innerHTML = listPage(root.dataset.nav || '');
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message, { tone: 'error' }); }
+  finally { btn.disabled = false; }
 }
 
 function bind(app) {

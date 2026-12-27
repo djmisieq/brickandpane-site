@@ -325,7 +325,7 @@ export const store = {
   },
   async deleteCompany(id) { ok(await sb.from('companies').delete().eq('id', id)); forget('companies', 'people'); emit(); },
   async savePerson({ id = null, ...p }) { const row = id ? ok(await sb.from('people').update(p).eq('id', id).select().single()) : ok(await sb.from('people').insert(p).select().single()); forget('companies', 'people'); emit(); return row; },
-  async deletePerson(id) { ok(await sb.from('people').delete().eq('id', id)); forget('companies', 'people'); emit(); },
+  async deletePerson(id) { there(ok(await sb.from('people').delete().eq('id', id).select('id'))); forget('companies', 'people'); emit(); },
   async projectCompanies(pid) { return (ok(await sb.from('project_companies').select('role, company:companies(*)').eq('project_id', pid)) || []).filter((x) => x.company); },
   // Linking twice is not an error (BP-R4-17: 409 duplicate key when the supplier was linked a second time).
   async linkCompany(pid, companyId, role) { const { error } = await sb.from('project_companies').insert({ project_id: pid, company_id: companyId, role }); if (error && error.code !== '23505') throw error; emit(); },
@@ -684,8 +684,15 @@ export const store = {
 
   async addMessage(pid, body, internal = false) {
     const { data: { user } } = await authUser();
-    ok(await sb.from('messages').insert({ project_id: pid, author_id: user.id, body, internal }));
+    const row = ok(await sb.from('messages').insert({ project_id: pid, author_id: user.id, body, internal }).select('id').single());
     emit(); // shows the message even when realtime is blocked
+    return row.id;
+  },
+
+  async moveProjectNote(pid, noteId, restoreFrom = null) {
+    const stamp = ok(await sb.rpc('move_project_note', { pid, note_id: noteId, restore_from: restoreFrom }));
+    emit();
+    return stamp;
   },
 
   async uploadFiles(pid, files, meta = {}) {

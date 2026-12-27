@@ -6,6 +6,7 @@ import { noImport, keepImport, esc, stageBadge, $, $$, toast, softDelete } from 
 import { route } from './ui.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
+import { askText } from './flows.js';
 
 export const KINDS = { architect: 'Architect', contractor: 'Contractor', developer: 'Developer', supplier: 'Supplier', homeowner: 'Homeowner', other: 'Other' };
 export const ROLES = { client: 'Client', architect: 'Architect', contractor: 'Contractor', developer: 'Developer', supplier: 'Supplier', other: 'Other' };
@@ -71,7 +72,7 @@ const domain = (v) => { const m = String(v || '').toLowerCase().replace(/^https?
 let peopleQ = '';
 export async function peopleView(app, nav) {
   document.title = `${tr('People')} | CRM`;
-  const [people, cos] = await Promise.all([store.listPeople(), store.listCompanies().catch(() => [])]);
+  let [people, cos] = await Promise.all([store.listPeople(), store.listCompanies().catch(() => [])]);
   const person = people.find((p) => p.id === route().id);
   if (person) {
     peopleQ = person.full_name;
@@ -82,7 +83,7 @@ export async function peopleView(app, nav) {
   const draw = () => {
     const words = fold(peopleQ).split(/\s+/).filter(Boolean);
     const shown = people.filter((p) => { const hay = fold([p.full_name, p.email, p.phone, p.job_title, coOf.get(p.company_id)?.name].join(' ')); return words.every((w) => hay.includes(w)); });
-    $('[data-people-list]', app).innerHTML = shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Name')}</th><th scope="col">${tr('Company')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>${shown.slice(0, 500).map((p) => { const c = coOf.get(p.company_id); return `<tr><th scope="row">${c ? `<a href="#/company/${esc(c.id)}">${esc(p.full_name)}</a>` : esc(p.full_name)}${p.job_title ? ` <span class="note">${esc(p.job_title)}</span>` : ''}</th><td>${c ? `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a>` : '<span class="note">—</span>'}</td><td>${[p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ''].filter(Boolean).join(' · ') || '<span class="note">—</span>'}</td></tr>`; }).join('')}</tbody></table>${shown.length > 500 ? `<p class="hint">${tr('The first 500 are listed: type more to narrow it down.')}</p>` : ''}` : `<p class="note">${tr(people.length ? 'Nobody matches.' : 'No people yet. They are added on a company or a project.')}</p>`;
+    $('[data-people-list]', app).innerHTML = shown.length ? `<table class="dash-table co-table"><thead><tr><th scope="col">${tr('Name')}</th><th scope="col">${tr('Company')}</th><th scope="col">${tr('Contact')}</th></tr></thead><tbody>${shown.slice(0, 500).map((p) => { const c = coOf.get(p.company_id); return `<tr data-person-row="${esc(p.id)}"><th scope="row">${c ? `<a href="#/company/${esc(c.id)}">${esc(p.full_name)}</a>` : esc(p.full_name)}${p.job_title ? ` <span class="note">${esc(p.job_title)}</span>` : ''}</th><td>${c ? `<a href="#/company/${esc(c.id)}">${esc(c.name)}</a>` : '<span class="note">—</span>'}</td><td>${[p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ''].filter(Boolean).join(' · ') || '<span class="note">—</span>'} <button type="button" class="btn btn-sm btn-ghost" data-remove-person>${tr('Remove person')}</button></td></tr>`; }).join('')}</tbody></table>${shown.length > 500 ? `<p class="hint">${tr('The first 500 are listed: type more to narrow it down.')}</p>` : ''}` : `<p class="note">${tr(people.length ? 'Nobody matches.' : 'No people yet. They are added on a company or a project.')}</p>`;
     $('[data-people-n]', app).textContent = peopleQ ? tr('{n} of {all}', { n: shown.length, all: people.length }) : String(people.length);
   };
   app.innerHTML = `<div class="container-wide section-tight" id="people">
@@ -91,6 +92,23 @@ export async function peopleView(app, nav) {
     <div data-people-list></div></div>`;
   draw();
   $('#pp-q', app).addEventListener('input', (e) => { peopleQ = e.target.value; draw(); });
+  const list = $('[data-people-list]', app);
+  list.addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-remove-person]');
+    if (!button) return;
+    const row = button.closest('[data-person-row]');
+    const person = people.find((p) => p.id === row.dataset.personRow);
+    if (!person || row.dataset.deleting) return;
+    const confirmed = await askText(tr('Remove {name} from the CRM?', { name: person.full_name }), [], {
+      text: false, note: tr('This removes the contact and its links to projects.'),
+    });
+    if (!confirmed) { button.focus(); return; }
+    await softDelete(row, tr('Person removed.'), async () => {
+      await store.deletePerson(person.id);
+      people = people.filter((p) => p.id !== person.id);
+      if (list.isConnected) { draw(); $('#pp-q', app).focus({ preventScroll: true }); }
+    });
+  });
 }
 
 export function duplicates(list, people = []) {

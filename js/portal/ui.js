@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { store } from './store.js';
 import {
   STAGES, PHASES, DOC_KINDS, SYSTEMS, MATERIALS, stage, stageIndex, stageLabel, stageText, clientNextFresh, docTitle, noImport, noteTitle, noteBody, tracker, esc, fmtDate, fmtDay, ago, fmtSize,
-  stageBadge, courtLabel, estimatePanel, $, $$, toast, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, documentTotal,
+  stageBadge, courtLabel, estimatePanel, $, $$, toast, softDelete, MEMBER_ROLES, decisionLabels, CHANGE_STATUS, fmtGBP, documentTotal,
 } from './core.js';
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
@@ -351,6 +351,9 @@ export function changesPanel(d, viewer, user) {
     </form>`;
 }
 
+export const removeNoteButton = (id) => `<button type="button" class="btn btn-sm btn-ghost" data-remove-note="${esc(id)}">${tr('Remove note')}</button>`;
+export const undoAddedNote = (pid, id) => () => softDelete(null, tr('Undone.'), () => store.moveProjectNote(pid, id));
+
 export function messagesPanel(d, user) {
   const staff = user.role === 'staff';
   return `
@@ -358,6 +361,7 @@ export function messagesPanel(d, user) {
       <li class="msg ${m.author_id === user.id ? 'is-mine' : ''} ${m.internal ? 'is-internal' : ''}">
         <span class="msg-meta">${esc(m.author?.full_name || '')}${m.author?.role === 'staff' ? ' · Brick &amp; Pane' : ''} · ${fmtDate(m.created_at, true)}${m.internal ? ` · <span class="tag">${tr('internal note — client can’t see this')}</span>` : ''}</span>
         <div class="msg-body">${esc(m.body).replace(/\n/g, '<br>')}</div>
+        ${staff && m.internal ? removeNoteButton(m.id) : ''}
       </li>`).join('') : `<li class="note">${tr('No messages yet. Ask anything here instead of phoning: the whole team sees it.')}</li>`}
     </ol>
     <form class="composer" data-message data-mode="${staff ? 'internal' : 'client'}">
@@ -391,6 +395,13 @@ const composerDrafts = new Map();
 // Wires the shared panels. `refresh` re-renders after a change.
 export function bindDetail(root, d, refresh) {
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
+  $$('[data-remove-note]', root).forEach((b) => b.addEventListener('click', () => {
+    const pid = d.project.id, id = b.dataset.removeNote;
+    let removedAt;
+    softDelete(b.closest('li'), tr('Note removed.'), async () => {
+      removedAt = await store.moveProjectNote(pid, id);
+    }, () => store.moveProjectNote(pid, id, removedAt));
+  }));
   const people = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').sort((a, b) => (b.role === 'client') - (a.role === 'client')).map((m) => m.user.full_name || m.user.email).concat(d.contactNames || []).filter((x, i, all) => x && all.indexOf(x) === i);
   const bindRecord = (el) => $$('[data-record]', el).forEach((b) => b.addEventListener('click', () => askDecision({ what: b.dataset.record, kind: b.dataset.recordKind, id: b.dataset.recordId, title: b.dataset.recordTitle, people })));
   // The handover record (BP-R4-20): what the client said about it, recorded by the team (0092).
@@ -514,14 +525,14 @@ export function bindDetail(root, d, refresh) {
     const btn = $('button[type=submit]', f); if (btn?.disabled) return; const label = btn?.textContent; if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = tr('Sending…'); }
     try {
       const sentMode = internal ? 'internal' : 'client';
-      await store.addMessage(d.project.id, body, internal);
+      const id = await store.addMessage(d.project.id, body, internal);
       // A new draft may already be underway while the save completes.
       if (draft[sentMode].trim() === body) draft[sentMode] = '';
       if (f.dataset.mode === sentMode && f.body.value.trim() === body) f.body.value = '';
       composerDrafts.set(d.project.id, draft);
       const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => m.user.full_name || m.user.email).filter(Boolean);
       const staffSide = !!$('input[name="mode"]', f) || d.viewer === 'staff';
-      toast(internal ? tr('Internal note saved. Only the team sees it.') : staffSide ? (clients.length ? tr('Sent to: {who}.', { who: clients.join(', ') }) : tr('Saved: the client sees it once they have an account.')) : tr('Sent to: {who}.', { who: d.project.assignee?.full_name || 'Brick & Pane' }), { tone: 'ok' });
+      toast(internal ? tr('Internal note saved. Only the team sees it.') : staffSide ? (clients.length ? tr('Sent to: {who}.', { who: clients.join(', ') }) : tr('Saved: the client sees it once they have an account.')) : tr('Sent to: {who}.', { who: d.project.assignee?.full_name || 'Brick & Pane' }), { tone: 'ok', undo: internal && id ? undoAddedNote(d.project.id, id) : null });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (label && (f.dataset.mode === 'internal') === internal) btn.textContent = label; } }
   });
