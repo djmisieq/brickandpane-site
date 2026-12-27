@@ -188,6 +188,12 @@ const PL = {
   // stage labels
   'Received': 'Przyjęty',
   'Technical review': 'Weryfikacja techniczna',
+  'Review and questions': 'Weryfikacja i pytania',
+  'Estimate issued': 'Wycena gotowa',
+  'Your estimate is ready': 'Twoja wycena jest gotowa',
+  'Survey and drawings': 'Pomiar i rysunki',
+  'Delivery or installation': 'Dostawa lub montaż',
+  'Handover and completion': 'Odbiór i zakończenie',
   'Questions for you': 'Pytania do Ciebie',
   'Quote issued': 'Oferta wysłana',
   'Order confirmed': 'Zamówienie potwierdzone',

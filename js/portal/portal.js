@@ -70,7 +70,7 @@ async function dashboard(app = page) {
       <div class="pcard-top"><span class="pcard-ref">${esc(p.ref)}</span>${stageBadge(p.stage, aud)}</div>
       <h3 class="pcard-name">${esc(p.name)}</h3>
       <p class="pcard-loc">${esc(p.location)}</p>
-      ${home ? tracker(p.stage) : progressBar(p.stage)}
+      ${home && !['closed', 'on_hold'].includes(p.stage) ? tracker(p.stage) : progressBar(p.stage, true)}
       <p class="pcard-next">${stage(p.stage).court === 'you' ? `<strong>${tr('Your action:')}</strong> ` : ''}${esc(quoteByEmail(p, quoted) ? tr(QUOTE_BY_EMAIL) : clientNext(p, aud))}</p>
       <div class="pcard-foot"><span>${courtLabel(p.stage)}</span></div>
     </a>`;
