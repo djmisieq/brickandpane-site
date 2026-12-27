@@ -614,7 +614,10 @@ function sendPanel(q) {
     </div>`;
   }
   const canSend = projectOf(q);
-  const openBtn = sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
+  const locked = m.status === 'accepted' && sends.length > 0;
+  const openBtn = locked
+    ? canSend ? `<button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the saved PDF…', 'Wyślij zapisany PDF…')}</button>` : ''
+    : sendForm?.quoteId === q.id ? '' : `<div class="btn-row q-gap"><button type="button" class="btn btn-sm" data-act="send-open" ${canSend ? '' : 'disabled'}>${sends.length ? t('Send again or send a revision…', 'Wyślij ponownie albo rewizję…') : t('Send to the client…', 'Wyślij do klienta…')}</button>${sends.length && projectOf(q) ? ` <button type="button" class="btn btn-sm btn-ghost" data-act="send-mail">${t('Email the PDF to the client…', 'Wyślij PDF mailem do klienta…')}</button>` : ''}</div>
     ${canSend ? '' : `<p class="hint">${t('Choose the project first (step 01, Client).', 'Najpierw wybierz projekt (krok 01, Klient).')}</p>`}`;
   return `<section class="q-box q-send no-print" id="q-send">
     <div class="q-subrow"><h3 class="q-sub">${t('Sending', 'Wysyłka')}</h3>${statusTag(q)}</div>
@@ -1040,27 +1043,29 @@ function reviewWarnings(q) {
 function editorPage(q) {
   const i = STEPS.findIndex((s) => s.id === step);
   const tot = totals(q);
-  const body = { client: stepClient, products: stepProducts, install: stepInstall, terms: stepTerms, offer: (x) => reviewWarnings(x) + sendPanel(x) + estimate(x) }[step](q);
+  const accepted = metaOf(q).status === 'accepted' ? sendsOf(q)[0] : null;
+  const body = { client: stepClient, products: stepProducts, install: stepInstall, terms: stepTerms,
+    offer: (x) => accepted ? sendPanel(x) : reviewWarnings(x) + sendPanel(x) + estimate(x) }[step](q);
   return `<div class="container-wide section-tight q-desk">
     <div class="q-top no-print">
       <nav class="breadcrumb" aria-label="${t('Breadcrumb', 'Ścieżka')}"><ol><li><a href="#/board">${t('Pipeline', 'Lejek')}</a></li><li><a href="#/quotes">${t('Quotes', 'Oferty')}</a></li><li aria-current="page" id="q-crumb">${esc(q.customerName.trim() || t('New quote', 'Nowa oferta'))}</li></ol></nav>
       <div class="btn-row">
         <div class="seg q-lang" role="group" aria-label="${t('Language of the quote for the client', 'Język oferty dla klienta')}">${['en', 'pl'].map((l) => `<button type="button" data-act="lang" data-v="${l}" aria-pressed="${q.docLang === l}" class="${q.docLang === l ? 'is-on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
-        <button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>
-        <button type="button" class="btn btn-sm btn-ghost" data-act="word">${t('Download Word', 'Pobierz Word')}</button>
+        ${accepted ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-act="word">${t('Download Word', 'Pobierz Word')}</button>`}
       </div>
     </div>
-    ${changedNote(q)}
+    ${accepted ? '' : changedNote(q)}
     ${metaOf(q).status === 'accepted' ? `<div class="callout q-locked-note no-print" data-qid="${esc(q.id)}"><p>${t('The client accepted this quotation, so it no longer changes: it is the contract. For a revision, make a copy.', 'Klient zaakceptował tę ofertę, więc już się nie zmienia: to umowa. Na rewizję zrób kopię.')}</p><button type="button" class="btn btn-sm" data-act="dup">${t('Make a copy', 'Zrób kopię')}</button></div>` : ''}
     <div class="q-frame${step === 'offer' ? ' is-offer' : ''}">
       <nav class="q-steps no-print" aria-label="${t('Quote steps', 'Kroki oferty')}">${STEPS.map((s, n) => `<button type="button" class="q-step" data-act="step" data-v="${s.id}" ${s.id === step ? 'aria-current="step"' : ''}><span>${String(n + 1).padStart(2, '0')}</span>${t(s.en, s.pl)}</button>`).join('')}</nav>
       <div class="q-main">${metaOf(q).status === 'accepted' && step !== 'offer' ? `<fieldset class="q-locked" disabled>${body}</fieldset>` : body}</div>
-      ${step === 'offer' ? '' : `<aside class="q-aside no-print" id="q-sum">${summary(q)}</aside>`}
+      ${accepted || step === 'offer' ? '' : `<aside class="q-aside no-print" id="q-sum">${summary(q)}</aside>`}
     </div>
     <div class="q-foot no-print">
       <button type="button" class="btn btn-sm btn-ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← ${t('Back', 'Wstecz')}</button>
-      <p class="q-foot-total"><small>${t('Total', 'Razem')}</small><strong id="q-total">${esc(money(tot.net, q.docLang))}</strong></p>
-      ${step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
+      <p class="q-foot-total"><small>${t('Total', 'Razem')}</small><strong id="q-total">${esc(money(accepted ? Number(accepted.total) : tot.net, q.docLang))}</strong></p>
+      ${accepted ? '' : step === 'offer' ? `<button type="button" class="btn btn-sm" data-act="print">${ICON.print}${t('Print', 'Drukuj')}</button>` : `<button type="button" class="btn btn-sm" data-act="next">${t('Next', 'Dalej')} →</button>`}
     </div>
   </div>`;
 }
@@ -1275,6 +1280,7 @@ async function sendGo(q, redraw) {
   const m = metaOf(q), plan = sendPlan(q);
   const fail = (msg) => { f.error = msg; redraw(); root?.querySelector('.q-send-err')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const pid = projectOf(q);
+  if (m.status === 'accepted' && sendsOf(q).length) return fail(t('Use the saved PDF for this accepted estimate.', 'Użyj zapisanego PDF zaakceptowanej wyceny.'));
   if (!pid) return fail(t('Choose the project first.', 'Najpierw wybierz projekt.'));
   const share = !!root.querySelector('#q-send-share')?.checked; f.share = share;
   // Changed after the form opened: the number must move first, and the PDF be saved again with it.
