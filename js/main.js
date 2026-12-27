@@ -46,15 +46,24 @@ import { captcha } from './captcha.js';
     toggle.setAttribute('aria-expanded', String(open));
     $('.menu-toggle-label', toggle).textContent = open ? t('Close', 'Zamknij') : 'Menu';
     document.body.classList.toggle('nav-open', open);
-    // The open menu covers the page: keep keyboard focus inside it, starting at the first item.
-    $$('main, .site-footer, .action-bar, .header-cta').forEach((el) => { el.inert = open; });
+    // Keep the focus order aligned with what is visible in the open mobile menu.
+    $$('.skip, main, .site-footer, .action-bar, .header-cta, .header-inner > .brand, .header-inner > .list-btn, .list-fab')
+      .forEach((el) => { el.inert = open; });
     if (open) $('a, button', nav)?.focus();
   };
   addEventListener('resize', () => { if (nav?.classList.contains('is-open')) navTop(); });
   toggle?.addEventListener('click', () => setMenu(!nav.classList.contains('is-open')));
   nav?.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && nav?.classList.contains('is-open')) { setMenu(false); toggle.focus(); }
+    if (e.defaultPrevented || !nav?.classList.contains('is-open')) return;
+    if (e.key === 'Escape') { setMenu(false); toggle.focus(); return; }
+    if (e.key !== 'Tab') return;
+    const visible = (selector) => $$(selector, nav).filter((el) => el.getClientRects().length);
+    const order = [toggle, ...visible('ul a, ul button'), ...visible('.nav-login, .nav-cta'), ...visible('.lang-switch a')];
+    const i = order.indexOf(document.activeElement);
+    const next = i < 0 ? 1 : (i + (e.shiftKey ? -1 : 1) + order.length) % order.length;
+    e.preventDefault();
+    order[next].focus();
   });
   desktopNav.addEventListener('change', (e) => { if (e.matches) setMenu(false); });
 
