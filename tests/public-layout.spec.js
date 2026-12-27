@@ -119,3 +119,22 @@ test('larger browser fonts leave navigation and saved measurements accessible', 
     await page.keyboard.press('Escape');
   }
 });
+
+test('Tab follows the visible order at the bottom of the mobile menu and wraps', async ({ page, viewport }) => {
+  test.skip(viewport.width >= 1100, 'mobile navigation only');
+  await page.goto('/pl/index.html');
+  const menu = page.locator('.menu-toggle');
+  const language = page.locator('.lang-switch a[hreflang="pl"]');
+  await menu.click();
+  await language.focus();
+  await page.keyboard.press('Tab');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(language).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.nav-cta')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(page.locator('#primary-nav')).toBeHidden();
+});

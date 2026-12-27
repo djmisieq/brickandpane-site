@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Thank you | Brick & Pane</title>
-<meta name="description" content="We've received your enquiry.">
+<title>Enquiry | Brick & Pane</title>
+<meta name="description" content="Your enquiry reference and next steps.">
 <!-- Robots: set per page by build.mjs (INDEXABLE switch; private pages are always noindex). -->
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Brick &amp; Pane">
-<meta property="og:title" content="Thank you | Brick & Pane">
-<meta property="og:description" content="We've received your enquiry.">
+<meta property="og:title" content="Enquiry | Brick & Pane">
+<meta property="og:description" content="Your enquiry reference and next steps.">
 <meta property="og:url" content="https://brickandpane.co.uk/thank-you.html">
 <meta property="og:locale" content="en_GB">
 <meta property="og:locale:alternate" content="pl_PL">
@@ -70,12 +70,13 @@
 <main id="main">
 <section class="page-hero">
   <div class="container">
-    <span class="eyebrow">Received</span>
-    <h1>Thank you. Your enquiry is with us.</h1>
-    <p class="lead">A confirmation is on its way to your inbox. We'll reply once we've looked at your project.</p>
+    <span class="eyebrow">Enquiry</span>
+    <h1 data-receipt-heading>Your enquiry</h1>
+    <p class="lead" data-receipt-lead hidden>We’ll reply after reviewing your project. Keep the reference below in case you need to contact us.</p>
+    <p class="lead" data-no-receipt>You can send drawings or ask a question through the <a href="contact.html">contact form</a>.</p>
     <p class="ref-line" data-ref hidden>Your reference: <strong data-ref-value></strong></p>
     <p class="form-status is-error" data-rejected hidden>Some files didn't upload: <span data-rejected-list></span>. Please send them with a link, for example WeTransfer, by replying to the confirmation email.</p>
-    <div class="callout">
+    <div class="callout" data-receipt-next hidden>
       <h2>Follow this enquiry in the client portal</h2>
       <p>Create an account with the same email address you used in the form. Your enquiry and its status will appear in the portal straight after you confirm the address.</p>
       <div class="btn-row"><a class="btn" href="login.html?signup=1&amp;next=portal.html" data-portal-signup>Create an account</a><a class="link-arrow" href="login.html?next=portal.html">I already have an account</a></div>

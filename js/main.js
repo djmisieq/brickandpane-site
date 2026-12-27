@@ -46,15 +46,24 @@ import { captcha } from './captcha.js';
     toggle.setAttribute('aria-expanded', String(open));
     $('.menu-toggle-label', toggle).textContent = open ? t('Close', 'Zamknij') : 'Menu';
     document.body.classList.toggle('nav-open', open);
-    // The open menu covers the page: keep keyboard focus inside it, starting at the first item.
-    $$('main, .site-footer, .action-bar, .header-cta').forEach((el) => { el.inert = open; });
+    // Keep the focus order aligned with what is visible in the open mobile menu.
+    $$('.skip, main, .site-footer, .action-bar, .header-cta, .header-inner > .brand, .header-inner > .list-btn, .list-fab')
+      .forEach((el) => { el.inert = open; });
     if (open) $('a, button', nav)?.focus();
   };
   addEventListener('resize', () => { if (nav?.classList.contains('is-open')) navTop(); });
   toggle?.addEventListener('click', () => setMenu(!nav.classList.contains('is-open')));
   nav?.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && nav?.classList.contains('is-open')) { setMenu(false); toggle.focus(); }
+    if (e.defaultPrevented || !nav?.classList.contains('is-open')) return;
+    if (e.key === 'Escape') { setMenu(false); toggle.focus(); return; }
+    if (e.key !== 'Tab') return;
+    const visible = (selector) => $$(selector, nav).filter((el) => el.getClientRects().length);
+    const order = [toggle, ...visible('ul a, ul button'), ...visible('.nav-login, .nav-cta'), ...visible('.lang-switch a')];
+    const i = order.indexOf(document.activeElement);
+    const next = i < 0 ? 1 : (i + (e.shiftKey ? -1 : 1) + order.length) % order.length;
+    e.preventDefault();
+    order[next].focus();
   });
   desktopNav.addEventListener('change', (e) => { if (e.matches) setMenu(false); });
 
@@ -86,19 +95,31 @@ import { captcha } from './captcha.js';
   });
 
   // Small screens: matrix tables become stacked cards, so give each cell its column name.
-  const labelTables = (root = document) => {
-    $$('table', root).forEach((t) => {
-      if (t.matches('[role=grid]')) return; // CRM sheets (js/portal/grid.js) lay themselves out on phones
-      const heads = $$('thead th', t).map((th) => th.textContent.trim());
-      if (!heads.length) return;
-      $$('tbody tr', t).forEach((tr) => [...tr.children].forEach((cell, i) => { if (!cell.dataset.label && heads[i] && cell.colSpan === 1) cell.dataset.label = heads[i]; }));
-      // The product matrix stacks its own way on phones; the generic card layout would repeat its row heading.
-      if (!t.classList.contains('matrix')) t.classList.add('has-labels');
-    });
+  const labelTable = (table) => {
+    if (table.matches('[role=grid]')) return; // CRM sheets (js/portal/grid.js) lay themselves out on phones
+    const heads = $$('thead th', table).map((th) => th.textContent.trim());
+    if (!heads.length) return;
+    $$('tbody tr', table).forEach((row) => [...row.cells].forEach((cell, i) => {
+      if (!cell.dataset.label && heads[i] && cell.colSpan === 1) cell.dataset.label = heads[i];
+    }));
+    // The product matrix already has its own mobile layout.
+    if (!table.classList.contains('matrix')) table.classList.add('has-labels');
   };
-  labelTables();
-  let lt = null;
-  new MutationObserver(() => { clearTimeout(lt); lt = setTimeout(() => labelTables(), 60); }).observe(document.body, { childList: true, subtree: true });
+  $$('table').forEach(labelTable);
+  new MutationObserver((changes) => {
+    // When the form, navigation or status changes, leave unrelated tables alone.
+    const changed = new Set();
+    changes.forEach((change) => {
+      const table = change.target.closest?.('table');
+      if (table) changed.add(table);
+      for (const node of change.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches('table')) changed.add(node);
+        $$('table', node).forEach((added) => changed.add(added));
+      }
+    });
+    changed.forEach(labelTable);
+  }).observe(document.body, { childList: true, subtree: true });
 
   // Hide the sticky mobile action bar while typing so it never covers a field.
   document.addEventListener('focusin', (e) => { if (e.target.matches('input, select, textarea')) document.body.classList.add('is-typing'); });
@@ -147,12 +168,19 @@ import { captcha } from './captcha.js';
     const visible = new Set();
     const mark = () => {
       const current = [...byId.keys()].find((id) => visible.has(id));
-      links.forEach((a) => a.toggleAttribute('aria-current', false));
       const a = byId.get(current);
+      if (a?.hasAttribute('aria-current')) return;
+      links.forEach((link) => link.removeAttribute('aria-current'));
       if (!a) return;
-      a.setAttribute('aria-current', 'true');
-      const ul = a.parentElement.parentElement;
-      ul.scrollTo({ left: a.offsetLeft - ul.clientWidth / 2 + a.offsetWidth / 2, behavior: 'smooth' });
+      a.setAttribute('aria-current', 'location');
+      const ul = a.closest('ul');
+      // Keep the active chip fully visible without scrolling the document or overriding keyboard focus.
+      if (ul.contains(document.activeElement) || !ul.clientWidth) return;
+      const chip = a.getBoundingClientRect();
+      const bounds = ul.getBoundingClientRect();
+      if (chip.left < bounds.left || chip.right > bounds.right) {
+        ul.scrollBy({ left: chip.left - bounds.left - (ul.clientWidth - chip.width) / 2, behavior: 'instant' });
+      }
     };
     const so = new IntersectionObserver((entries) => {
       entries.forEach((en) => (en.isIntersecting ? visible.add(en.target.id) : visible.delete(en.target.id)));
@@ -293,14 +321,20 @@ import { captcha } from './captcha.js';
       liveTimer = setTimeout(() => { live.textContent = msgBox.textContent; }, 800);
     };
     const invalid = (W, H) => {
-      const valid = W >= 1200 && W <= 20000 && H >= 1800 && H <= 4000;
+      const widthOK = Number.isInteger(W) && W >= 1200 && W <= 20000;
+      const heightOK = Number.isInteger(H) && H >= 1800 && H <= 4000;
+      const valid = widthOK && heightOK;
+      for (const [field, ok] of [[f.width, widthOK], [f.height, heightOK]]) {
+        if (ok) field.removeAttribute('aria-invalid');
+        else field.setAttribute('aria-invalid', 'true');
+      }
       $('[data-tool-add]', tool).disabled = !valid;
       $('[data-tool-quote]', tool).hidden = !valid;
       if (valid) return false;
       $('[data-tool-quote]', tool).removeAttribute('href');
       $('[data-elevation]', tool).replaceChildren();
       $$('[data-out]', tool).forEach((el) => { el.textContent = '—'; });
-      show([['warn', t('Enter an opening between 1,200–20,000 mm wide and 1,800–4,000 mm high.', 'Wpisz otwór o szerokości 1200–20 000 mm i wysokości 1800–4000 mm.')]]);
+      show([['warn', t('Enter whole millimetres. Width can be 1,200–20,000 mm and height 1,800–4,000 mm.', 'Podaj pełne milimetry. Szerokość może wynosić 1200–20 000 mm, a wysokość 1800–4000 mm.')]]);
       return true;
     };
 
@@ -464,9 +498,18 @@ import { captcha } from './captcha.js';
     $('[data-list-close]', drawer).focus();
   };
   const closeList = () => { drawer.close(); };
-  drawer.addEventListener('close', () => { listOpener?.focus?.(); });
-  // A click on the dimmed page beside the panel closes it.
-  drawer.addEventListener('click', (e) => { if (e.target === drawer) closeList(); });
+  drawer.addEventListener('close', () => {
+    const fallback = $('.menu-toggle:not([hidden])');
+    if (listOpener?.getClientRects().length) listOpener.focus();
+    else if (fallback?.getClientRects().length) fallback.focus();
+    else $('.brand')?.focus();
+  });
+  // Clicks on the backdrop target the dialog too. Leave clicks on its padding alone.
+  drawer.addEventListener('click', (e) => {
+    if (e.target !== drawer) return;
+    const rect = drawer.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) closeList();
+  });
   $('[data-list-close]', drawer).addEventListener('click', closeList);
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-list-open]'); if (b) openList('', b); });
   listRows.addEventListener('input', (e) => {
@@ -482,7 +525,8 @@ import { captcha } from './captcha.js';
     const [gone] = list.splice(i, 1);
     writeList(list, 'drawer'); renderList();
     listStatus.textContent = t(`Removed ${gone.ref}.`, `Usunięto ${gone.ref}.`);
-    ($('.list-row input', listRows) || $('[data-list-close]', drawer)).focus();
+    const rows = $$('[data-list-remove]', listRows);
+    (rows[Math.min(i, rows.length - 1)] || $('[data-list-close]', drawer)).focus();
   });
   $('[data-list-share]', drawer).addEventListener('click', async () => {
     const url = new URL(`contact.html?list=${encodeList(readList())}`, location.href).href;
@@ -564,7 +608,7 @@ import { captcha } from './captcha.js';
       if (sysKey === 'bifold' && ['in', 'out'].includes(params.get('swing'))) o.swing = params.get('swing');
       if (!layoutName(sysKey, o.config)) o.config = '';
       if (!Object.hasOwn(GLASS, o.glazing)) o.glazing = '';
-      if (o.width_mm >= 300 && o.width_mm <= 30000 && o.height_mm >= 300 && o.height_mm <= 6000) {
+      if (Number.isInteger(o.width_mm) && Number.isInteger(o.height_mm) && o.width_mm >= 300 && o.width_mm <= 30000 && o.height_mm >= 300 && o.height_mm <= 6000) {
         o.note = openingNote(o);
         const same = (x) => ['system', 'width_mm', 'height_mm', 'config', 'glazing', 'swing'].every((k) => (x[k] || '') === (o[k] || ''));
         if (!readList().some(same)) addToList(o);
@@ -610,6 +654,7 @@ import { captcha } from './captcha.js';
         if (list[i].note === openingNote(row._o)) list[i].note = '';
         list[i].ref = nextRef(list.filter((_, j) => j !== i), list[i].system); list[i].config = ''; list[i].glazing = ''; delete list[i].swing;
         writeList(list, 'form'); opRender(list);
+        $$('[data-op]', opBox)[i].querySelector('[data-k="system"]').focus();
       });
       opBox.addEventListener('click', (e) => {
         const rm = e.target.closest('[data-op-remove]'); if (!rm) return;
@@ -645,14 +690,15 @@ import { captcha } from './captcha.js';
         else if (el && 'value' in el && !el.value && el.type !== 'file' && k !== 'company_website') el.value = v;
       });
     } catch { /* storage unavailable */ }
-    form.addEventListener('input', () => {
+    const saveDraft = () => {
       try {
         const d = {};
         $$('input[type=text],input[type=email],input[type=tel],input[type=url],textarea,select', form).forEach((el) => { if (el.name && el.name !== 'company_website') d[el.name] = el.value; });
         choiceGroups().forEach((n) => { const on = $$(`input[name="${CSS.escape(n)}"]:checked`, form).map((el) => el.value); if (on.length) d[n] = on; });
         localStorage.setItem(DRAFT, JSON.stringify(d));
       } catch { /* ignore */ }
-    });
+    };
+    form.addEventListener('input', saveDraft);
 
     const showRoleFields = () => {
       const r = form.querySelector('input[name="role"]:checked')?.value;
@@ -668,10 +714,21 @@ import { captcha } from './captcha.js';
         if (sel.selectedOptions[0]?.disabled) sel.value = 'quote';
       }
     };
+    const productChoices = $$('input[name="systems"]', form);
+    const unsure = productChoices.find((choice) => choice.value === 'unsure');
+    if (unsure && productChoices.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
     form.addEventListener('change', (e) => {
       const name = e.target.name;
       if (name === 'role') { showRoleFields(); dropParams('role', 'type'); }
-      if (name === 'systems') dropParams('system');
+      if (name === 'systems') {
+        if (e.target.checked) {
+          if (e.target === unsure) productChoices.forEach((choice) => { if (choice !== unsure) choice.checked = false; });
+          else if (unsure) unsure.checked = false;
+        }
+        dropParams('system');
+        // Save again after clearing conflicting options (the input event comes before change).
+        saveDraft();
+      }
       if (name === 'material' || name === 'topic') dropParams(name);
     });
     showRoleFields();
@@ -694,7 +751,8 @@ import { captcha } from './captcha.js';
     let errId = 0;
     const fieldError = (field, msg) => {
       field.classList.toggle('has-error', !!msg);
-      const err = $('.error', field); if (err) err.textContent = msg || '';
+      const err = $('.error', field);
+      if (err && err.textContent !== (msg || '')) err.textContent = msg || '';
       const ctl = $('[role=radiogroup], input:not([type=hidden]), select, textarea', field);
       if (!ctl || !err) return;
       if (!err.id) err.id = `err-${++errId}`;
@@ -708,33 +766,45 @@ import { captcha } from './captcha.js';
         });
         return;
       }
-      if (msg) { ctl.setAttribute('aria-invalid', 'true'); ctl.setAttribute('aria-describedby', err.id); }
-      else { ctl.removeAttribute('aria-invalid'); ctl.removeAttribute('aria-describedby'); }
+      const descriptions = (ctl.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== err.id);
+      if (msg) {
+        ctl.setAttribute('aria-invalid', 'true');
+        descriptions.push(err.id);
+      } else ctl.removeAttribute('aria-invalid');
+      if (descriptions.length) ctl.setAttribute('aria-describedby', descriptions.join(' '));
+      else ctl.removeAttribute('aria-describedby');
+    };
+    const checkField = (el) => {
+      let result = true;
+      if (el.dataset.validate === 'radio') result = !!form.querySelector(`input[name="${el.dataset.name}"]:checked`) || t('Choose one option.', 'Wybierz jedną opcję.');
+      else if (el.dataset.validate === 'consent') result = el.checked || t('Please confirm so we can reply to you.', 'Potwierdź, żebyśmy mogli Ci odpowiedzieć.');
+      else if (el.dataset.validate === 'openings') result = openingsValid();
+      else if (validators[el.name]) result = validators[el.name](el.value);
+      fieldError(el.closest('.field'), result === true ? '' : result);
+      return result === true;
     };
     const validateStep = (i) => {
-      let ok = true, first = null;
+      let first = null;
       $$('[data-validate]', steps[i]).forEach((el) => {
-        const field = el.closest('.field');
-        let res = true;
-        if (el.dataset.validate === 'radio') res = !!form.querySelector(`input[name="${el.dataset.name}"]:checked`) || t('Choose one option.', 'Wybierz jedną opcję.');
-        else if (el.dataset.validate === 'consent') res = el.checked || t('Please confirm so we can reply to you.', 'Potwierdź, żebyśmy mogli Ci odpowiedzieć.');
-        else if (el.dataset.validate === 'openings') res = openingsValid();
-        else res = validators[el.name] ? validators[el.name](el.value) : true;
-        fieldError(field, res === true ? '' : res);
-        if (res !== true) { ok = false; first = first || el; }
+        if (!checkField(el) && !first) first = el;
       });
       if (first) ($('input[aria-invalid=true], input[type=radio]', first) || first).focus();
-      return ok;
+      return !first;
     };
+    // Update an existing message as the visitor corrects it, without flagging untouched fields.
+    form.addEventListener('input', (e) => {
+      const field = e.target.closest?.('.field.has-error');
+      const control = field && (field.matches('[data-validate]') ? field : $('[data-validate]', field));
+      if (control) checkField(control);
+    });
     const go = (i) => {
       steps[current].hidden = true; current = i; steps[current].hidden = false;
       markers.forEach((m, j) => { m.classList.toggle('is-active', j === current); m.classList.toggle('is-done', j < current); m.removeAttribute('aria-current'); });
       markers[current]?.setAttribute('aria-current', 'step');
-      const h = $('h2,legend', steps[current]); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+      const h = $('h2', steps[current]); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
     };
     $$('[data-next]', form).forEach((b) => b.addEventListener('click', () => { if (validateStep(current)) go(current + 1); }));
     $$('[data-prev]', form).forEach((b) => b.addEventListener('click', () => go(current - 1)));
-
     // Files
     const fileInput = $('input[type=file]', form), list = $('[data-file-list]', form), zone = $('.dropzone', form);
     const MAX_MB = 50, MAX_TOTAL = 100, MAX_FILES = 20;
@@ -761,7 +831,7 @@ import { captcha } from './captcha.js';
         if (!fl.size) err = t(`${fl.name} is empty. Remove it and choose a file with content.`, `Plik ${fl.name} jest pusty. Usuń go i wybierz plik z zawartością.`);
         else if (!extensions.some((ext) => fl.name.toLowerCase().endsWith(ext))) err = t(`${fl.name} has an unsupported file type. Remove it and attach a supported file or paste a link below.`, `Format pliku ${fl.name} nie jest obsługiwany. Usuń go i dodaj plik w obsługiwanym formacie lub wklej link poniżej.`);
         else if (fl.size > MAX_MB * 1e6) err = t(`${fl.name} is over ${MAX_MB} MB. Remove it and attach a smaller file or paste a link below.`, `${fl.name} ma ponad ${MAX_MB} MB. Usuń go i dodaj mniejszy plik lub wklej link poniżej.`);
-        return `<li>${esc(fl.name)} · ${(fl.size / 1e6).toFixed(1)} MB <button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`;
+        return `<li><span><strong>${esc(fl.name)}</strong> <span class="hint">· ${(fl.size / 1e6).toFixed(1)} MB</span></span><button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`;
       }).join('');
       if (total > MAX_TOTAL * 1e6) err = t(`Files total over ${MAX_TOTAL} MB — paste a WeTransfer or Dropbox link in the field below instead.`, `Pliki mają łącznie ponad ${MAX_TOTAL} MB — zamiast tego wklej link WeTransfer lub Dropbox w polu poniżej.`);
       if (files.length > MAX_FILES) err = t(`Choose up to ${MAX_FILES} files. Remove some files or paste a link below.`, `Możesz dodać do ${MAX_FILES} plików. Usuń część plików lub wklej link poniżej.`);
@@ -772,8 +842,10 @@ import { captcha } from './captcha.js';
       fileInput.addEventListener('change', () => addFiles(fileInput.files));
       list.addEventListener('click', (e) => {
         const b = e.target.closest('[data-file-remove]'); if (!b) return;
-        setFiles(kept.filter((_, i) => i !== +b.dataset.fileRemove));
-        fileInput.focus();
+        const index = +b.dataset.fileRemove;
+        setFiles(kept.filter((_, i) => i !== index));
+        const buttons = $$('[data-file-remove]', list);
+        (buttons[Math.min(index, buttons.length - 1)] || fileInput).focus();
       });
       loadFiles().then((files) => { if (files.length && !kept.length && !sending) setFiles(files, false); });
     }
@@ -871,7 +943,16 @@ import { captcha } from './captcha.js';
     let saved = {};
     try { saved = JSON.parse(sessionStorage.getItem('bp-enquiry') || '{}'); } catch { /* ignore */ }
     const ref = new URLSearchParams(location.search).get('ref') || saved.ref;
-    if (ref) { $('[data-ref-value]', refBox).textContent = ref; refBox.hidden = false; }
+    if (ref) {
+      $('[data-ref-value]', refBox).textContent = ref;
+      refBox.hidden = false;
+      $('[data-no-receipt]').hidden = true;
+      $('[data-receipt-next]').hidden = false;
+      if (saved.ref === ref) {
+        $('[data-receipt-heading]').textContent = t('Thank you. We received your enquiry.', 'Dziękujemy. Otrzymaliśmy Twoje zapytanie.');
+        $('[data-receipt-lead]').hidden = false;
+      }
+    }
     const rej = $('[data-rejected]');
     if (rej && saved.ref === ref && saved.rejected?.length) { $('[data-rejected-list]', rej).textContent = saved.rejected.join(', '); rej.hidden = false; }
   }

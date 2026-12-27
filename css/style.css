@@ -347,6 +347,10 @@ fieldset{border:0;padding:0;min-width:0}
 .dropzone{border:1px dashed var(--field-line);background:var(--surface);padding:var(--s-l);text-align:center;font-size:var(--step--1);color:var(--ink-2)}
 .dropzone.is-over{border-color:var(--ink);background:var(--surface-2)}
 .file-list{list-style:none;padding:0;font-family:var(--mono);font-size:var(--step--1);display:grid;gap:4px;margin-top:var(--s-xs)}
+[data-quote-form] .dropzone input[type=file]{min-width:0;max-width:100%;text-align:start}
+[data-quote-form] .file-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--s-xs);padding-block:.25rem;border-bottom:1px solid var(--line)}
+[data-quote-form] .file-list li>span{min-width:0;overflow-wrap:anywhere}
+[data-quote-form] .file-list button{flex:none;padding-inline:.35rem;min-height:44px}
 .form-status{padding:var(--s-m);border-left:3px solid var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--surface))}
 .form-status.is-error{border-left-color:var(--c-danger-line);background:var(--c-danger-bg)}
 .consent{display:flex;gap:.7rem;align-items:flex-start;font-size:var(--step--1);color:var(--ink-2)}
@@ -1162,8 +1166,10 @@ body.app .site-header{position:static}
   .section-nav{display:block;position:sticky;top:var(--header-h);z-index:45;background:var(--bg);border-block:1px solid var(--line)}
   .section-nav ul{list-style:none;display:flex;gap:var(--s-2xs);overflow-x:auto;scrollbar-width:none;padding-block:.5rem}
   .section-nav ul::-webkit-scrollbar{display:none}
+  .section-nav li{flex-shrink:0}
+  .section-nav a:focus-visible{outline-offset:-3px}
   .section-nav a{display:inline-flex;align-items:center;min-height:36px;padding:.35rem .8rem;border:1px solid var(--line-strong);font-size:var(--step--1);font-weight:500;text-decoration:none;white-space:nowrap;color:var(--ink-2)}
-  .section-nav a[aria-current="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+  .section-nav a[aria-current="location"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
   html:has(.section-nav){scroll-padding-top:calc(var(--header-h) + 72px)}
 }
 

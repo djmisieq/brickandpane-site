@@ -172,7 +172,7 @@ test.describe('sizing tools', () => {
     await page.goto('/bifold-doors.html#sizing');
     await page.fill('#t-w', '200');
     await expect(page.locator('[data-out="weight"]')).toHaveText('—');
-    await expect(page.locator('[data-messages]')).toContainText('Enter an opening');
+    await expect(page.locator('[data-messages]')).toContainText('Enter whole millimetres');
   });
 });
 

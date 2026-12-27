@@ -186,7 +186,7 @@ test.describe('phone layout keeps the desktop structure', () => {
       const link = bar.locator('a').nth(2);
       const id = (await link.getAttribute('href')).slice(1);
       await link.click();
-      await expect(link).toHaveAttribute('aria-current', 'true');
+      await expect(link).toHaveAttribute('aria-current', 'location');
       // The section heading lands below the header and the bar, not under them.
       const [barBottom, top] = await page.evaluate((i) => [document.querySelector('.section-nav').getBoundingClientRect().bottom, document.getElementById(i).getBoundingClientRect().top], id);
       expect(top, url).toBeGreaterThanOrEqual(barBottom - 1);
