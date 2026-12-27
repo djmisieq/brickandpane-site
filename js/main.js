@@ -701,10 +701,21 @@ import { captcha } from './captcha.js';
         if (sel.selectedOptions[0]?.disabled) sel.value = 'quote';
       }
     };
+    const productChoices = $$('input[name="systems"]', form);
+    const unsure = productChoices.find((choice) => choice.value === 'unsure');
+    if (productChoices.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
     form.addEventListener('change', (e) => {
       const name = e.target.name;
       if (name === 'role') { showRoleFields(); dropParams('role', 'type'); }
-      if (name === 'systems') dropParams('system');
+      if (name === 'systems') {
+        if (e.target.checked) {
+          if (e.target === unsure) productChoices.forEach((choice) => { if (choice !== unsure) choice.checked = false; });
+          else unsure.checked = false;
+        }
+        dropParams('system');
+        // Save again after clearing conflicting options (the input event comes before change).
+        form.dispatchEvent(new Event('input'));
+      }
       if (name === 'material' || name === 'topic') dropParams(name);
     });
     showRoleFields();
