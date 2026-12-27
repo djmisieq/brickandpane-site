@@ -690,14 +690,15 @@ import { captcha } from './captcha.js';
         else if (el && 'value' in el && !el.value && el.type !== 'file' && k !== 'company_website') el.value = v;
       });
     } catch { /* storage unavailable */ }
-    form.addEventListener('input', () => {
+    const saveDraft = () => {
       try {
         const d = {};
         $$('input[type=text],input[type=email],input[type=tel],input[type=url],textarea,select', form).forEach((el) => { if (el.name && el.name !== 'company_website') d[el.name] = el.value; });
         choiceGroups().forEach((n) => { const on = $$(`input[name="${CSS.escape(n)}"]:checked`, form).map((el) => el.value); if (on.length) d[n] = on; });
         localStorage.setItem(DRAFT, JSON.stringify(d));
       } catch { /* ignore */ }
-    });
+    };
+    form.addEventListener('input', saveDraft);
 
     const showRoleFields = () => {
       const r = form.querySelector('input[name="role"]:checked')?.value;
@@ -715,18 +716,18 @@ import { captcha } from './captcha.js';
     };
     const productChoices = $$('input[name="systems"]', form);
     const unsure = productChoices.find((choice) => choice.value === 'unsure');
-    if (productChoices.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
+    if (unsure && productChoices.some((choice) => choice !== unsure && choice.checked)) unsure.checked = false;
     form.addEventListener('change', (e) => {
       const name = e.target.name;
       if (name === 'role') { showRoleFields(); dropParams('role', 'type'); }
       if (name === 'systems') {
         if (e.target.checked) {
           if (e.target === unsure) productChoices.forEach((choice) => { if (choice !== unsure) choice.checked = false; });
-          else unsure.checked = false;
+          else if (unsure) unsure.checked = false;
         }
         dropParams('system');
         // Save again after clearing conflicting options (the input event comes before change).
-        form.dispatchEvent(new Event('input'));
+        saveDraft();
       }
       if (name === 'material' || name === 'topic') dropParams(name);
     });
@@ -750,7 +751,8 @@ import { captcha } from './captcha.js';
     let errId = 0;
     const fieldError = (field, msg) => {
       field.classList.toggle('has-error', !!msg);
-      const err = $('.error', field); if (err) err.textContent = msg || '';
+      const err = $('.error', field);
+      if (err && err.textContent !== (msg || '')) err.textContent = msg || '';
       const ctl = $('[role=radiogroup], input:not([type=hidden]), select, textarea', field);
       if (!ctl || !err) return;
       if (!err.id) err.id = `err-${++errId}`;
@@ -772,21 +774,29 @@ import { captcha } from './captcha.js';
       if (descriptions.length) ctl.setAttribute('aria-describedby', descriptions.join(' '));
       else ctl.removeAttribute('aria-describedby');
     };
+    const checkField = (el) => {
+      let result = true;
+      if (el.dataset.validate === 'radio') result = !!form.querySelector(`input[name="${el.dataset.name}"]:checked`) || t('Choose one option.', 'Wybierz jedną opcję.');
+      else if (el.dataset.validate === 'consent') result = el.checked || t('Please confirm so we can reply to you.', 'Potwierdź, żebyśmy mogli Ci odpowiedzieć.');
+      else if (el.dataset.validate === 'openings') result = openingsValid();
+      else if (validators[el.name]) result = validators[el.name](el.value);
+      fieldError(el.closest('.field'), result === true ? '' : result);
+      return result === true;
+    };
     const validateStep = (i) => {
-      let ok = true, first = null;
+      let first = null;
       $$('[data-validate]', steps[i]).forEach((el) => {
-        const field = el.closest('.field');
-        let res = true;
-        if (el.dataset.validate === 'radio') res = !!form.querySelector(`input[name="${el.dataset.name}"]:checked`) || t('Choose one option.', 'Wybierz jedną opcję.');
-        else if (el.dataset.validate === 'consent') res = el.checked || t('Please confirm so we can reply to you.', 'Potwierdź, żebyśmy mogli Ci odpowiedzieć.');
-        else if (el.dataset.validate === 'openings') res = openingsValid();
-        else res = validators[el.name] ? validators[el.name](el.value) : true;
-        fieldError(field, res === true ? '' : res);
-        if (res !== true) { ok = false; first = first || el; }
+        if (!checkField(el) && !first) first = el;
       });
       if (first) ($('input[aria-invalid=true], input[type=radio]', first) || first).focus();
-      return ok;
+      return !first;
     };
+    // Update an existing message as the visitor corrects it, without flagging untouched fields.
+    form.addEventListener('input', (e) => {
+      const field = e.target.closest?.('.field.has-error');
+      const control = field && (field.matches('[data-validate]') ? field : $('[data-validate]', field));
+      if (control) checkField(control);
+    });
     const go = (i) => {
       steps[current].hidden = true; current = i; steps[current].hidden = false;
       markers.forEach((m, j) => { m.classList.toggle('is-active', j === current); m.classList.toggle('is-done', j < current); m.removeAttribute('aria-current'); });

@@ -210,3 +210,37 @@ test('shared schedules preserve variants and repeated openings without duplicati
   await expect(page.locator('.list-drawer')).toBeHidden();
   await expect(page.locator('[data-op]')).toHaveCount(7);
 });
+
+test('corrections clear form errors and conflicting product choices stay cleared after reload', async ({ page }) => {
+  await page.goto('/contact.html?role=homeowner&system=windows');
+  await next(page);
+  await expect(page.locator('#f-email')).toHaveAttribute('aria-invalid', 'true');
+  await page.fill('#f-email', 'visitor@example.test');
+  await expect(page.locator('#f-email')).not.toHaveAttribute('aria-invalid', 'true');
+  await page.fill('#f-name', 'Test Visitor');
+  await next(page);
+  await expect(page.locator('#step-2 h2')).toBeFocused();
+  const windows = page.locator('input[name=systems][value=windows]');
+  const unsure = page.locator('input[name=systems][value=unsure]');
+  await expect(windows).toBeChecked();
+  await unsure.check();
+  await expect(windows).not.toBeChecked();
+  await page.reload();
+  await next(page);
+  await expect(unsure).toBeChecked();
+  await windows.check();
+  await expect(unsure).not.toBeChecked();
+});
+
+test('the enquiry page only confirms a receipt from the current session', async ({ page }) => {
+  await page.goto('/pl/thank-you.html');
+  await expect(page.locator('h1')).toHaveText('Twoje zapytanie');
+  await expect(page.locator('[data-no-receipt] a')).toHaveAttribute('href', 'contact.html');
+  await page.evaluate(() => sessionStorage.setItem('bp-enquiry', JSON.stringify({ ref: 'BP-TEST' })));
+  await page.goto('/pl/thank-you.html?ref=BP-OTHER');
+  await expect(page.locator('[data-ref-value]')).toHaveText('BP-OTHER');
+  await expect(page.locator('[data-receipt-lead]')).toBeHidden();
+  await page.goto('/pl/thank-you.html?ref=BP-TEST');
+  await expect(page.locator('h1')).toContainText('Otrzymaliśmy');
+  await expect(page.locator('[data-receipt-lead]')).toBeVisible();
+});
