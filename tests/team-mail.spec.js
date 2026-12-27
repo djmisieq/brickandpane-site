@@ -17,7 +17,13 @@ test('team inbox: a new email is unread until I open it; I can mark it unread ag
   await expect(page.locator('[data-mx-toggle="unread"] .mx-tn')).toHaveText('1');
   await page.locator('[data-mx-toggle="unread"]').click();
   await expect(page.locator('.mx-row')).toHaveCount(1);
-  await page.locator('[data-mx-toggle="unread"]').click();
+  // Reload after turning the filter off while the next redraw is still waiting for pointer release.
+  await page.evaluate(() => {
+    dispatchEvent(new PointerEvent('pointerdown'));
+    document.querySelector('[data-mx-toggle="unread"]').click();
+  });
+  await page.reload();
+  await expect(page.locator('[data-mx-toggle="unread"]')).toHaveAttribute('aria-pressed', 'false');
   await row.click();
   await expect(row).not.toHaveClass(/is-unread/);
   await page.reload();

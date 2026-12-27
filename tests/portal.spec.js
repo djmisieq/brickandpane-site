@@ -847,6 +847,29 @@ test('Today lists what needs doing now: new enquiries, overdue projects; Mine fi
   await expect(page.locator('#t-fresh')).toContainText('Jo Bennett'); // enquiries have no owner yet: always shown
 });
 
+test('Today uses the current stage and shows the dates of automatic booking tasks in Polish', async ({ page }) => {
+  await page.goto('/pl/admin.html#/today');
+  await page.locator('[data-demo-login="staff"]').click();
+  await expect(page.locator('#t-overdue')).toBeVisible();
+  await page.evaluate(() => {
+    const key = 'bp-portal-demo-v5', demo = JSON.parse(localStorage.getItem(key));
+    const stale = demo.projects.find((p) => p.name === 'Northfield Terrace — 8 houses');
+    const current = demo.projects.find((p) => p.name === 'Garden room, Dulwich');
+    Object.assign(stale, { stage: 'in_review', next_step_stage: 'submitted', next_step: 'Opis poprzedniego etapu' });
+    Object.assign(current, { stage: 'in_review', next_step_stage: 'in_review', next_step: 'Sprawdź zakres dostawy', due_at: new Date(Date.now() + 86400000).toISOString() });
+    demo.tasks ||= [];
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    demo.tasks.push({ id: 'test-booking-title', title: 'Confirm the survey on 05 Jan with the client and the crew', rule_id: 'booking_confirm', project_id: stale.id, kind: 'call', due_on: yesterday });
+    localStorage.setItem(key, JSON.stringify(demo));
+  });
+  await page.reload();
+  const stale = page.locator('#t-overdue .today-row', { hasText: 'Northfield Terrace' });
+  await expect(stale).toContainText('Sprawdź wymiary');
+  await expect(stale).not.toContainText('Opis poprzedniego etapu');
+  await expect(page.locator('#t-soon .today-row', { hasText: 'Garden room, Dulwich' })).toContainText('Sprawdź zakres dostawy');
+  await expect(page.locator('#t-tasks')).toContainText('Potwierdź pomiar (5 sty) z klientem i ekipą');
+});
+
 test('a quote started on a project goes out from it: PDF in Documents, value, payments, stage', async ({ page, context }) => {
   await page.locator('[data-demo-login="staff"]').click();
   await page.goto('/admin.html#/board');

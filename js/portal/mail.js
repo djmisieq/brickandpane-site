@@ -196,7 +196,39 @@ const QUEUES = [['us', 'Waiting for us'], ['loose', 'Not on a project'], ['clien
 const FOLDERS = [['in', 'Received'], ['sent', 'Sent'], ['archive', 'Archive']];
 document.addEventListener('mx:copies', () => renderPendingCopies(document.querySelector('[data-pending-copies]'), me?.id));
 let me = null, team = []; // the signed-in person and the staff (who answers, who read it)
-let boxChosen = false; // the first visit opens my own mailbox (BP-R3-05), later the one picked
+let browsingUser = null, queueFilters = {};
+const browsingKey = () => `bp-mail-browsing-${browsingUser}`;
+const currentFilters = () => ({ f: vs.f, unread: vs.unread, mine: vs.mine, who: vs.who });
+const restoreFilters = (saved = {}) => {
+  clearFilters(vs);
+  vs.who = ['mine', 'free'].includes(saved.who) ? saved.who : 'all';
+  vs.unread = saved.unread === true;
+  vs.mine = saved.mine === true;
+  if (saved.f && typeof saved.f === 'object' && !Array.isArray(saved.f)) vs.f = { ...saved.f };
+};
+function restoreBrowsing(accounts) {
+  if (!me?.id || browsingUser === me.id) return;
+  browsingUser = me.id;
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(browsingKey())); } catch { /* private mode */ }
+  const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  const last = isReload ? saved?.last || {} : {};
+  const own = accounts.find((a) => me.email && a.address.toLowerCase() === me.email.toLowerCase())?.address || '';
+  vs.account = last.account === '' || accounts.some((a) => a.address === last.account) ? last.account : own;
+  vs.queue = QUEUES.some(([id]) => id === last.queue) ? last.queue : 'us';
+  vs.folder = FOLDERS.some(([id]) => id === last.folder) ? last.folder : 'in';
+  vs.q = typeof last.q === 'string' ? last.q : '';
+  vs.view = '';
+  queueFilters = { ...saved?.queues };
+  restoreFilters(isReload ? last : queueFilters[vs.queue]);
+}
+function rememberBrowsing() {
+  if (!browsingUser || vs.view) return;
+  const filters = currentFilters();
+  if (!vs.q) queueFilters[vs.queue] = filters;
+  const { queue, folder, account, q } = vs;
+  try { sessionStorage.setItem(browsingKey(), JSON.stringify({ last: { queue, folder, account, q, ...filters }, queues: queueFilters })); } catch { /* private mode */ }
+}
 // Mine: an email I wrote (from my address), not every email that went out of the company (BP-R3-05: "me" on Kate's mail at Chris's).
 const mineOut = (m) => m.direction === 'out' && !!me?.email && String(m.from_addr || '').toLowerCase() === me.email.toLowerCase();
 // A name of commas only (some programs send that) is no name: the address then.
@@ -640,9 +672,6 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   // While many conversations are being changed the same list is drawn once, at the end; another queue or page at once.
   if (bulkBusy() && drawnAt === location.hash && $('.mx-list', app)?.dataset.filters === JSON.stringify(vs)) return;
   document.title = `${tr('Email')} | CRM`;
-  // A link straight to a queue (Today): #/mail?queue=loose.
-  const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
-  if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; vs.view = ''; lookAt(null); clearFilters(vs); history.replaceState(history.state, '', '#/mail'); }
   let failed = false, portalFailed = false; const changes = nowN;
   const had = quick && loadedNow && loadedNow.lim === mailLim && Date.now() - loadedNow.at < 60e3 ? loadedNow : null;
   const ask = had ? 0 : ++asks; // a slow answer from before a change never draws over a newer one
@@ -662,12 +691,17 @@ export async function mailView(app, switcher, { quick = false } = {}) {
     if (!failed && !portalFailed && changes === nowN) loadedNow = { at: Date.now(), lim: mailLim, parts: [loaded, accounts, projects, contacts, held, pens, downHtml, portalAll] };
   }
   await released(); framePrefs(me?.id); viewPrefs(me?.id);
-  // Received and Sent are mine to begin with: my own mailbox when I have one (kate@ for Kate), All for the others.
-  if (!boxChosen) { boxChosen = true; const own = accounts.find((a) => me?.email && a.address.toLowerCase() === me.email.toLowerCase()); if (own) vs.account = own.address; }
+  if (!/^#\/mail(?![\w-])/.test(location.hash)) return;
+  restoreBrowsing(accounts);
+  // A link straight to a queue (Today): #/mail?queue=loose.
+  const asked = (location.hash.match(/[?&]queue=(\w+)/) || [])[1];
+  if (QUEUES.some(([k]) => k === asked)) { vs.queue = asked; vs.q = ''; vs.view = ''; lookAt(null); restoreFilters(queueFilters[asked]); history.replaceState(history.state, '', '#/mail'); }
   let wanted = decodeURIComponent((location.hash.match(/^#\/mail\/([^?]+)/) || [])[1] || '');
-  // An old email from the search at the top of the CRM: the list is read further back until it is there.
-  if (wanted && !failed && mailLim < 3000 && list.length >= mailLim && !list.some((m) => m.id === wanted)) { mailLim = 3000; list = await fetchMail().catch(() => { failed = true; return list; }); lastMail = list; }
+  // A chat linked from global search or a restored mailbox search may need the older messages too.
+  const needsOlder = vs.q || (wanted && !list.some((m) => m.id === wanted));
+  if (needsOlder && !failed && mailLim < 3000 && list.length >= mailLim) { mailLim = 3000; list = await fetchMail().catch(() => { failed = true; return list; }); lastMail = list; }
   if (!/^#\/mail(?![\w-])/.test(location.hash)) return; // moved on to another page while this was loading: that page stays
+  rememberBrowsing();
   // Another look at the same emails keeps their conversations and the projects suggested for them: those depend on the data alone.
   const kept = had && loadedNow === had && list === loaded ? had.threads : null;
   const all = rowsNow = kept || toThreads(list); draftsNow = drafts();
@@ -782,7 +816,11 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   if (filterAttr) $(`[${filterAttr}="${CSS.escape(filter.getAttribute(filterAttr))}"]`, app)?.focus({ preventScroll: true });
   Object.entries(typed).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   renderPendingCopies($('[data-pending-copies]', app), me?.id);
-  const again = () => mailView(app, switcher), look = () => mailView(app, switcher, { quick: true }); // look: the same emails, seen another way
+  const again = () => mailView(app, switcher);
+  const look = () => {
+    rememberBrowsing();
+    return mailView(app, switcher, { quick: true });
+  };
   bindFrame({ app, filterKey, sel: sel?.id, again: look, queue: vs.q ? 'q' : vs.queue });
   bindFilters({ app, vs, again: look }); bindViews({ app, vs, again: look }); keptMenus();
   bulkBind({ app, shown, groups, me, team, again }); bindList(app, shown);
@@ -808,11 +846,11 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   $('[data-mx-share]', app)?.addEventListener('change', async (e) => { const box = e.currentTarget, on = box.checked; box.disabled = true; try { await store.setMyMailboxShared(on); toast(tr(on ? 'Your colleagues can read your mailbox now.' : 'Your mailbox is private again.'), { tone: 'ok' }); } catch (err) { box.checked = !on; toast(tr(err.message), { tone: 'error' }); } finally { box.disabled = false; } });
   $('[data-mx-settings-close]', app)?.addEventListener('click', () => { settingsOpen = false; $('#mx-settings', app).hidden = true; const t = $('[data-mx-settings]', app); t.setAttribute('aria-expanded', 'false'); t.focus(); });
   const q = $('#mx-q', app);
-  // Another queue or mailbox is no longer the saved view; another queue also starts with nothing filtered out of it.
+  // Another queue or mailbox leaves the named view.
   const plain = (bare = false) => { vs.view = ''; lookAt(null); if (bare) clearFilters(vs); };
   // The conversation read under one queue does not stay beside the list of another, unless it is there too or an answer is being written.
   const leaveOpen = () => { const t = drawnFor && all.find((x) => x.id === drawnFor); if (t && !matches(t) && !$('.mx-cwrap')) history.replaceState(history.state, '', '#/mail'); };
-  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; plain(true); if (vs.folder === 'archive') vs.folder = 'in'; settingsOpen = false; leaveOpen(); await look(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
+  $$('[data-mx-queue]', app).forEach((b) => b.addEventListener('click', async () => { clearTimeout(q._t); q.value = ''; vs.queue = b.dataset.mxQueue; vs.q = ''; plain(); restoreFilters(queueFilters[vs.queue]); if (vs.folder === 'archive') vs.folder = 'in'; settingsOpen = false; leaveOpen(); await look(); $(`[data-mx-queue="${vs.queue}"]`, app)?.focus({ preventScroll: true }); }));
   $$('[data-mx-who]', app).forEach((b) => b.addEventListener('click', () => { vs.who = b.dataset.mxWho; look(); }));
   $$('[data-mx-folder]', app).forEach((b) => b.addEventListener('click', () => { clearTimeout(q._t); q.value = ''; vs.q = ''; plain(vs.queue !== 'all'); vs.queue = 'all'; vs.folder = b.dataset.mxFolder; settingsOpen = false; leaveOpen(); look(); }));
   $$('[data-mx-toggle]', app).forEach((b) => b.addEventListener('click', () => { vs[b.dataset.mxToggle] = !vs[b.dataset.mxToggle]; look(); }));
