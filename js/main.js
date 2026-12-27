@@ -741,8 +741,13 @@ import { captcha } from './captcha.js';
         });
         return;
       }
-      if (msg) { ctl.setAttribute('aria-invalid', 'true'); ctl.setAttribute('aria-describedby', err.id); }
-      else { ctl.removeAttribute('aria-invalid'); ctl.removeAttribute('aria-describedby'); }
+      const descriptions = (ctl.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== err.id);
+      if (msg) {
+        ctl.setAttribute('aria-invalid', 'true');
+        descriptions.push(err.id);
+      } else ctl.removeAttribute('aria-invalid');
+      if (descriptions.length) ctl.setAttribute('aria-describedby', descriptions.join(' '));
+      else ctl.removeAttribute('aria-describedby');
     };
     const validateStep = (i) => {
       let ok = true, first = null;
@@ -793,7 +798,7 @@ import { captcha } from './captcha.js';
         if (!fl.size) err = t(`${fl.name} is empty. Remove it and choose a file with content.`, `Plik ${fl.name} jest pusty. Usuń go i wybierz plik z zawartością.`);
         else if (!extensions.some((ext) => fl.name.toLowerCase().endsWith(ext))) err = t(`${fl.name} has an unsupported file type. Remove it and attach a supported file or paste a link below.`, `Format pliku ${fl.name} nie jest obsługiwany. Usuń go i dodaj plik w obsługiwanym formacie lub wklej link poniżej.`);
         else if (fl.size > MAX_MB * 1e6) err = t(`${fl.name} is over ${MAX_MB} MB. Remove it and attach a smaller file or paste a link below.`, `${fl.name} ma ponad ${MAX_MB} MB. Usuń go i dodaj mniejszy plik lub wklej link poniżej.`);
-        return `<li>${esc(fl.name)} · ${(fl.size / 1e6).toFixed(1)} MB <button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`;
+        return `<li><span><strong>${esc(fl.name)}</strong> <span class="hint">· ${(fl.size / 1e6).toFixed(1)} MB</span></span><button type="button" class="linkish" data-file-remove="${i}" aria-label="${t('Remove', 'Usuń')} ${esc(fl.name)}">${t('Remove', 'Usuń')}</button></li>`;
       }).join('');
       if (total > MAX_TOTAL * 1e6) err = t(`Files total over ${MAX_TOTAL} MB — paste a WeTransfer or Dropbox link in the field below instead.`, `Pliki mają łącznie ponad ${MAX_TOTAL} MB — zamiast tego wklej link WeTransfer lub Dropbox w polu poniżej.`);
       if (files.length > MAX_FILES) err = t(`Choose up to ${MAX_FILES} files. Remove some files or paste a link below.`, `Możesz dodać do ${MAX_FILES} plików. Usuń część plików lub wklej link poniżej.`);
@@ -804,8 +809,10 @@ import { captcha } from './captcha.js';
       fileInput.addEventListener('change', () => addFiles(fileInput.files));
       list.addEventListener('click', (e) => {
         const b = e.target.closest('[data-file-remove]'); if (!b) return;
-        setFiles(kept.filter((_, i) => i !== +b.dataset.fileRemove));
-        fileInput.focus();
+        const index = +b.dataset.fileRemove;
+        setFiles(kept.filter((_, i) => i !== index));
+        const buttons = $$('[data-file-remove]', list);
+        (buttons[Math.min(index, buttons.length - 1)] || fileInput).focus();
       });
       loadFiles().then((files) => { if (files.length && !kept.length && !sending) setFiles(files, false); });
     }
