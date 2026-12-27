@@ -223,7 +223,7 @@ test('An unfinished project lookup survives Cc and failed document checks block 
   });
   await field.fill('Dulwich');
   await page.locator('.mx-c-project [role=option]').first().click();
-  await expect(page.locator('.toast').last()).toContainText('test document failure');
+  await expect(page.locator('[data-mx-atts] [role="alert"]')).toHaveText('Could not load the project’s documents.');
   await page.locator('#mx-c-text').fill('Demo draft'); await page.locator('#mx-c-subj').fill('Demo'); // the server takes no email without a subject
   await page.locator('[data-mx-review]').click();
   await expect(page.locator('[data-mx-review-step]')).toHaveCount(0);
