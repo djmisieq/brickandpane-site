@@ -3040,7 +3040,7 @@ test('estimate media: original images can only be uploaded and read by staff', a
     assert.deepEqual((await db.query(read)).rows, []);
     await fails(insert, ['quote/client.png']);
     await db.exec('reset role; set role anon');
-    assert.deepEqual((await db.query(read)).rows, []);
+    await assert.rejects(db.query(read), /permission denied/);
     await fails(insert, ['quote/anon.png']);
   } finally { await db.close(); }
 });
