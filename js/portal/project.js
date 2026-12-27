@@ -6,7 +6,7 @@
 import { store } from './store.js';
 import { dateFromInput, STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, stageText, docTitle, noImport, esc, fmtDate, fmtDay, fmtMoney, documentTotal, ago, stageBadge, isOverdue, $, $$, toast, softDelete } from './core.js';
 import { tr, LANG } from './i18n.js';
-import { route, pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts } from './ui.js';
+import { route, pipeline, nowCard, overviewPanel, documentsPanel, changesPanel, messagesPanel, bindDetail, counts, removeNoteButton, undoAddedNote } from './ui.js';
 import { projectQuotes, newQuoteFor } from './quotes.js';
 import { loadCosts, costsPanel, bindCosts } from './costs.js';
 import { loadMail, mailPanel, bindMail, waitingThreads, waitingNow, portalHref, portalLate, portalKind } from './mail.js';
@@ -178,7 +178,11 @@ function feed(d, ctx) {
   const out = [];
   const push = (at, kind, icon, title, body = '', actor = '', internal = true, extra = '') => { if (at) out.push({ at, kind, icon, title, body, actor, internal, extra }); };
   d.events.forEach((e) => push(e.created_at, 'stage', '▸', `${tr('Stage')}: ${stageBadge(e.to_stage, 'staff')}${e.visible_to_client ? '' : ` <span class="tag">${tr('hidden from client')}</span>`}`, noImport(e.note) ? esc(tr(noImport(e.note))) : '', e.actor?.full_name || '', !e.visible_to_client));
-  d.messages.forEach((m) => push(m.created_at, m.internal ? 'note' : 'message', m.internal ? '✎' : '💬', esc(tr(m.internal ? 'Internal note' : m.author?.role === 'staff' ? 'Message to the client' : 'Message from the client')), esc(m.body).replace(/\n/g, '<br>'), m.author?.full_name || '', m.internal));
+  d.messages.forEach((m) => {
+    const title = esc(tr(m.internal ? 'Internal note' : m.author?.role === 'staff' ? 'Message to the client' : 'Message from the client'));
+    push(m.created_at, m.internal ? 'note' : 'message', m.internal ? '✎' : '💬',
+      title + (m.internal ? ` ${removeNoteButton(m.id)}` : ''), esc(m.body).replace(/\n/g, '<br>'), m.author?.full_name || '', m.internal);
+  });
   d.documents.forEach((x) => push(x.created_at, 'file', '📄', `${esc(tr(DOC_KINDS[x.kind] || 'Document'))}: ${esc(docTitle(x.title))}${x.version ? ` · ${esc(x.version)}` : ''}${x.visible_to_client ? '' : ` <span class="tag">${tr('internal')}</span>`}`, '', x.uploader?.full_name || '', !x.visible_to_client));
   (d.approvals || []).forEach((a) => { const doc = d.documents.find((x) => x.id === a.document_id); push(a.created_at, 'file', a.decision === 'approved' ? '✓' : '↺', `${esc(tr(a.decision === 'approved' ? 'Approved' : 'Changes requested'))}: ${esc(doc?.title || '')}`, a.comment ? esc(a.comment) : '', a.actor?.full_name || '', false); });
   (d.decisions || []).forEach((x) => push(x.created_at, 'file', x.decision === 'approved' ? '✓' : '↺', `${esc(decisionTitle(x))}: ${esc(agreedLine(x))}`, x.note ? esc(x.note) : '', x.recorder?.full_name || '', true));
@@ -692,7 +696,11 @@ export async function projectView(app, id, ctx) {
     e.preventDefault(); const f = e.currentTarget, body = f.body.value.trim();
     if (!body) return invalid(f.body, tr('Write the update first.'));
     const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.addMessage(id, body, true); f.body.value = ''; delete f.body.dataset.dirty; toast(tr('Note added. Only the team sees it.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
+    try {
+      const note = await store.addMessage(id, body, true);
+      f.body.value = ''; delete f.body.dataset.dirty;
+      toast(tr('Note added. Only the team sees it.'), { tone: 'ok', undo: undoAddedNote(id, note) });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
   $('[data-quick-note] textarea', app)?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form.requestSubmit(); });
 
