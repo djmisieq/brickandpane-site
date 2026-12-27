@@ -201,15 +201,15 @@ test('write: facts of the project go in with one click; a supplier gets no money
   await reply(page, 'What is included?'); await text(page).pressSequentially('Dear Sam,');
   await page.locator('[data-mw-insert] > summary').click();
   const fact = (label) => page.locator('.mw-fact', { has: page.locator(`strong:text-is("${label}")`) });
-  await expect(fact('Quotation')).toContainText('Quote — kitchen extension doors (Q1): £19,400 net.'); await expect(fact('Payments')).toContainText('Paid so far: £6,984 of £23,280. Next: On delivery, £13,968, due');
+  await expect(fact('Estimate')).toContainText('Quote — kitchen extension doors (Q1): £19,400.'); await expect(fact('Payments')).toContainText('Paid so far: £6,984 of £23,280. Next: On delivery, £13,968, due');
   const says = await fact('Fitting').locator('span').innerText(); expect(says).toContain(String(new Date(`${day(13)}T12:00:00`).getFullYear())); await fact('Fitting').click();
   await expect(text(page)).toHaveValue(`Dear Sam, ${says}`); await expect(text(page)).toBeFocused();
   await page.locator('[data-mx-x]').click(); if (!wide(page)) await page.locator('[data-mx-back]').click();
   await page.locator('[data-mx-queue="all"]').click();
   await reply(page, 'Which drawing?'); await page.locator('[data-mw-insert] > summary').click();
-  await expect(fact('Our reference')).toBeVisible(); await expect(page.locator('[data-mw-facts]')).not.toContainText('£'); await expect(fact('Quotation')).toHaveCount(0);
+  await expect(fact('Our reference')).toBeVisible(); await expect(page.locator('[data-mw-facts]')).not.toContainText('£'); await expect(fact('Estimate')).toHaveCount(0);
   await page.locator('[data-mx-x]').click(); if (!wide(page)) await page.locator('[data-mx-back]').click();
-  await reply(page, 'Pytanie o montaż'); await page.locator('[data-mw-insert] > summary').click(); await expect(fact('Quotation')).toContainText('netto'); await expect(fact('Fitting')).toContainText('Montaż:');
+  await reply(page, 'Pytanie o montaż'); await page.locator('[data-mw-insert] > summary').click(); await expect(fact('Estimate')).toContainText('£19,400'); await expect(fact('Estimate')).not.toContainText(/VAT|netto/); await expect(fact('Fitting')).toContainText('Montaż:');
 });
 
 test('write: dropped files go to the project and into the answer; without a project it says so', async ({ page }) => {

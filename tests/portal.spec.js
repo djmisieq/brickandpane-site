@@ -1198,7 +1198,7 @@ test('moving: a supplier quote, a task and an email go to the right project, and
   await row.locator('.cost-move > summary').click();
   await pick(page, await row.locator('[data-linker-input]').getAttribute('id'), 'Mews', 'Mews house');
   await row.locator('[data-cost-move] button[type="submit"]').click();
-  await expect(page.locator('.toast').last()).toContainText('Moved the conversation to the other project.');
+  await expect(page.locator('.toast').last()).toContainText('Moved to the other project.');
   await expect(page.locator('[data-costs]')).not.toContainText('Wrong Place Ltd (TEST)');
   // A task too.
   await page.locator('[data-quick="task"]').click();
