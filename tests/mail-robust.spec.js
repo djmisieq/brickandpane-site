@@ -86,6 +86,25 @@ test('a new project is started once, also when the screen is drawn again between
   await expect(page.locator('[data-mx-project]')).toBeEnabled();
 });
 
+test('a failed project assignment keeps the picker and search ready for another try', async ({ page }) => {
+  await open(page, {}, '#/mail/m1');
+  const project = page.locator('[data-mc="project"] > summary'), q = page.locator('[data-mc-q]');
+  await project.click();
+  await q.fill('BP/2026/2');
+  const found = page.locator('.mc-list [role="option"]').first();
+  await expect(found).toContainText('BP-2026-002');
+  await fail(page, 'update', 'mail_messages', { how: 'Filing failed', key: 'project_id' });
+  await found.click();
+  await expect(page.locator('.toast').filter({ hasText: 'Filing failed' })).toBeVisible();
+  await expect(q).toBeVisible();
+  await expect(q).toHaveValue('BP/2026/2');
+  expect(await page.evaluate(() => window.fake.tables.mail_messages[1].project_id)).toBeNull();
+  await calm(page);
+  await found.click();
+  await expect(project).toContainText('BP-2026-002');
+  expect(await page.evaluate(() => window.fake.tables.mail_messages[1].project_id)).toBe('p2');
+});
+
 test('Undo of Archive leaves in the archive what was there before; a reply never takes an email from a colleague', async ({ page }) => {
   await open(page, {}, '#/mail/m1');
   const r = await page.evaluate(async () => {

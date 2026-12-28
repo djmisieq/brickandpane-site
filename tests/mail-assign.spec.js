@@ -62,6 +62,7 @@ test('strip: P opens the picker, the arrows and Enter choose; it finds by number
   await page.keyboard.press('Enter'); expect((await mail(page)).project_id).toBeNull();
   await q.fill('anna clarke'); await expect(opts(page).filter({ hasText: 'Hartley Road' })).toHaveCount(1);
   await q.fill('walthamstow'); await expect(opts(page).first()).toContainText('BP-2026-0005');
+  await q.fill('BP/2026/5'); await expect(opts(page).first()).toContainText('BP-2026-0005');
   await q.fill('4'); await expect(opts(page).first()).toContainText('BP-2026-0004');
   await expect(opts(page).first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
@@ -69,6 +70,22 @@ test('strip: P opens the picker, the arrows and Enter choose; it finds by number
   await expect(chip(page, 'project')).toBeFocused();
   await page.keyboard.press('Enter'); await expect(q).toBeFocused();
   await page.keyboard.press('Escape'); await expect(q).toBeHidden(); await expect(chip(page, 'project')).toBeFocused();
+});
+
+test('strip: reopening the picker files on the displayed project rather than the previous search', async ({ page }) => {
+  await start(page, [{ h: 2, who: 'new@studio.test', subject: 'BP-2026-0004 access' }]);
+  await chip(page, 'project').click();
+  const q = page.locator('[data-mc-q]');
+  await q.fill('0005');
+  await expect(opts(page).first()).toContainText('BP-2026-0005');
+  await page.keyboard.press('Escape');
+  await expect(q).toBeHidden();
+  await chip(page, 'project').click();
+  await expect(q).toHaveValue('');
+  await expect(opts(page).first()).toContainText('BP-2026-0004');
+  await opts(page).first().click();
+  await expect(chip(page, 'project')).toContainText('BP-2026-0004');
+  expect((await mail(page)).project_id).toBe(await pid(page, 'BP-2026-0004'));
 });
 
 test('strip: an earlier email with the same person and the same company are reasons; a public mailbox is not', async ({ page }) => {
