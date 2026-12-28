@@ -490,12 +490,14 @@ function msgHtml(m, open, t, early = false) {
   </details>`;
 }
 
-// A project from an email (0082): a client's conversation that nobody has filed. The server checks it again.
-const canProject = (t) => !t.spam && !t.dismissed && !!t.tid && !!t.sender && !!store.projectFromMail && !['supplier_replied', 'supplier_silent', 'bounced'].includes(t.reason) && t.ms.every((m) => !(m.manual_project || m.project_id));
+// A project starts from client mail. The latest inbound message could be a supplier reply or an automated notice.
+const fromSupplier = (a) => contactsNow.some((c) => c.kind === 'supplier' && (c.match === String(a || '').toLowerCase() || (c.match.startsWith('@') && String(a || '').toLowerCase().endsWith(c.match))));
+const projectSource = (t) => [...t.ms].reverse().find((m) => m.direction === 'in' && !m.internal && !m.spam_at && !m.dismissed && m.from_addr && !/@brickandpane\.co\.uk$/i.test(m.from_addr) && !/^(mailer-daemon|postmaster)@/i.test(m.from_addr) && !fromSupplier(m.from_addr));
+// The server checks the actual conversation, even when its queue metadata is missing in the browser.
+const canProject = (t) => !!store.projectFromMail && !t.spam && !t.dismissed && t.ms.every((m) => !(m.manual_project || m.project_id)) && !!projectSource(t);
 // From one email of a conversation that holds two jobs (0089): only that email is filed on the new project.
 const alone = (t, m) => (m.manual_project || m.project_id) && !t.ms.some((x) => x !== m && (x.projects || []).includes(m.manual_project || m.project_id)); // has its own already
 const canOne = (t, m) => t.ms.length > 1 && !alone(t, m) && !!t.tid && m.direction === 'in' && !m.internal && !m.spam_at && !m.dismissed && !!store.projectFromMail && !/^(mailer-daemon|postmaster)@/i.test(m.from_addr) && !fromSupplier(m.from_addr);
-const fromSupplier = (a) => contactsNow.some((c) => c.kind === 'supplier' && (c.match === String(a || '').toLowerCase() || (c.match.startsWith('@') && String(a || '').toLowerCase().endsWith(c.match))));
 // Its emails are on different projects: each says which.
 const split = (t) => new Set(t.ms.map((m) => [...(m.projects || [])].sort().join())).size > 1;
 let made = null; // the project just made here: its name can still be changed in place
@@ -560,6 +562,7 @@ function spamHtml(t) {
 // What the CRM strip needs to know (mail-crm.js): the lists on the screen and what is allowed on this conversation.
 const stripFor = (t, projects) => ({
   projects, team, me, list: lastMail || [], contacts: contactsNow, say: stateSay(t), reason: t.waiting && REASONS[t.reason] ? tr(REASONS[t.reason]) : '', canStart: canProject(t), flagged: t.junk.length > 0, onlyMine: onlyMine(t),
+  starting: starting.has(projectSource(t)?.id),
   canClose: (t.hasIn && (t.closed || t.ball === 'us')) || oursLast(t) || (t.closed && !!t.tid),
 });
 function pane(t, projects) {
@@ -964,8 +967,26 @@ export async function mailView(app, switcher, { quick = false } = {}) {
       await again(); });
     // A project from this email (0082).
     // A live redraw brings a new button while the first click is still on its way: the email remembers it, not the button.
-    const startProject = async (b, id0, ms, one) => { if (starting.has(id0)) return; starting.add(id0); b.disabled = true; try { await fromMail(id0, ms, one, again); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } finally { starting.delete(id0); } };
-    $('[data-mx-project]', read)?.addEventListener('click', (e) => startProject(e.currentTarget, t.sender.id, t.ms, false));
+    const startProject = async (b, id0, ms, one) => {
+      if (starting.has(id0)) return;
+      starting.add(id0);
+      if (b) b.disabled = true;
+      const start = !one && $('[data-mx-project]', read);
+      if (start) start.disabled = true;
+      try { await fromMail(id0, ms, one, again); }
+      catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      finally {
+        starting.delete(id0);
+        if (b) b.disabled = false;
+        const current = $(`[data-mx-thread="${CSS.escape(t.id)}"] [data-mx-project]`, app);
+        if (!one && current) current.disabled = false;
+      }
+    };
+    const startConversation = (b) => {
+      const source = projectSource(t);
+      if (source) return startProject(b, source.id, t.tid ? t.ms : [source], false);
+    };
+    $('[data-mx-project]', read)?.addEventListener('click', (e) => startConversation(e.currentTarget));
     $$('[data-mx-one]', read).forEach((b) => b.addEventListener('click', () => { const m = msgById(b.closest('[data-mail]').dataset.mail); if (m) startProject(b, m.id, [m], true); }));
     // Saving attachments triggers live refreshes while the project name is being edited.
     const rename = $('[data-mx-made]', read), created = made;
@@ -1111,7 +1132,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
         if (on && next && drawnFor === t.id && matchMedia('(min-width:1100px)').matches) $(`.mx-list .mx-row[data-thread="${CSS.escape(next)}"]`, app)?.focus({ preventScroll: true }); } catch (err) { toast(tr(err.message), { tone: 'error', undo: went.length ? undone(() => mark(went, !on)) : null }); if (went.length) again(); } finally { busyNow.delete(t.id); }
     });
     const gave = (id) => finished(t, tr('“{subject}”: {name} answers it.', { ...about, name: nameOf(id).split(/\s+/)[0] }), vs.queue === 'us' && !vs.q);
-    const o = { ...stripFor(t, projects), again, open: openConv, start: () => startProject({}, t.sender.id, t.ms, false), gave: (id) => { if (id !== me?.id) gave(id); },
+    const o = { ...stripFor(t, projects), again, open: openConv, start: () => startConversation(), gave: (id) => { if (id !== me?.id) gave(id); },
       // Under "Not on a project" filing is the whole work: the next one opens. Anywhere else it stays under the reader.
       filed: (p) => { if (vs.queue === 'loose' && !vs.q) finished(t, tr('“{subject}”: filed on {ref}.', { ...about, ref: p.ref })); } };
     bindStrip(read, t, o);
@@ -1135,7 +1156,10 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   if (on) { if (matchMedia('(max-width:1099px)').matches) scrollTo(0, 0); $('#mx-subj', app)?.focus({ preventScroll: true }); }
 
   $('[data-mx-sort-open]', app)?.addEventListener('click', openSort);
-  sortSync({ loose: queued.loose, all: list, projects, contacts, stale: failed, canStart: canProject, again, start: (t, name, tell) => fromMail(t.sender.id, t.ms, false, again, { name, tell }) });
+  sortSync({ loose: queued.loose, all: list, projects, contacts, stale: failed, canStart: canProject, again, start: (t, name, tell) => {
+    const source = projectSource(t);
+    return fromMail(source.id, t.tid ? t.ms : [source], false, again, { name, tell });
+  } });
   bindRules($('#mx-settings', app), again);
   $('[data-mx-mine]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target;

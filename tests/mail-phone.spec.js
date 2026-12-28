@@ -68,6 +68,7 @@ test('phone: a suggested project is one tap in the sheet, any other one is there
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await page.goto('about:blank');
   await start(page, [{ subject: `Drawings for ${ref}` }, { subject: 'Other' }]);
   await row(page, 'Drawings').click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width(page));
   await bar(page).locator('[data-mp="project"]').click();
   await expect(page.locator('[data-mp-file="project"]')).toBeVisible();
   await page.locator('[data-mp-file="suggested"]').click();

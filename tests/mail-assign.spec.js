@@ -98,6 +98,38 @@ test('strip: moved to another project and taken off it, both undone', async ({ p
   await expect(chip(page, 'project')).toContainText('BP-2026-0004'); expect((await mail(page)).project_id).toBe(four);
 });
 
+test('strip: a new project can be started directly beside a strong suggestion and survives reload', async ({ page }) => {
+  await start(page, [
+    { h: 5, who: 'new@studio.test', subject: 'BP-2026-0004 and another house' },
+    { h: 3, out: true, who: 'new@studio.test', subject: 'Re: Another house', in_reply_to: '<q-0@demo>' },
+  ]);
+  const original = (await db(page)).projects.length;
+  await expect(page.locator('[data-mc-file]')).toContainText('BP-2026-0004');
+  await page.locator('[data-mx-project]').click();
+  await expect(chip(page, 'project')).toContainText('another house');
+  await expect(page.locator('#mx-made-name')).toBeVisible();
+  const project = (await mail(page)).project_id;
+  expect(project).toBeTruthy();
+  expect((await mail(page, 1)).project_id).toBe(project);
+  await page.reload();
+  await expect(chip(page, 'project')).toContainText('another house');
+  await expect(page.locator('[data-mx-project]')).toHaveCount(0);
+  expect((await mail(page)).project_id).toBe(project);
+  expect((await db(page)).projects.length).toBe(original + 1);
+});
+
+test('strip: a supplier reply does not hide project creation from the client’s email', async ({ page }) => {
+  await start(page, [
+    { h: 5, who: 'new@studio.test', subject: 'Roof at Orchard House' },
+    { h: 2, who: 'jan@okna.test', subject: 'Re: Roof at Orchard House', in_reply_to: '<q-0@demo>' },
+  ], { contacts: [{ id: 'c1', match: '@okna.test', kind: 'supplier', label: '', project_id: null }] });
+  await page.locator('[data-mx-project]').click();
+  await expect(chip(page, 'project')).toContainText('Roof at Orchard House');
+  const state = await db(page), project = (await mail(page)).project_id;
+  expect(state.invites.find((i) => i.project_id === project)?.email).toBe('new@studio.test');
+  expect((await mail(page, 1)).project_id).toBe(project);
+});
+
 test('strip: a project starts from the end of the picker, and is not offered where it is not allowed', async ({ page }) => {
   await start(page, [{ h: 2, who: 'new@studio.test', subject: 'BP-2026-0004 and another house' }, { h: 1, who: 'jan@okna.test', subject: 'Price list' }], { contacts: [{ id: 'c1', match: '@okna.test', kind: 'supplier', label: '', project_id: null }] });
   await chip(page, 'project').click();

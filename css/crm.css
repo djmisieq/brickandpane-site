@@ -1962,6 +1962,7 @@ body.crm .now-answer .doc-meta{margin:0}
 body.crm .mx-th-title h2{margin:0}
 body.crm .mc{position:relative;display:grid;gap:6px;margin:0 20px 12px}
 body.crm .mc-row{display:flex;align-items:center;gap:6px;min-width:0}
+body.crm .mc-row:has(.mc-start){flex-wrap:wrap}
 body.crm .mc-c{position:relative;min-width:0;flex:0 1 auto}
 body.crm .mc-project{position:static;flex:0 1 auto}
 body.crm .mc-chip,body.crm .mc-btn{display:flex;align-items:center;gap:6px;min-width:0;height:34px;padding:0 10px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--crm-bg);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;line-height:1.2;text-decoration:none;cursor:pointer;list-style:none;white-space:nowrap}
@@ -2966,6 +2967,7 @@ body.crm .mp-hint{display:none;margin:4px 20px 8px}
   body.crm .mc-stage{flex:0 1 auto;min-width:0;max-width:calc(56% - 6px)}
   body.crm .mc-project.is-open-q{flex:0 0 auto}
   body.crm .mc-guess{flex:1 1 0;min-width:0}
+  body.crm .mc-start~.mc-guess i{display:none}
   body.crm .mc-project.is-open-q:not([open]):has(~.mc-guess) .mc-v{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   body.crm .mc-person{flex:0 0 auto}
   body.crm .mc-person.is-open-q:not([open]) .mc-v{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
