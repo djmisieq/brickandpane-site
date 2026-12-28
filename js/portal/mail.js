@@ -20,7 +20,7 @@ import { passes, isNarrow, clearFilters, filterMenu, chipsHtml, bindFilters, kee
 import { phoneBar, bindPhone, bindList, earlier, earlyLine } from './mail-phone.js';
 import { rulesOf, rulesList, rulesHtml, bindRules } from './mail-rules.js';
 import { bulkRules, bulkSync, bulkBind, bulkBusy, bulkHead, bulkBar, bulkRow } from './mail-bulk.js';
-import { strip, bindStrip, returnTo, suggestAll, candidates, best } from './mail-crm.js';
+import { strip, bindStrip, returnTo, suggestAll, candidates, best, projectFromMailHref } from './mail-crm.js';
 import { followLine, followButtons, bindFollow } from './mail-follow.js';
 import { framePrefs, newsletter, urgency, byRank, waited, groupBy, grouped, listHtml, viewMenu, denseClass, splitHtml, bindFrame, readFromTop, REFRESH, sorter, lookAt } from './mail-frame.js';
 
@@ -936,7 +936,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
     }
     // The supplier's order this conversation is about (0091), and the way to it: a person confirms it there.
     const orderLine = $('[data-mx-order]', read);
-    if (store.ordersOfMail) store.ordersOfMail(t.ms.map((m) => m.id)).then((list) => { const el = orderLine; if (!el?.isConnected || !list.length) return; el.innerHTML = list.map((o) => `<a href="#/p/${esc(o.project_id)}?tab=money">${esc(tr('Order {po}', { po: o.po_number }))}</a> ${orderBadge(o)}`).join(' '); el.hidden = false; }).catch(() => {});
+    if (store.ordersOfMail) store.ordersOfMail(t.ms.map((m) => m.id)).then((list) => { const el = orderLine; if (!el?.isConnected || !list.length) return; el.innerHTML = list.map((o) => `<a href="${projectFromMailHref(o.project_id, t.id, 'money')}">${esc(tr('Order {po}', { po: o.po_number }))}</a> ${orderBadge(o)}`).join(' '); el.hidden = false; }).catch(() => {});
     // Put off until a day, bring back, "that was the full answer", the history (0078).
     const undone = undoing(t.id, openConv);
     const about = { subject: t.subject || tr('(no subject)') };

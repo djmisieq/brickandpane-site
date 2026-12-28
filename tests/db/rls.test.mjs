@@ -3104,7 +3104,7 @@ test('estimate media: original images can only be uploaded and read by staff', a
   } finally { await db.close(); }
 });
 
-MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261228013124_mail_file_conversation.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261228014856_mail_file_conversation.sql', import.meta.url), 'utf8'));
 
 test('mail filing moves the whole visible conversation and undo preserves later changes', async () => {
   const { db, mail, state, as, fails } = await queue();
