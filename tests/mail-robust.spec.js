@@ -83,6 +83,7 @@ test('a new project is started once, also when the screen is drawn again between
   const go = () => page.evaluate(() => document.querySelector('[data-mx-project]').click());
   await go(); await page.evaluate(() => window.fake.say('mail_messages')); await page.waitForTimeout(700); await go();
   await expect(page.locator('.toast').filter({ hasText: 'Stop here' })).toHaveCount(1); await page.waitForTimeout(300); expect(await log(page, 'rpc', 'mail_new_project')).toBe(1);
+  await expect(page.locator('[data-mx-project]')).toBeEnabled();
 });
 
 test('Undo of Archive leaves in the archive what was there before; a reply never takes an email from a colleague', async ({ page }) => {

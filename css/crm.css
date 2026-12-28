@@ -1962,6 +1962,7 @@ body.crm .now-answer .doc-meta{margin:0}
 body.crm .mx-th-title h2{margin:0}
 body.crm .mc{position:relative;display:grid;gap:6px;margin:0 20px 12px}
 body.crm .mc-row{display:flex;align-items:center;gap:6px;min-width:0}
+body.crm .mc-row:has(.mc-start){flex-wrap:wrap}
 body.crm .mc-c{position:relative;min-width:0;flex:0 1 auto}
 body.crm .mc-project{position:static;flex:0 1 auto}
 body.crm .mc-chip,body.crm .mc-btn{display:flex;align-items:center;gap:6px;min-width:0;height:34px;padding:0 10px;border:1px solid var(--card-line);border-radius:var(--r-s);background:var(--crm-bg);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;line-height:1.2;text-decoration:none;cursor:pointer;list-style:none;white-space:nowrap}
