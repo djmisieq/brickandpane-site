@@ -3106,5 +3106,9 @@ Object.assign(PL, {
   'Enter a complete date with a four-digit year.': 'Wpisz pełną datę z czterocyfrowym rokiem.',
   'The conversation could not be loaded. Try again.': 'Nie udało się wczytać rozmowy. Spróbuj ponownie.',
   'Moved the conversation to the other project.': 'Przeniesiono rozmowę do drugiego projektu.',
+  'Back to the conversation': 'Wróć do rozmowy',
+  'This changes the project for all emails you can see in the conversation.': 'Zmiana obejmie wszystkie wiadomości z tej rozmowy, do których masz dostęp.',
+  'That project is no longer available. Choose another project.': 'Ten projekt jest już niedostępny. Wybierz inny.',
+  'The conversation changed. Refresh and try again.': 'Rozmowa się zmieniła. Odśwież widok i spróbuj ponownie.',
   'Pitched roof windows': 'Okna połaciowe',
 });

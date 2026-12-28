@@ -105,7 +105,7 @@ test('strip: an earlier email with the same person and the same company are reas
 test('strip: moved to another project and taken off it, both undone', async ({ page }) => {
   await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles' }], { edit: 'filed' });
   const four = await pid(page, 'BP-2026-0004'), five = await pid(page, 'BP-2026-0005');
-  await chip(page, 'project').click(); await expect(page.locator('.mc-links a').first()).toHaveAttribute('href', `#/p/${four}`); await page.locator('[data-mc-q]').fill('0005'); await opts(page).first().click();
+  await chip(page, 'project').click(); await expect(page.locator('.mc-links a').first()).toHaveAttribute('href', `#/p/${four}?fromMail=q-0`); await page.locator('[data-mc-q]').fill('0005'); await opts(page).first().click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0005'); expect((await mail(page)).project_id).toBe(five);
   await undo(page).click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0004');
@@ -113,6 +113,22 @@ test('strip: moved to another project and taken off it, both undone', async ({ p
   await expect(chip(page, 'project')).toContainText('Not on a project'); expect((await mail(page)).auto_off).toBe(true);
   await undo(page).click();
   await expect(chip(page, 'project')).toContainText('BP-2026-0004'); expect((await mail(page)).project_id).toBe(four);
+});
+
+test('strip: opening a project from the mail gives a way back to the same conversation', async ({ page }) => {
+  await start(page, [{ h: 2, who: 'jo@builders.test', subject: 'Handles and trims' }], { edit: 'filed' });
+  const id = await pid(page, 'BP-2026-0004');
+  await chip(page, 'project').click();
+  const documents = page.locator('.mc-links a', { hasText: 'Documents' });
+  await expect(documents).toHaveAttribute('href', `#/p/${id}?fromMail=q-0&tab=documents`);
+  await documents.click();
+  await expect(page.locator('#tab-documents')).toHaveAttribute('aria-selected', 'true');
+  const back = page.locator('[data-back-to-mail]');
+  await expect(back).toHaveAttribute('href', '#/mail/q-0');
+  await page.reload();
+  await back.click();
+  await expect(page.locator('#mx-subj')).toHaveText('Handles and trims');
+  await expect(chip(page, 'project')).toContainText('BP-2026-0004');
 });
 
 test('strip: a new project can be started directly beside a strong suggestion and survives reload', async ({ page }) => {

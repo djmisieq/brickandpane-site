@@ -37,14 +37,22 @@ export function bindPhone(read, t, open, o) {
   arrange(read);
   $$('.mx-more-m > :is(.btn, .mc-next)', read).forEach((x) => x.addEventListener('click', () => x.closest('details')?.removeAttribute('open')));
   const how = (kind) => ({
-    after: (arg) => { returnTo(t.id, { later: 'state', owner: 'person' }[kind] || 'project'); if (kind === 'later' && arg) finished(t, tr('“{subject}”: put off until {date}.', { subject: t.subject || tr('(no subject)'), date: fmtDay(arg) })); if (kind === 'owner' && arg) o.gave(arg); if (kind === 'project' && (arg || t.sug)) o.filed(arg || t.sug.p); },
+    after: (arg) => { returnTo(t.id, kind === 'later' ? 'state' : 'person'); if (kind === 'later' && arg) finished(t, tr('“{subject}”: put off until {date}.', { subject: t.subject || tr('(no subject)'), date: fmtDay(arg) })); if (kind === 'owner' && arg) o.gave(arg); },
     undone: () => { if (wentFrom(t.id) && $('[data-mx]')) open(t.id); },
   });
+  const projectPicker = () => {
+    const summary = $('[data-mc-proj]', read);
+    if (summary?.parentElement.open) $('[data-mc-q]', read)?.focus();
+    else summary?.click();
+  };
   $$('[data-mp]', read).forEach((x) => x.addEventListener('click', () => {
     const kind = x.dataset.mp;
-    if (kind !== 'project' || !t.sug || t.projects.length) { actOn(kind, t, x, how(kind)); return; }
-    const d = sheet(tr('File on project'), [['suggested', MI.pin, `${t.sug.p.ref} · ${t.sug.p.name} (${t.sug.why[0]})`], ['project', ICON.search, tr('Another project…')]].map(([k, ic, l]) => `<button type="button" class="mxp-o" data-mp-file="${k}">${ic}<span>${esc(l)}</span></button>`).join(''), x);
-    $$('[data-mp-file]', d).forEach((y) => y.addEventListener('click', () => { d.close(); actOn(y.dataset.mpFile, t, x, how('project')); }));
+    if (kind !== 'project') { actOn(kind, t, x, how(kind)); return; }
+    if (!t.sug || t.projects.length) { projectPicker(); return; }
+    const choices = [['suggested', MI.pin, `${t.sug.p.ref} · ${t.sug.p.name} (${t.sug.why[0]})`, () => o.file(t.sug.p)], ['project', ICON.search, tr('Another project…'), projectPicker]];
+    if (o.canStart) choices.push(['start', MI.pen, tr('Start a project'), o.start]);
+    const d = sheet(tr('File on project'), choices.map(([k, ic, l]) => `<button type="button" class="mxp-o" data-mp-file="${k}">${ic}<span>${esc(l)}</span></button>`).join(''), x);
+    choices.forEach(([k, , , go]) => $(`[data-mp-file="${k}"]`, d).addEventListener('click', () => { d.close(); go(); }));
     $('.mxp-o', d).focus();
   }));
   $('[data-mx-early]', read)?.addEventListener('click', (e) => {

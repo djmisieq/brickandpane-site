@@ -59,12 +59,14 @@ test('side panel: the project beside the email, with the money as the project pa
   await expect(part(page, 'dates')).toContainText('PO-0007');
   await expect(part(page, 'orders')).toContainText('Promised for');
   await expect(part(page, 'docs')).toContainText('Final drawings');
+  await expect(part(page, 'docs').locator('[data-k="docs"]')).toHaveAttribute('href', /\?fromMail=q-0&tab=documents$/);
   await expect(part(page, 'mails').locator('a')).toHaveText(/Parking on the day/);
   await expect(part(page, 'notes')).toContainText('after 4 pm');
   const paid = await part(page, 'money').locator('strong').first().innerText();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await part(page, 'head').locator('.ms-ref a').click();
   await expect(page).toHaveURL(/#\/p\//);
+  await expect(page.locator('[data-back-to-mail]')).toHaveAttribute('href', '#/mail/q-0');
   await expect(page.locator('#mail-side, .ms-wrap')).toHaveCount(0);
   await page.goto(`${page.url().split('?')[0]}?tab=overview`);
   await expect(page.locator('main')).toContainText(paid);

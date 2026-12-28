@@ -77,6 +77,17 @@ test('phone: a suggested project is one tap in the sheet, any other one is there
   await expect.poll(() => db(page, "return !!s.mail.find((m) => m.id === 'q-0').project_id")).toBe(false);
 });
 
+test('phone: Project opens the full picker and can start a project there', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the bar of a phone');
+  await start(page, [{ subject: 'New kitchen extension' }]);
+  await row(page, 'New kitchen extension').click();
+  await bar(page).locator('[data-mp="project"]').click();
+  await expect(page.locator('[data-mc-q]')).toBeFocused();
+  await page.locator('.mc-list [role="option"]', { hasText: 'Start a project' }).click();
+  await expect(page.locator('#mx-made-name')).toHaveValue('New kitchen extension');
+  expect(await db(page, "return !!s.mail.find((m) => m.id === 'q-0').project_id")).toBe(true);
+});
+
 test('phone and tablet: a row slid right is done, left is put off, a short slide or a scroll does nothing', async ({ page }) => {
   await start(page);
   await slide(page, 'One', 40); await slide(page, 'One', 20, 200);

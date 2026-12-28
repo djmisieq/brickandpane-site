@@ -16,6 +16,7 @@ function serve({ emails, projects, filed }) {
     notifications: [], tasks: [], mail_contacts: [], people: [], companies: [], contact_requests: [], mail_drafts: [], mail_reads: [],
   };
   const log = [], drop = { message: 'TypeError: Failed to fetch' };
+  const threadOf = (m) => m.thread_id || `t-${m.id}`;
   let uid = me, tell = () => {}; const heard = [];
   const fake = window.fake = { tables, log, on: null, offline: false, drop, session: true, authError: null,
     say(table) { heard.filter((h) => h.table === table).forEach((h) => h.cb({})); }, signOut() { fake.session = false; tell('SIGNED_OUT', null); } };
@@ -61,7 +62,18 @@ function serve({ emails, projects, filed }) {
     mail_draft_save: ({ draft, body, ver, writers }) => { const old = tables.mail_drafts.find((d) => d.id === draft), row = { id: draft, data: body, version: ver, writer: [].concat(writers).at(-1), updated_at: new Date().toISOString() }; if (old) Object.assign(old, row); else tables.mail_drafts.push(row); return { saved: true }; },
     mail_draft_remove: ({ draft }) => { tables.mail_drafts = tables.mail_drafts.filter((d) => d.id !== draft); return { removed: true }; },
     mail_list: () => tables.mail_messages.filter((m) => !m.spam_at).map(({ ball, ...m }) => ({ ...m, projects: m.project_id ? [m.project_id] : [], manual_project: m.project_id })),
-    mail_extras: ({ ids }) => ids.map((id) => { const m = tables.mail_messages.find((x) => x.id === id) || {}; return { id, handled_at: m.handled_at, handled_by: m.handled_by, assignee_id: m.assignee_id, archived_at: m.archived_at, spam_at: m.spam_at, readers: tables.mail_reads.filter((r) => r.message_id === id).map((r) => r.user_id), boxes: [{ account: box, folder: 'INBOX' }], state: { message_id: id, thread_id: `t-${id}`, ball: m.handled_at || m.archived_at ? 'none' : m.ball, reason: 'new', remind_at: null } }; }),
+    mail_extras: ({ ids }) => ids.map((id) => { const m = tables.mail_messages.find((x) => x.id === id) || { id }; return { id, handled_at: m.handled_at, handled_by: m.handled_by, assignee_id: m.assignee_id, archived_at: m.archived_at, spam_at: m.spam_at, readers: tables.mail_reads.filter((r) => r.message_id === id).map((r) => r.user_id), boxes: [{ account: box, folder: 'INBOX' }], state: { message_id: id, thread_id: threadOf(m), ball: m.handled_at || m.archived_at ? 'none' : m.ball, reason: 'new', remind_at: null } }; }),
+    file_mail_conversation: ({ mid, pid, prior }) => {
+      const anchor = tables.mail_messages.find((m) => m.id === mid);
+      const members = tables.mail_messages.filter((m) => threadOf(m) === threadOf(anchor) && !m.dismissed && !m.spam_at);
+      if (prior) {
+        prior.forEach((row) => Object.assign(members.find((m) => m.id === row.id), row));
+        return [];
+      }
+      const saved = members.map((m) => ({ id: m.id, project_id: m.project_id || null, auto_off: !!m.auto_off }));
+      members.forEach((m) => Object.assign(m, { project_id: pid, auto_off: pid === null }));
+      return saved;
+    },
     mark_mail_read: ({ ids, on_off }) => { tables.mail_reads = tables.mail_reads.filter((r) => !ids.includes(r.message_id)); if (on_off) ids.forEach((id) => tables.mail_reads.push({ message_id: id, user_id: uid })); return null; },
   };
   const rpc = (name, args = {}) => { let a = 0, z = 1e9; const run = () => answer({ kind: 'rpc', name, args, ids: args.ids || null }, () => { const d = rpcs[name] ? rpcs[name](args) : null; return { data: Array.isArray(d) ? structuredClone(d.slice(a, z)) : d, error: null }; }); const q = { range(x, y) { a = x; z = y + 1; return q; }, single: () => q, maybeSingle: () => q, then: (ok, no) => run().then(ok, no) }; return q; };
