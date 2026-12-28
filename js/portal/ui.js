@@ -8,7 +8,7 @@ import {
 import { tr, LANG } from './i18n.js';
 import { layoutName } from '../layouts.js';
 import { ICON } from './icons.js';
-import { invalid, clearForm, clearInvalid } from './flows.js';
+import { invalid, clearForm, clearInvalid, confirmClientAction } from './flows.js';
 import { askDecision, recordButton, agreedLine } from './decide.js';
 
 const ADMIN = 'admin.html';
@@ -348,7 +348,7 @@ export function changesPanel(d, viewer, user) {
             <textarea id="cc-${esc(c.id)}" name="comment" rows="2" placeholder="${tr('Comment (required to reject)')}"></textarea>
             <div class="btn-row"><button class="btn btn-sm" value="approved">${tr('Approve change')}</button><button class="btn btn-sm btn-ghost" value="rejected">${tr('Reject')}</button></div>
           </form>` : ''}
-        ${c.status === 'proposed' && c.raised_by === user.id ? `<div><button type="button" class="linkish" data-withdraw="${esc(c.id)}">${tr('Withdraw')}</button></div>` : ''}
+        ${c.status === 'proposed' && c.raised_by === user.id ? `<div><button type="button" class="linkish" data-withdraw="${esc(c.id)}" data-viewer="${viewer}">${tr('Withdraw')}</button></div>` : ''}
       </li>`).join('')}</ul>` : `<p class="note">${tr('No changes so far. The specification is exactly as quoted.')}</p>`}
     <form class="ctl" data-raise style="margin-top:var(--s-l)" novalidate>
       <h3 class="panel-h">${tr(viewer === 'staff' ? 'Propose a change to the client' : 'Request a change')}</h3>
@@ -402,6 +402,18 @@ const composerDrafts = new Map();
 
 // Wires the shared panels. `refresh` re-renders after a change.
 export function bindDetail(root, d, refresh) {
+  const pid = d.project.id;
+  // A live refresh may replace the whole panel while the dialog is open.
+  const confirmPortal = async (control, ...lines) => {
+    const snapshot = () => control.tagName === 'FORM' ? JSON.stringify([...new FormData(control)]) : control.value;
+    const before = snapshot(), route = location.hash;
+    const effect = [...lines, [d.project.ref, d.project.name].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+    return await confirmClientAction(effect) && control.isConnected && root.contains(control)
+      && d.project.id === pid && location.hash === route && snapshot() === before;
+  };
+  const confirmDecision = (el, id, decision, comment) => confirmPortal(el,
+    tr('All project members can see this decision and comment in the portal.'),
+    d.changes?.find((x) => x.id === id)?.title, tr(CHANGE_STATUS[decision]), comment);
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
   $$('[data-remove-note]', root).forEach((b) => b.addEventListener('click', () => {
     const pid = d.project.id, id = b.dataset.removeNote;
@@ -436,27 +448,44 @@ export function bindDetail(root, d, refresh) {
     e.preventDefault();
     const decision = e.submitter?.value; const comment = f.comment.value.trim();
     if (decision === 'rejected' && !comment) return invalid(f.comment, tr('Please say why.'));
-    try { await store.decideChange(f.dataset.change, decision, comment); toast(tr(decision === 'approved' ? 'Change approved.' : 'Change rejected.')); } catch (err) { toast(tr(err.message)); }
+    const id = f.dataset.change;
+    if (!decision || !await confirmDecision(f, id, decision, comment)) return;
+    try { await store.decideChange(id, decision, comment); toast(tr(decision === 'approved' ? 'Change approved.' : 'Change rejected.')); } catch (err) { toast(tr(err.message)); }
   }));
-  $$('[data-withdraw]', root).forEach((b) => b.addEventListener('click', async () => { try { await store.decideChange(b.dataset.withdraw, 'withdrawn'); } catch (err) { toast(tr(err.message)); } }));
+  $$('[data-withdraw]', root).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.withdraw;
+    if (b.dataset.viewer === 'staff' && !await confirmDecision(b, id, 'withdrawn')) return;
+    try { await store.decideChange(id, 'withdrawn'); } catch (err) { toast(tr(err.message)); }
+  }));
   $('[data-raise]', root)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget; clearForm(f);
     if (!f.title.value.trim()) return invalid(f.title, tr('Say what should change.'));
     if (f.impact && !f.impact.value.trim()) return invalid(f.impact, tr('Say what it does to U-value, security, weather, cost and programme.'));
-    try { await store.raiseChange(d.project.id, { title: f.title.value.trim(), description: f.description.value.trim(), impact: f.impact?.value.trim() || '' }); f.reset(); toast(tr('Sent.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    const change = { title: f.title.value.trim(), description: f.description.value.trim(), impact: f.impact?.value.trim() || '' };
+    if (f.impact && !await confirmPortal(f, tr('All project members can see this proposed change in the portal.'), change.title, change.description, change.impact)) return;
+    try { await store.raiseChange(pid, change); f.reset(); toast(tr('Sent.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-invite]', root)?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    const email = f.email.value.trim(), send = !!f.mail?.checked;
+    const email = f.email.value.trim(), role = f.role.value, send = !!f.mail?.checked;
+    if (!await confirmPortal(f, tr('Grant project access now or when this person registers.'), email, tr(MEMBER_ROLES[role]),
+      send && tr('Email an invitation if this person has no account.'))) return;
     try {
-      const r = await store.inviteMember(d.project.id, email, f.role.value);
+      const r = await store.inviteMember(pid, email, role);
       let sent = false;
-      if (r !== 'added' && send && store.sendInviteEmail) { await store.sendInviteEmail(d.project.id, email); sent = true; }
+      if (r !== 'added' && send && store.sendInviteEmail) { await store.sendInviteEmail(pid, email); sent = true; }
       f.reset(); toast(tr(r === 'added' ? 'Added to the project. They have been told in the portal.' : sent ? 'Invitation emailed. They join when they create an account with that email.' : 'Invitation saved, no email sent. They’ll join when they create an account with that email.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $$('[data-member-role]', root).forEach((s) => s.addEventListener('change', async () => {
-    try { await store.setMemberRole(d.project.id, s.dataset.memberRole, s.value); toast(tr('Role changed.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    const id = s.dataset.memberRole, role = s.value, member = d.members.find((m) => m.user_id === id);
+    if (!member || role === member.role) return;
+    if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || id, tr(MEMBER_ROLES[role]))) {
+      s.value = member.role;
+      return;
+    }
+    try { await store.setMemberRole(pid, id, role); toast(tr('Role changed.'), { tone: 'ok' }); }
+    catch (err) { s.value = member.role; toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-member-del]', root).forEach((b) => b.addEventListener('click', async () => {
     const { askText } = await import('./flows.js');
@@ -465,7 +494,13 @@ export function bindDetail(root, d, refresh) {
     try { await store.removeMember(d.project.id, b.dataset.memberDel); toast(tr('Taken off the project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   $$('[data-invite-del]', root).forEach((b) => b.addEventListener('click', async () => { try { await store.cancelInvite(b.dataset.inviteDel); toast(tr('Invitation cancelled.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
-  $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { await store.sendInviteEmailById(b.dataset.inviteSend); toast(tr('The invitation is on its way.'), { tone: 'ok' }); } catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.inviteSend, invite = d.invites.find((i) => i.id === id);
+    if (!invite || !await confirmPortal(b, tr('Send the project invitation by email.'), invite.email, tr(MEMBER_ROLES[invite.role]))) return;
+    b.disabled = true;
+    try { await store.sendInviteEmailById(id); toast(tr('The invitation is on its way.'), { tone: 'ok' }); }
+    catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+  }));
   // Money in (0055): the date the money arrived is entered by a person; undoing a payment needs a reason.
   $$('[data-paid]', root).forEach((b) => b.addEventListener('click', async () => {
     const x = (d.payments || []).find((y) => y.id === b.dataset.paid); if (!x) return;
@@ -533,7 +568,8 @@ export function bindDetail(root, d, refresh) {
     const btn = $('button[type=submit]', f); if (btn?.disabled) return; const label = btn?.textContent; if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = tr('Sending…'); }
     try {
       const sentMode = internal ? 'internal' : 'client';
-      const id = await store.addMessage(d.project.id, body, internal);
+      if (staffComposer && !internal && !await confirmPortal(f, tr('All project members can read this message in the portal.'), body)) return;
+      const id = await store.addMessage(pid, body, internal);
       // A new draft may already be underway while the save completes.
       if (draft[sentMode].trim() === body) draft[sentMode] = '';
       if (f.dataset.mode === sentMode && f.body.value.trim() === body) f.body.value = '';

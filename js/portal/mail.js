@@ -1015,7 +1015,8 @@ export async function mailView(app, switcher, { quick = false } = {}) {
         if ($('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
         b.closest('details')?.removeAttribute('open');
         if (!offers.length) { toast(tr('No quotation on this project is waiting for the client’s answer.'), { tone: 'error' }); return; }
-        const pick = await askText(tr('Record that the client accepts the quotation?'), [], { text: false, note: tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.'), choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
+        const effect = tr('The project moves to Accepted and the client sees it in the portal. This email is named as the confirmation.');
+        const pick = await askText(tr('Record that the client accepts the quotation?'), [], { text: false, note: effect, choices: [{ name: 'doc', label: tr('Quotation'), value: offers[0].d.id, options: offers.map(({ pid, d }) => [d.id, [projects.find((x) => x.id === pid)?.ref, d.title, d.version].filter(Boolean).join(' · ')]) }] });
         if (!pick) return;
         const pid = offers.find((x) => x.d.id === pick.doc).pid;
         const messages = [...t.ms].reverse().filter((m) => m.direction === 'in' && (!m.project_id || m.project_id === pid));
@@ -1027,7 +1028,8 @@ export async function mailView(app, switcher, { quick = false } = {}) {
         if (!proof) return;
         const selected = messages.find((m) => m.id === proof.mid);
         if (!selected) throw new Error(tr('Choose the client’s email that accepts it.'));
-        if (!await askText(tr('Record that {who} accepts the quotation?', { who: selected.from_addr }), [], { text: false, note: [selected.subject, (selected.body_text || '').slice(0, 500)].join(' — ') })) return;
+        if (!await askText(tr('Record that {who} accepts the quotation?', { who: selected.from_addr }), [], { text: false, note: [effect, selected.subject, (selected.body_text || '').slice(0, 500)].join(' — ') })) return;
+        if ($('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
         await store.recordAcceptance(pick.doc, selected.id); toast(tr('Acceptance recorded.'), { tone: 'ok' });
       } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; }
     });

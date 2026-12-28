@@ -1,4 +1,5 @@
 // Internal CRM for Brick & Pane staff: pipeline board, list, enquiries from the public form, project control panel.
+import { confirmClientAction } from './flows.js';
 import { store } from './store.js';
 import { dateFromInput, STAGES, SIDE_STAGES, ALL_STAGES, DOC_KINDS, ACCOUNT_TYPES, SYSTEMS, stage, clientNextFresh, esc, fmtDate, fmtDay, fmtMoney, ago, stageBadge, stageTone, newScreen, avatarTone, courtLabel, isOverdue, looksAfter, $, $$, toast } from './core.js';
 // Colour audit 26.11.2026: what each Today counter signals when it is not zero, and each enquiry status.
@@ -692,6 +693,8 @@ async function enquiries(app = page) {
   }));
   bindLinkers(app);
   const attach = async (box, pid) => {
+    const req = all.find((x) => x.id === box.dataset.req);
+    if (!req || !await confirmClientAction(tr('Adding this enquiry can give {email} access to project {ref} in the portal.', { email: req.email, ref: pOf(pid)?.ref || pid })) || !box.isConnected) return;
     try { await store.attachEnquiry(box.dataset.req, pid); toast(tr('Added to the project.')); location.hash = `#/p/${pid}`; } catch (err) { toast(tr(err.message)); }
   };
   $$('[data-req-attach]', app).forEach((f) => f.addEventListener('submit', (e) => {
@@ -718,8 +721,13 @@ async function enquiries(app = page) {
     b.disabled = true;
     const box = b.closest('[data-req]');
     try {
-      const res = await store.convertRequest(box.dataset.req, { invite: !!$('[data-req-invite]', box)?.checked });
-      const pname = $('[data-req-pname]', box)?.value.trim();
+      const invite = !!$('[data-req-invite]', box)?.checked, pname = $('[data-req-pname]', box)?.value.trim();
+      const req = all.find((x) => x.id === box.dataset.req);
+      // Without an invitation email the client still gets access now or at sign-up.
+      const effect = [pname, tr('The new project will be available to {email} in the portal, now or when they sign up.', { email: req.email }),
+        invite && tr('An invitation email will be requested if they need an account.')].filter(Boolean).join(' ');
+      if (!await confirmClientAction(effect) || !box.isConnected) { b.disabled = false; return; }
+      const res = await store.convertRequest(box.dataset.req, { invite });
       if (pname) await store.updateProject(res.project_id, { name: pname }).catch(() => {});
       const rq = (await listRequests().catch(() => [])).find((x) => x.id === box.dataset.req);
       if (rq && /(\(test\)|^\s*test\b)/i.test([rq.name, rq.company, rq.message, pname].join(' ')) && store.markProjectTest) await store.markProjectTest(res.project_id).catch(() => {});

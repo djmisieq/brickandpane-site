@@ -1,8 +1,9 @@
 // UX audit 27.11.2026, stage U1: the quick ways in. One dialog to move a stage (from a drag on the board, the list
 // or anywhere else), "+ New" for a project from a phone call or a task, and the Ctrl+K / "/" palette that finds
 // anything and goes anywhere. Native <dialog>: Escape closes, focus returns to what opened it.
+import { confirmClientAction } from './flows.js';
 import { store } from './store.js';
-import { ALL_STAGES, stage, esc, addWorkingDays, $, $$, toast } from './core.js';
+import { ALL_STAGES, stage, stageLabel, esc, addWorkingDays, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { linker, bindLinkers, picked } from './linker.js';
@@ -39,7 +40,7 @@ export const head = (title) => `<div class="qd-head"><span class="qd-grip" aria-
 export const bindClose = (d) => $$('[data-close]', d).forEach((b) => b.addEventListener('click', () => d.close()));
 
 // ---------- moving a stage ----------
-// The same choices as the card's "Move stage" form: the client hears of it only when ticked, the date stays as it is.
+// The checkbox controls the history entry and notification. The current stage is always on the project.
 // Closing says why it was lost; putting on hold asks when to come back (audit 24.12.2026). Shared with the project page.
 export function bindStageExtras(f) {
   const show = () => $$('[data-when]', f).forEach((x) => { x.hidden = x.dataset.when !== f.stage.value; });
@@ -61,7 +62,7 @@ const playbookNow = () => { if (!book || Date.now() - book.at > 60e3) book = { a
 // What the client gets, and the playbook tasks that start, said before they are made (0050).
 export async function stagePreview(p, f, { tasks, staff, user }) {
   const to = f.stage.value, s = to ? stage(to) : null;
-  $('[data-stage-preview]', f).textContent = !f.visible.checked ? tr('Only the team sees this change.')
+  $('[data-stage-preview]', f).textContent = !f.visible.checked ? tr('The stage and next step are visible in the portal. The note stays internal.')
     : tr('The client sees “{stage}”{note} in the portal. No email goes by itself.', { stage: s ? tr(s.homeLabel || s.label || s.id) : '…', note: f.note.value.trim() ? tr(' with your note') : '' });
   const done = new Set((tasks || []).map((t) => t.template_id).filter(Boolean));
   const next = to ? (await playbookNow()).filter((b) => b.active && b.to_stage === to && !done.has(b.id)) : [];
@@ -69,7 +70,7 @@ export async function stagePreview(p, f, { tasks, staff, user }) {
   $('[data-stage-tasks]', f).textContent = next.length ? tr('Starts {n} tasks for {who}: {list}', { n: next.length, who: staff.find((x) => x.id === p.assignee_id)?.full_name || user?.full_name || '', list: next.map((b) => tr(b.title)).join('; ') }) : '';
 }
 // Moves it and returns what to say; null when it asked first (closing with work left, BP-K-04) and waits for a second press.
-export async function moveStage(p, f, { d, tasks }) {
+export async function moveStage(p, f, { d, tasks, clientConfirmed = false }) {
   const to = f.stage.value, due = f.due.value ? new Date(`${f.due.value}T17:00:00`).toISOString() : null;
   // Closing asks first when work is left (BP-K-04): open tasks, unpaid instalments, a quotation not accepted.
   const closing = ['closed', 'completed'].includes(to);
@@ -81,10 +82,19 @@ export async function moveStage(p, f, { d, tasks }) {
     box.innerHTML = `<div><strong>${esc(tr('Before you close it:'))}</strong><ul>${[openTasks.length ? tr('{n} open tasks (the stage tasks are marked done when you close)', { n: openTasks.length }) : '', unpaid.length ? tr('{n} instalments not paid', { n: unpaid.length }) : '', pendingQ.length ? tr('a quotation still waiting for the client (it stops asking once the project is closed)') : ''].filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${esc(tr('Press the button again to close anyway.'))}</div>`;
     return null;
   }
-  // The toast says who was told (BP-K-53): the client hears only with an account in the portal.
-  const clients = (d.members || []).filter((m) => m.user?.role !== 'staff' && ['owner', 'client', 'architect', 'engineer'].includes(m.role)).length;
-  const said = !f.visible.checked ? 'Stage updated (hidden from client).' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
-  await store.setStage(p.id, to, { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step?.value.trim(), due_at: due });
+  // The stage trigger updates the project even when the history entry is private.
+  const clients = d.members?.some((m) => m.user?.role !== 'staff');
+  const change = { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step?.value.trim(), due_at: due };
+  if (clientConfirmed !== true && (change.visible || clients || d.invites?.length || !d.members || !d.invites)) {
+    const effect = [
+      tr('The portal will show the new stage for {ref}: {stage}.', { ref: p.ref, stage: stageLabel(to) }),
+      change.visible ? tr('The stage update and any note will appear in the client’s history.') : tr('The stage and next step are visible in the portal. The note stays internal.'),
+      change.visible && change.note, change.next_step,
+    ].filter(Boolean).join(' ');
+    if (!await confirmClientAction(effect)) return null;
+  }
+  const said = !change.visible ? 'Stage updated. The note stays internal.' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
+  await store.setStage(p.id, to, change);
   await saveStageExtras(p, f);
   // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
   if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
@@ -104,8 +114,8 @@ export function stageDialog(p, to = '', { ready = false } = {}) {
       <div class="field" data-when="on_hold" hidden><label for="qs-back">${tr('Come back to it on')}</label><input id="qs-back" name="back_on" type="date"><span class="hint">${tr('A task for that day, so the project is not forgotten.')}</span></div>
       <div class="field"><label for="qs-note">${tr('Note to client')}</label><textarea id="qs-note" name="note" rows="2"></textarea></div>
       <div class="field"><label for="qs-due">${tr('Next update by')}</label><input id="qs-due" name="due" type="date" value="${esc(dayOf(p.due_at))}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
-      <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Visible to client in the portal')}</span></label>
-      <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
+      <label class="consent"><input type="checkbox" name="visible"> <span>${tr('Show the stage update in the client’s history')}</span></label>
+      <p class="hint" data-stage-preview>${tr('The stage and next step are visible in the portal. The note stays internal.')}</p>
       <p class="hint" data-stage-tasks></p>
       <div class="qd-acts"><button class="btn" type="submit">${tr('Move')}</button><button class="btn btn-ghost" type="button" data-close>${tr('Cancel')}</button></div>
     </form>`);

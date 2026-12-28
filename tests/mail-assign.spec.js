@@ -199,7 +199,7 @@ test('strip: the next stage is one click and one confirmation; the client is not
   if (w < 768) { await more(page); await page.locator('[data-mc-next]').click(); } else if (w >= 1100) await page.locator('[data-ms="next"]').click(); else { await chip(page, 'stage').click(); await page.keyboard.press('Enter'); }
   const d = page.locator('dialog.qd-stage');
   await expect(d.locator('#qs-stage')).toHaveValue('clarification'); await expect(d.locator('[name="visible"]')).not.toBeChecked();
-  await expect(d.locator('[data-stage-preview]')).toContainText('Only the team sees this change');
+  await expect(d.locator('[data-stage-preview]')).toContainText('The stage and next step are visible in the portal. The note stays internal.');
   await expect(d.locator('button[type="submit"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(d).toHaveCount(0); await expect(chip(page, 'stage')).toContainText('Questions to client');

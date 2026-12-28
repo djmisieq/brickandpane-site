@@ -149,7 +149,6 @@ test('portal retry: after reload publish the missing copy without sending anothe
 
   await page.reload();
   await page.locator('[data-portal-retry]').click();
-  await page.locator('dialog[open] button[type="submit"]').click();
   await expect.poll(state).toEqual({ sent: before.sent, messages: [...before.messages, 'Yes, RAL 9005.'] });
   await expect(page.locator('[data-portal-retry]')).toHaveCount(0);
 });

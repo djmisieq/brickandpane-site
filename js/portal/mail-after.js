@@ -6,6 +6,7 @@ import { store } from './store.js';
 import { STAGES, ALL_STAGES, stageLabel, addWorkingDays, esc, fmtDay, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
+import { confirmClientAction } from './flows.js';
 import { stagePreview, stageDue, moveStage } from './crm-quick.js';
 import { nextWorkday, withMail } from './tasks.js';
 
@@ -31,7 +32,7 @@ export function afterHtml(d, { asks, files, waits, project, taskTitle }) {
       <input type="date" id="ma-on" aria-label="${esc(tr('The day of the reminder'))}" min="${tomorrow()}" value="${esc(a.on)}" ${a.remind === 'on' ? '' : 'hidden'}></span>` : '';
   const stage = p ? `<form class="ma-i ma-stage" data-ma-stage novalidate><label for="ma-stage">${ICON.board}<span>${esc(tr('Stage of {ref}', { ref: p.ref }))}</span></label>
       <select id="ma-stage" name="stage"><option value="">${esc(tr('Stays: {stage}', { stage: stageLabel(p.stage, 'staff') }))}</option>${[...(MOVES(p).includes(nx) ? [nx] : []), ...MOVES(p).filter((s) => s !== nx)].map((s) => `<option value="${esc(s.id)}" ${a.stage === s.id ? 'selected' : ''}>${esc(stageLabel(s.id, 'staff'))}${s === nx ? ` ${tr('(next)')}` : ''}</option>`).join('')}</select>
-      <div class="ma-more" ${a.stage ? '' : 'hidden'}><label for="ma-due">${tr('Next update by')}</label><input type="date" id="ma-due" name="due" value="${esc(a.due || day(p.due_at))}"><label class="consent"><input type="checkbox" name="visible" ${a.visible ? 'checked' : ''}> <span>${tr('Visible to client in the portal')}</span></label><input type="hidden" name="note" value=""><p class="hint" data-stage-preview></p><p class="hint" data-stage-tasks></p></div></form>` : '';
+      <div class="ma-more" ${a.stage ? '' : 'hidden'}><label for="ma-due">${tr('Next update by')}</label><input type="date" id="ma-due" name="due" value="${esc(a.due || day(p.due_at))}"><label class="consent"><input type="checkbox" name="visible" ${a.visible ? 'checked' : ''}> <span>${tr('Show the stage update in the client’s history')}</span></label><input type="hidden" name="note" value=""><p class="hint" data-stage-preview></p><p class="hint" data-stage-tasks></p></div></form>` : '';
   const task = `<div class="ma-i ma-task"><label><input type="checkbox" id="ma-task" ${a.task ? 'checked' : ''}><span>${tr('Add a task')}</span></label>
       <div class="ma-more" ${a.task ? '' : 'hidden'}><label class="visually-hidden" for="ma-title">${tr('What needs doing')}</label><input id="ma-title" maxlength="300" autocomplete="off" value="${esc(a.title || taskTitle)}"><label for="ma-by">${tr('By')}</label><input type="date" id="ma-by" value="${esc(a.by || nextWorkday())}"></div></div>`;
   return `<section class="ma" data-ma aria-labelledby="ma-h"><h3 id="ma-h">${tr('After sending')}</h3>${move}<div class="ma-row">${remind}<details class="ma-also" ${a.stage || a.task ? 'open' : ''}><summary>${tr(p ? 'Stage or a task…' : 'A task…')}</summary>${stage}${task}</details></div></section>`;
@@ -64,13 +65,15 @@ export function planOf(root, d, project) {
   return plan.remind || plan.form || plan.task ? plan : null;
 }
 // The email has gone. Each thing by itself: one that fails is named and does not stop the others.
-export async function runAfter(plan, { tid, messageId, note, pid, mail }) {
+export async function runAfter(plan, { tid, messageId, note, pid, mail, clientConfirmed = false }) {
   const did = [], failed = [], back = [], go = async (what, run) => { try { await run(); } catch (err) { console.warn('after sending', err?.message || err); failed.push(`${what}: ${tr(err?.message) || tr('Something went wrong. Please try again.')}`); } };
+  let stageUndo = '';
   if (plan.form) await go(tr('Stage'), async () => {
     // The email may have moved it already (a quotation went, 0083): read again.
     const [d, tasks] = await Promise.all([store.getProject(plan.project.id), store.listTasks ? store.listTasks({ projectId: plan.project.id }) : []]), was = d.project.stage, due = d.project.due_at || null, to = plan.form.stage.value;
     if (was === to) return;
-    await moveStage(plan.project, plan.form, { d, tasks });
+    if (!await moveStage(plan.project, plan.form, { d, tasks, clientConfirmed })) return;
+    stageUndo = tr('The portal will show the new stage for {ref}: {stage}.', { ref: plan.project.ref, stage: stageLabel(was) });
     // Back as it was: the stage, whom the project waits for, and without the tasks the stage has just started.
     const had = new Set(tasks.map((x) => x.id)), waits = d.internal?.waiting_on || null, id = plan.project.id;
     did.push(tr('stage: {stage}', { stage: stageLabel(to, 'staff') })); back.push(async () => { await store.setStage(id, was, { visible: false, due_at: due }); await store.updateInternal(id, { waiting_on: waits }); const extra = (await store.listTasks({ projectId: id, open: true })).filter((x) => x.template_id && !had.has(x.id)); /* read last: going back starts the old stage's own */ for (const x of extra) await store.deleteTask(x.id); });
@@ -88,5 +91,14 @@ export async function runAfter(plan, { tid, messageId, note, pid, mail }) {
     did.push(tr('reminder: {date}', { date: fmtDay(d) })); back.push(() => store.remindMail(id, {}));
   });
   if (failed.length) { toast(tr('The email has gone, but not everything after it was done. {list}', { list: failed.join(' ') }), { tone: 'error' }); return; }
-  if (did.length) toast(tr('Sent. Also done: {list}.', { list: did.join(', ') }), { tone: 'ok', undoText: tr('Undo these (not the email)'), undo: async () => { try { for (const run of back.reverse()) await run(); toast(tr('Undone. The email has gone.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } } });
+  if (did.length) {
+    const show = () => toast(tr('Sent. Also done: {list}.', { list: did.join(', ') }), { tone: 'ok', undoText: tr('Undo these (not the email)'), undo: async () => {
+      try {
+        if (stageUndo && !await confirmClientAction(stageUndo)) { show(); return; }
+        for (const run of [...back].reverse()) await run();
+        toast(tr('Undone. The email has gone.'), { tone: 'ok' });
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    } });
+    show();
+  }
 }
