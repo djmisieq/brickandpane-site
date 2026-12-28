@@ -9,10 +9,10 @@
 // and the project panel stay in use beside it; a new email, a narrow screen and "open large" have the panel over the page.
 // Addresses, checks and facts of the project: mail-write.js; what happens after sending: mail-after.js.
 import { store } from './store.js';
-import { esc, ago, fmtDate, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
+import { esc, ago, fmtDate, stageLabel, fmtMoney, fmtSize as sizeOf, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { linker, bindLinkers } from './linker.js';
-import { invalid, clearForm, askText } from './flows.js';
+import { invalid, clearForm, askText, confirmClientAction } from './flows.js';
 import { ICON } from './icons.js';
 import { EMAIL, addressesIn, didYouMean, ownText, answerText, checks, projectFacts, looksPolish } from './mail-write.js';
 import { afterHtml, bindAfter, planOf, runAfter } from './mail-after.js';
@@ -929,6 +929,8 @@ async function toReview() {
 let seenAt = 0;
 function sendByKey() { const b = $('[data-mx-send]', wrap); if (b && !b.disabled && Date.now() - seenAt > 500) b.click(); }
 
+const portalCopyEffect = (names) => tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: names.join(', ') });
+
 function drawReview(panel) {
   const files = chosen(), total = files.reduce((n, a) => n + (a.size || 0), 0), all = [...st.to, ...st.cc], here = new Set(st.here || []);
   const asks = st.asksFull && all.some((a) => !OUR.test(a));
@@ -974,7 +976,7 @@ function drawReview(panel) {
       <div class="mx-rv-text" role="group" aria-label="${esc(tr('Message'))}">${esc(own.replace(/^\s*\n/, '').replace(/\s+$/, ''))}${tail ? `<details class="mw-rest"><summary>${tr('and the emails quoted under it')}</summary>${esc(tail.trim())}</details>` : ''}</div>
       ${st.portalUnavailable && answerText(own) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
       ${st.copyTooLong ? `<p class="mx-warn" role="status">${tr('To copy to the portal, keep the reply together above the quote and within 10,000 characters.')}</p>` : ''}
-      ${!st.copyTooLong && (st.portalWho || []).length && answerText(own) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(tr('All staff and all project members ({who}) can read this text, including people outside To and Cc. Files and quoted email are excluded.', { who: st.portalWho.join(', ') }))}</span></label>` : ''}
+      ${!st.copyTooLong && (st.portalWho || []).length && answerText(own) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(portalCopyEffect(st.portalWho))}</span></label>` : ''}
       ${afterHtml(st, { asks, files: files.length, waits, project, taskTitle: [st.party || known(st.to[0])?.name || st.to[0], subject].filter(Boolean).join(': ').slice(0, 300) })}
     </div>
     <footer class="mx-c-foot">
@@ -999,8 +1001,35 @@ function drawReview(panel) {
       btn.disabled = false; btn.removeAttribute('aria-busy');
     };
     locked.forEach((el) => { el.disabled = true; });
+    btn.disabled = true;
+    const publish = d.toPortal && d.portalKey && answerText(d.text);
+    // runAfter can run after the composer closes. Keep the exact stage and options reviewed here.
+    if (plan?.form) {
+      const form = plan.form;
+      plan.form = form.cloneNode(true);
+      plan.form.stage.value = form.stage.value;
+      plan.form.due.value = form.due.value;
+      plan.form.visible.checked = form.visible.checked;
+      plan.form.note.value = form.note.value;
+    }
+    const stage = plan?.form?.stage.value;
+    let clientConfirmed = false;
+    // Confirm each attempt, including a retry or override. Recheck the draft after the person decides.
+    if (all.some((a) => !OUR.test(a)) || publish || stage) {
+      const effect = [
+        tr('Send “{subject}” from {from} to {to}.', { subject: d.subject || tr('(no subject)'), from: d.from, to: d.to.join(', ') }),
+        d.cc.length && tr('Cc: {cc}.', { cc: d.cc.join(', ') }),
+        d.copy_me && tr('A Bcc also goes to its inbox.'),
+        publish && `${tr('Show this answer in the client’s portal too')}. ${portalCopyEffect(d.portalWho)}`,
+        offers.length && tr('When this goes, the project moves to “Quote issued”, if it was earlier.'),
+        offers.some((doc) => doc.visible_to_client) && tr('If the quotation advances the project, the new stage will also appear in the portal.'),
+        stage && tr('The portal will show the new stage for {ref}: {stage}.', { ref: project.ref, stage: stageLabel(stage) }),
+      ].filter(Boolean).join(' ');
+      if (!await confirmClientAction(effect) || st !== d || !btn.isConnected) { unlock(); return; }
+      clientConfirmed = !!stage;
+    }
     label.textContent = tr('Sending…');
-    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    btn.setAttribute('aria-busy', 'true');
     // Someone else on the same email: the server looks right before it goes (0084, BP-R4-04); a second press sends anyway.
     const held = (c) => {
       unlock(); if (!c.draft) btn.dataset.anyway = '1';
@@ -1032,16 +1061,16 @@ function drawReview(panel) {
     const waits = (why = '') => { d.touched = true; saveDraft(d); document.dispatchEvent(new CustomEvent('mx:draft')); toast(`${why} ${tr('The email “{subject}” is in Drafts.', { subject: d.subject })}`.trim(), { tone: 'error' }); };
     try {
       const send = store.sendMail; if (!send) throw new Error('Sending is not available right now.');
-      const copy = d.toPortal && d.portalKey && answerText(payload.text) ? {
+      const copy = publish ? {
         owner: d.portalOwner, key: d.portalKey, pid: payload.project_id, delivery: payload.send_id,
-        text: answerText(payload.text), addrs: [...d.to, ...d.cc],
+        text: publish, addrs: [...d.to, ...d.cc],
       } : null;
       const st0 = d, res = await send.call(store, payload);
       if (res?.error) throw new Error(res.error);
       if (res?.conflict) { if (st === d) held(res.conflict); else waits(); return; }
       remove(d, { sent: true }).catch(() => {}); if (st === d) close({ stay: false }); document.dispatchEvent(new CustomEvent('mx:sent', { detail: { thread: d.thread, ours: asks && !files.length && !st0.full } })); toast(res?.warning ? tr(res.warning) : `${tr('Sent.')}${asks && !files.length && !st0.full ? ` ${tr('The client stays in “Waiting for us”.')}` : ''}`, { tone: res?.warning ? 'error' : 'ok' });
       if (d.order) orderSent(d.order, res);
-      if (plan) runAfter(plan, { tid: d.mode === 'forward' ? null : d.tid, messageId: res?.message_id, pid: d.project_id, note: tr('After our email of {date} to {who}: “{subject}”', { date: fmtDate(new Date().toISOString(), true), who: d.to.join(', '), subject: d.subject }), mail: d.reply_to }).catch((err) => toast(tr(err.message), { tone: 'error' }));
+      if (plan) runAfter(plan, { clientConfirmed, tid: d.mode === 'forward' ? null : d.tid, messageId: res?.message_id, pid: d.project_id, note: tr('After our email of {date} to {who}: “{subject}”', { date: fmtDate(new Date().toISOString(), true), who: d.to.join(', '), subject: d.subject }), mail: d.reply_to }).catch((err) => toast(tr(err.message), { tone: 'error' }));
       // The email has gone; the portal is a copy of it, so a failure here is said and nothing is sent again.
       if (copy) publishCopy(copy);
     } catch (err) {
@@ -1098,9 +1127,10 @@ export function renderPendingCopies(container, owner) {
       const current = sent?.project_id && await portalAudience(sent.project_id);
       const text = answerText(sent?.body_text);
       if (!current || current.owner !== owner || !text) throw new Error('Unavailable');
-      if (!await askText(tr('Publish this copy to the project members and staff?'), [], {
-        text: false, note: [current.names.join(', '), sent.subject, text].join(' — '),
-      })) return;
+      if (!await confirmClientAction([
+        tr('Publish the reply in the portal without resending the email.'),
+        portalCopyEffect(current.names), sent.subject, text,
+      ].join(' — '))) return;
       await store.portalAnswer(sent.project_id, text, [...sent.to_addrs, ...sent.cc_addrs], delivery, current.viewers);
       markCopy(owner, delivery, false);
       toast(tr('Portal copy confirmed.'), { tone: 'ok' });

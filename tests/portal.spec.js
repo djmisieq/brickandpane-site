@@ -454,7 +454,7 @@ test('stage change: the client is told only when ticked, with a preview; the dat
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
   const f = page.locator('[data-stage]');
   await expect(f.locator('input[name="visible"]')).not.toBeChecked();
-  await expect(f.locator('[data-stage-preview]')).toHaveText('Only the team sees this change.');
+  await expect(f.locator('[data-stage-preview]')).toHaveText('The stage and next step are visible in the portal. The note stays internal.');
   const before = await f.locator('#ctl-due').inputValue();
   await f.locator('#ctl-stage').selectOption('accepted');
   await f.locator('input[name="visible"]').check();
@@ -463,6 +463,7 @@ test('stage change: the client is told only when ticked, with a preview; the dat
 });
 
 test('enquiry: a templated reply waits for both confirmations and can be cancelled', async ({ page }) => {
+  await page.addInitScript(() => { window.manualClientDelivery = true; });
   await page.goto('/admin.html#/today');
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('#t-fresh .today-row').first().click();

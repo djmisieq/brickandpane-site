@@ -420,8 +420,8 @@ export async function projectView(app, id, ctx) {
             <div class="field"><label for="ctl-note">${tr('Note to client')}</label><textarea id="ctl-note" name="note" rows="2" placeholder="${tr('e.g. Quotation Q1 is in Documents.')}"></textarea></div>
             <div class="field"><label for="ctl-next">${tr('Next step for the client (optional)')}</label><input id="ctl-next" name="next_step" maxlength="300" value="" aria-describedby="ctl-next-hint"><span class="hint" id="ctl-next-hint" data-next-hint>${tr('Written to the client, in their language. Blank = the client sees the text of the new stage. Tasks for the team go in Tasks, not here.')}</span></div>
             <div class="field"><label for="ctl-due">${tr('Next update by')}</label><input id="ctl-due" name="due" type="date" value="${p.due_at ? esc(new Date(p.due_at).toISOString().slice(0, 10)) : ''}"><span class="hint">${tr('Kept as it is unless you change it; blank = no date.')}</span></div>
-            <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Visible to client in the portal')}</span></label>
-            <p class="hint" data-stage-preview>${tr('Only the team sees this change.')}</p>
+            <label class="consent"><input type="checkbox" id="ctl-visible" name="visible"> <span>${tr('Show the stage update in the client’s history')}</span></label>
+            <p class="hint" data-stage-preview>${tr('The stage and next step are visible in the portal. The note stays internal.')}</p>
             <p class="hint" data-stage-tasks></p>
             <button class="btn btn-sm" type="submit">${tr('Update stage')}</button>
           </form>

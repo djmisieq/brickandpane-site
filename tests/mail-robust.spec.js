@@ -193,13 +193,111 @@ test('a project attachment list can be retried without losing the reply', async 
   expect(await sends(page)).toHaveLength(0);
 });
 
+const secondStep = async (page) => {
+  await page.locator('[data-client-confirm="1"] [data-client-next]').click();
+  await expect(page.locator('[data-client-confirm="2"]')).toBeVisible();
+};
+const proceed = async (page) => {
+  await secondStep(page);
+  await page.locator('[data-client-confirm="2"] [data-client-next]').click();
+};
+
+test('external reply: cancelling either step keeps the review, recipients and draft without sending', async ({ page }) => {
+  await open(page, {}, '#/mail/m1');
+  await reply(page, 'Check the date.');
+  await page.locator('[data-mx-cc]').click();
+  await page.locator('#mx-c-cc').fill('copy@home.example,');
+  await review(page);
+  const send = page.locator('[data-mx-send]'), effect = page.locator('#client-confirm-effect');
+  await send.click();
+  await expect(effect).toContainText('person1@home.example');
+  await expect(effect).toContainText('Cc: copy@home.example');
+  await page.locator('[data-client-cancel]').click();
+  await expect(send).toBeEnabled();
+  expect(await sends(page)).toHaveLength(0);
+  await send.click();
+  await secondStep(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-mx-edit]')).toBeEnabled();
+  await expect(page.locator('[data-mx-review-step]')).toContainText('Check the date.');
+  expect(await sends(page)).toHaveLength(0);
+  await send.click();
+  await proceed(page);
+  await expect.poll(() => sends(page)).toHaveLength(1);
+});
+
+const forwardInternally = async (page) => {
+  await open(page, { filed: 2 }, '#/mail/m1');
+  if (page.viewportSize().width < 768) await page.locator('.mx-acts .mx-more > summary').click();
+  await page.locator('.mx-acts [data-mx-act="forward"]').click();
+  await page.locator('#mx-c-to').fill('kate@brickandpane.co.uk');
+  await page.locator('#mx-c-to').press('Enter');
+};
+
+test('internal forward: an external Cc needs confirmation but a staff-only email does not', async ({ page }) => {
+  await forwardInternally(page);
+  await page.locator('[data-mx-cc]').click();
+  await page.locator('#mx-c-cc').fill('copy@home.example,');
+  await review(page);
+  await page.locator('[data-mx-send]').click();
+  await expect(page.locator('#client-confirm-effect')).toContainText('Cc: copy@home.example');
+  await page.locator('[data-client-cancel]').click();
+  await page.locator('[data-mx-edit]').click();
+  await page.locator('#mx-c-cc').press('Backspace');
+  await review(page);
+  await page.locator('[data-mx-send]').click();
+  await expect.poll(() => sends(page)).toHaveLength(1);
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
+});
+
+test('internal forward: a stage change needs both steps even when its note stays internal', async ({ page }) => {
+  await forwardInternally(page);
+  await review(page);
+  await page.locator('.ma-also > summary').click();
+  const stage = page.locator('#ma-stage');
+  const [selected] = await stage.selectOption({ index: 1 });
+  await expect(page.locator('[data-ma-stage] [name="visible"]')).not.toBeChecked();
+  await page.locator('[data-mx-send]').click();
+  await expect(page.locator('#client-confirm-effect')).toContainText('The portal will show the new stage for BP-2026-000');
+  await secondStep(page);
+  expect(await sends(page)).toHaveLength(0);
+  expect(await log(page, 'rpc', 'set_stage')).toBe(0);
+  await page.locator('[data-client-next]').click();
+  await expect.poll(() => log(page, 'rpc', 'set_stage')).toBe(1);
+  expect(await sends(page)).toHaveLength(1);
+  expect(await page.evaluate(() => window.fake.log.find((x) => x.name === 'set_stage').args.to_stage)).toBe(selected);
+});
+
+test('portal copy retry: both steps are required, without a second email', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    window.fake.tables.mail_outbox = [{ project_id: 'p0', send_id: 'retry1', approved_by: 'u1', send_state: 'sent', subject: 'Garden', body_text: 'Friday works.', to_addrs: ['client@home.example'], cc_addrs: [] }];
+    window.fake.tables.project_members = [{ project_id: 'p0', user_id: 'client', user: { full_name: 'Garden Client' } }];
+    localStorage.setItem('bp-portal-copy:u1:retry1', '1');
+    document.dispatchEvent(new Event('mx:copies'));
+  });
+  const retry = page.locator('[data-portal-retry]'), copies = () => log(page, 'rpc', 'portal_copy_once');
+  await retry.click();
+  await expect(page.locator('#client-confirm-effect')).toContainText('Garden Client');
+  await expect(page.locator('#client-confirm-effect')).toContainText('Friday works.');
+  await secondStep(page);
+  await page.locator('[data-client-cancel]').click();
+  await expect(retry).toBeEnabled();
+  expect(await copies()).toBe(0);
+  await retry.click();
+  await proceed(page);
+  await expect(retry).toHaveCount(0);
+  expect(await copies()).toBe(1);
+  expect(await sends(page)).toHaveLength(0);
+});
+
 test('the answer to Send never comes back: said so, and sending again is the same email, not a second one', async ({ page }) => {
   await open(page, {}, '#/mail/m1'); await reply(page, 'Yes, on Monday.'); await review(page);
   await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
   const go = page.locator('[data-mx-send]');
-  await go.dblclick(); await expect(page.locator('[data-mx-held-note]')).toContainText('may have gone already');
+  await go.dblclick(); await proceed(page); await expect(page.locator('[data-mx-held-note]')).toContainText('may have gone already');
   await expect(page.locator('.toast').filter({ hasText: /Sent\.|Edge Function/ })).toHaveCount(0); expect(await sends(page)).toHaveLength(1);
-  await calm(page); await go.click(); await expect(page.locator('.toast').filter({ hasText: 'Sent.' })).toBeVisible();
+  await calm(page); await go.click(); await proceed(page); await expect(page.locator('.toast').filter({ hasText: 'Sent.' })).toBeVisible();
   const ids = await sends(page); expect(ids).toHaveLength(2); expect(ids[1]).toBe(ids[0]);
 });
 
