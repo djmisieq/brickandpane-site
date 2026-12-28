@@ -462,7 +462,7 @@ test('stage change: the client is told only when ticked, with a preview; the dat
   if (before) await expect(f.locator('#ctl-due')).toHaveValue(before);
 });
 
-test('enquiry: Today links to the enquiry itself; a templated reply goes after the tick and marks it replied', async ({ page }) => {
+test('enquiry: a templated reply waits for both confirmations and can be cancelled', async ({ page }) => {
   await page.goto('/admin.html#/today');
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('#t-fresh .today-row').first().click();
@@ -477,7 +477,18 @@ test('enquiry: Today links to the enquiry itself; a templated reply goes after t
   await form.locator('button[type="submit"]').click();
   await expect(page.locator('.toast').last()).toContainText('Tick that you checked');
   await form.locator('input[name="confirm"]').check();
+  const original = await enq.locator('.badge').textContent();
   await form.locator('button[type="submit"]').click();
+  const confirmation = page.locator('[data-client-confirm]');
+  await expect(confirmation).toContainText('This will send the email to');
+  await confirmation.locator('[data-client-next]').click();
+  await expect(confirmation).toHaveAttribute('data-client-confirm', '2');
+  await expect(enq.locator('.badge')).toHaveText(original);
+  await confirmation.locator('[data-client-cancel]').click();
+  await expect(enq.locator('.badge')).toHaveText(original);
+  await form.locator('button[type="submit"]').click();
+  await confirmation.locator('[data-client-next]').click();
+  await confirmation.locator('[data-client-next]').click();
   await expect(page.locator('.toast').last()).toContainText('marked as replied');
   await expect(page.locator('details.enq[open] .badge')).toHaveText('Replied');
 });

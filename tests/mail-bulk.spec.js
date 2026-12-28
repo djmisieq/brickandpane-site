@@ -122,6 +122,36 @@ test('mail bulk: on a project by typing; Undo gives back each email’s own plac
   expect(await db(page, 'return s.mail.map((m) => [m.id, m.project_id, !!m.auto_off])')).toEqual(before);
 });
 
+test('mail bulk: files the unseen part of a conversation, reports partial failure and respects a later move on Undo', async ({ page }) => {
+  await start(page, [{ subject: 'Garden' }, { subject: 'Kitchen' }, { subject: 'Office' }]);
+  await tick(page, 'Garden', 'Kitchen', 'Office');
+  // The earlier message is in the store but outside the loaded inbox page.
+  const [p, q] = await db(page, `
+    s.mail.push({ ...s.mail[0], id: 'older', message_id: '<older@demo>', sent_at: new Date(Date.now() - 70 * 3600e3).toISOString(), project_id: s.projects[1].id });
+    s.mail[0].in_reply_to = '<older@demo>';
+    return s.projects.slice(0, 2).map(({ id, ref, name }) => ({ id, ref, name }));`);
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js'), file = store.fileMailConversation.bind(store);
+    store.fileMailConversation = async (id, ...args) => {
+      if (id === 'q-1') throw new Error('That conversation is not on your list.');
+      return file(id, ...args);
+    };
+  });
+  const places = () => db(page, 'return s.mail.map((m) => m.project_id)');
+  await act(page, 'project').click();
+  await expect(page.locator('#mxp-project')).toBeFocused();
+  await page.keyboard.type(p.name.slice(0, 9));
+  await page.keyboard.press('Enter');
+  await expect(toast(page)).toContainText(`2 conversations filed on ${p.ref}. Not changed: 1`);
+  await expect(picked(page)).toHaveText(['Kitchen']);
+  expect(await places()).toEqual([p.id, null, p.id, p.id]);
+  // Another team member moves Office. Undo should restore only Garden, including its older message.
+  await db(page, 's.mail[2].project_id = a', q.id);
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page)).toContainText('Not everything could be undone: 1 of 2 changes stayed.');
+  expect(await places()).toEqual([null, null, q.id, q.id]);
+});
+
 test('mail bulk: handed to a person, colleagues first; they hear once about a conversation; Undo', async ({ page }) => {
   await start(page, [{ subject: 'Doors', who: 'a@example.com', h: 30 }, { subject: 'Re: Doors', who: 'a@example.com', h: 29, assignee_id: 'u-tom', in_reply_to: '<q-0@demo>' }, { subject: 'Re: Doors', who: 'a@example.com', h: 28, in_reply_to: '<q-1@demo>' }, { subject: 'Windows', h: 27 }]);
   await tick(page, 'Doors', 'Windows');

@@ -1529,7 +1529,7 @@ async function sendGo(q, redraw) {
     const keep = ['accepted', 'declined'].includes(m.status);
     setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm' });
     // The client sees the quotation only once its send is recorded, never the other way round.
-    if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(q, pid, f.file, tot); }
+    if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(q, pid, f.file, tot, plan.last); }
     sendForm = null;
     toast(t(share ? 'Saved and on the project: the client sees it in Documents. Now email it: the stage moves to “Quote issued” when it goes.' : 'Saved.', share ? 'Zapisane i w projekcie: klient widzi ją w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.' : 'Zapisane.'));
     redraw();
@@ -1537,7 +1537,7 @@ async function sendGo(q, redraw) {
 }
 
 // The rest of "Send" on a project (audit K4): what the team used to do by hand after printing the quote.
-async function toProject(q, pid, file, tot) {
+async function toProject(q, pid, file, tot, last) {
   const rev = q.revision.trim() || '00';
   await store.uploadFiles(pid, [file], { kind: 'quote', version: rev === '00' ? '' : `rev ${rev}`, title: `${q.docLang === 'pl' ? 'Wycena' : 'Estimate'} ${q.reference}`, amount: tot.net, vat_rate: 0, approval: true, visible: true, quote_id: q.id });
   await store.updateInternal(pid, { value_gbp: tot.net });
@@ -1550,9 +1550,22 @@ async function toProject(q, pid, file, tot) {
     const amounts = payAmounts(q.payments, base, true);
     for (const [i, s] of q.payments.entries()) await store.addPayment(pid, { label: stageName(s, q.docLang), amount: amounts[i], due_date: null });
   } else if (payOk(q) && store.updatePayment && !(d.payments || []).some((x) => x.paid_at)) {
-    const amounts = payAmounts(q.payments, base, true), names = q.payments.map((s) => stageName(s, q.docLang));
-    const mine = (d.payments || []).filter((x) => names.includes(x.label));
-    if (mine.length === names.length) for (const [i, n] of names.entries()) { const x = mine.find((y) => y.label === n); if (x && Number(x.amount) !== amounts[i]) await store.updatePayment(x.id, { amount: amounts[i] }); }
+    // Match the previous issue before writing anything. A translated label is not a new instalment.
+    const previous = last?.snapshot?.payments;
+    if (last?.project_id !== pid || !Array.isArray(previous) || previous.length !== d.payments.length || previous.length !== q.payments.length) return;
+    const before = payAmounts(previous, Number(last.total), true), amounts = payAmounts(q.payments, base, true);
+    const matches = q.payments.map((stage) => {
+      const index = previous.findIndex((old) => old.id === stage.id);
+      const old = previous[index];
+      if (!old || old.key !== stage.key || old.label !== stage.label) return null;
+      const rows = d.payments.filter((x) => x.label === stageName(old, last.snapshot.docLang));
+      return rows.length === 1 && Number(rows[0].amount) === before[index] ? rows[0] : null;
+    });
+    if (matches.includes(null) || new Set(matches).size !== matches.length) return;
+    for (const [i, row] of matches.entries()) {
+      const label = stageName(q.payments[i], q.docLang);
+      if (row.label !== label || Number(row.amount) !== amounts[i]) await store.updatePayment(row.id, { label, amount: amounts[i] });
+    }
   }
   // The stage is not moved here: it moves when an email with this PDF goes to the client (the price rule, 0083).
 }

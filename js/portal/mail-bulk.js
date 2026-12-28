@@ -8,7 +8,6 @@ import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
 import { linker, bindLinkers } from './linker.js';
 import { dialog, head, bindClose, keysOff } from './crm-quick.js';
-import { whereNow, goesTo } from './mail-crm.js';
 import { markSender, matchFor, OURS } from './mail-rules.js';
 import { handOver, wordFor } from './mail-follow.js';
 
@@ -29,7 +28,11 @@ const some = (n) => (ts) => Array.from({ length: Math.ceil(ts.length / n) }, (_,
 // The server takes a hundred emails in one request. Each hundred has its own way back at once: when the second one fails,
 // Undo still covers the first (it was changed, and nothing on the screen said so).
 const parts = async (list, go) => { for (const x of some(100)(list)) await go(x); };
-const fileOn = (ts, p, did) => { const to = new Map(goesTo(ts, p).map((r) => [r.id, r])); return parts(whereNow(ts).filter((r) => r.project_id !== p.id), async (was) => { await store.fileMail(was.map((r) => to.get(r.id))); did(() => store.fileMail(was)); }); };
+// One transaction per conversation, including messages outside this page. Undo checks the destination again.
+const fileOn = async ([t], p, did) => {
+  const prior = await store.fileMailConversation(t.id, p.id);
+  did(() => store.fileMailConversation(t.id, p.id, prior));
+};
 const outside = (t) => (t.sender ? t.sender.from_addr.toLowerCase() : '');
 const group = (list, key) => [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map()).values()];
 const ACTS = {
@@ -57,12 +60,12 @@ const ACTS = {
   // Back means exactly as it was: filed by hand on another project, matched by the address, or unpinned.
   project: {
     can: (t) => !t.spam, why: 'in Spam', said: (n, p) => tr('{n} conversations filed on {ref}.', { n, ref: p.ref }),
-    units: some(25), run: fileOn,
+    run: fileOn,
   },
   // Each on the project the CRM offers it (t.sug, mail-crm.js): a person has seen them on the rows, with the reasons.
   suggested: {
     can: (t) => !!t.sug && !t.projects.length && !t.spam, why: 'no project is suggested there', said: (n) => tr('{n} conversations filed where the CRM suggested.', { n }),
-    units: (ts) => group(ts, (t) => t.sug.p.id).flatMap(some(25)), run: (ts, _, did) => fileOn(ts, ts[0].sug.p, did),
+    run: (ts, _, did) => fileOn(ts, ts[0].sug.p, did),
   },
   archive: {
     can: (t) => !t.archived && !t.spam, why: 'in the archive already, or in Spam', said: (n) => tr('{n} conversations archived in the CRM. Nothing moves in Zimbra.', { n }),

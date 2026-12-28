@@ -5,6 +5,7 @@
 import { store } from './store.js';
 import { esc, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
+import { confirmClientAction } from './flows.js';
 
 const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 const TEMPLATES = {
@@ -63,13 +64,18 @@ export function bindEnquiryReply(root, user, find, redraw) {
       e.preventDefault();
       if (!f.confirm.checked) { f.confirm.focus(); toast(tr('Tick that you checked the recipients and the text.')); return; }
       if (!f.to.value.trim()) { f.to.focus(); toast(tr('Add a recipient.')); return; }
-      const btn = $('button[type="submit"]', f); btn.disabled = true;
+      const btn = $('button[type="submit"]', f);
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const payload = { from: 'contact@brickandpane.co.uk', to: f.to.value.trim(), subject: f.subject.value, text: f.text.value, project_id: r.project_id || null, copy_me: f.copy_me.checked, confirm: true };
       try {
-        await store.sendMail({ from: 'contact@brickandpane.co.uk', to: f.to.value, subject: f.subject.value, text: f.text.value, project_id: r.project_id || null, copy_me: f.copy_me.checked, confirm: true });
+        if (!(await confirmClientAction(tr('This will send the email to {recipients}.', { recipients: payload.to }))) || !f.isConnected) return;
+        await store.sendMail(payload);
         open.delete(id);
         if (r.status === 'new') await store.updateRequest(id, { status: 'replied', staff_note: r.staff_note || '' });
         toast(tr('Sent. The enquiry is marked as replied.')); redraw(id);
-      } catch (err) { btn.disabled = false; toast(tr(err.message)); }
+      } catch (err) { toast(tr(err.message)); }
+      finally { btn.disabled = false; }
     });
   });
 }

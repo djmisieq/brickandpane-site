@@ -11,7 +11,10 @@ const BUCKET = 'project-files';
 // Network failures get one plain, translated message instead of the browser's "Failed to fetch".
 const OFFLINE = /failed to fetch|networkerror|load failed|network request failed/i;
 const ok = ({ data, error }) => {
-  if (error) throw new Error(OFFLINE.test(error.message) ? 'We can’t reach the portal right now. Check your connection and try again.' : error.message);
+  if (error) {
+    if (OFFLINE.test(error.message)) throw new Error('We can’t reach the portal right now. Check your connection and try again.', { cause: error });
+    throw new Error(error.message);
+  }
   return data;
 };
 // A change to a row that somebody has removed meanwhile changes nothing, and the server says nothing about it: said here.
@@ -822,9 +825,11 @@ export const store = {
 const QUEUE_KEY = 'bp-crm-queue';
 const QUEUED = ['addTask', 'setTaskDone', 'updateTask', 'addMessage', 'updateInternal', 'updateProject'];
 const readQ = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } };
-const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* private mode: nothing kept */ } };
+const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); return true; } catch { return false; } };
+// All tabs append and acknowledge under a short lock. Never block additions on a network call.
+const editQueue = (edit) => navigator.locks ? navigator.locks.request(QUEUE_KEY, edit) : edit();
 // Only a request that could not go out; a TypeError from the page's own code is not "offline" (BP-K-20).
-const noNetwork = (err) => /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message || err));
+const noNetwork = (err) => OFFLINE.test(err?.cause?.message || err?.message || err);
 // Can the CRM reach its server right now? Any answer (even an error status) means the network works.
 store.ping = async () => {
   // Through the same API the CRM uses (the auth health URL is refused by the browser across origins, BP-K-20).
@@ -836,28 +841,41 @@ QUEUED.forEach((name) => {
   store[name] = async (...args) => {
     try { return await real[name](...args); } catch (err) {
       if (!noNetwork(err)) throw err;
-      writeQ([...readQ(), { name, args, at: new Date().toISOString() }]); dispatchEvent(new Event('bp-queue')); return null;
+      const saved = await editQueue(() => writeQ([...readQ(), { name, args, at: new Date().toISOString() }]));
+      if (!saved) throw err;
+      dispatchEvent(new Event('bp-queue')); return null;
     }
   };
 });
 store.queued = () => readQ().length;
 let flushing = false;
-store.flushQueue = async () => {
+async function drainQueue() {
   if (flushing || !readQ().length) return 0;
   flushing = true; let sent = 0, failed = 0;
   try {
     for (let q = readQ(); q.length; q = readQ()) {
-      const [job, ...rest] = q;
+      const [job] = q;
       try { await real[job.name](...job.args); sent += 1; } catch (err) {
         if (noNetwork(err)) break; // still no connection: keep the rest for later
         failed += 1; console.warn('Queued change not saved', job.name, err.message);
       }
-      writeQ(rest);
+      // Only the flusher removes jobs. Re-read after the await to preserve appended jobs,
+      // including when the head is an older entry without a unique identifier.
+      const removed = await editQueue(() => {
+        const [head, ...rest] = readQ();
+        if (JSON.stringify(head) !== JSON.stringify(job)) return false;
+        return writeQ(rest);
+      });
+      if (!removed) break;
     }
   } finally { flushing = false; dispatchEvent(new CustomEvent('bp-queue', { detail: { sent, failed } })); }
   if (sent) emit();
   return sent;
-};
+}
+// One active flusher across tabs. Older browsers retain the in-page guard.
+store.flushQueue = () => navigator.locks
+  ? navigator.locks.request(QUEUE_KEY + ':flush', { ifAvailable: true }, (lock) => lock ? drainQueue() : 0)
+  : drainQueue();
 addEventListener('online', () => store.flushQueue());
 if (readQ().length) setTimeout(() => store.flushQueue(), 1500);
 

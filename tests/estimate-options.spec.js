@@ -64,3 +64,47 @@ test('shared products have one price and only the selected alternative can be is
   }, project);
   expect(amounts).toEqual([82, 328, 410]);
 });
+
+for (const scenario of ['translated', 'paid', 'manual', 'ambiguous']) {
+  test(`estimate revision in Polish preserves payment identity: ${scenario}`, async ({ page }) => {
+    test.slow();
+    await page.goto('/admin.html#/quotes');
+    await page.locator('[data-demo-login="staff"]').click();
+    await page.locator('[data-act="new"]').click();
+    await page.locator('[data-b="q:customerName"]').fill('Revision test');
+    const projects = page.locator('[data-b="q:projectId"]');
+    const project = await projects.locator('option', { hasText: 'Garden room, Dulwich' }).getAttribute('value');
+    await projects.selectOption(project);
+    const issue = async (price, lang, count) => {
+      await page.locator('[data-act="step"][data-v="products"]').click();
+      if (count === 1) {
+        await page.locator('[data-act="add-item"]').click();
+        await page.locator('[data-b$=":system"]').fill('Synthetic window');
+      }
+      await page.locator('[data-b$=":unitPrice"]').fill(price);
+      await page.locator('[data-act="step"][data-v="offer"]').click();
+      await page.locator(`[data-act="lang"][data-v="${lang}"]`).click();
+      await page.locator('[data-act="send-open"]').click();
+      await page.locator('#q-send-file').setInputFiles({ name: 'estimate.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+      await page.locator('#q-send-sure').check();
+      await page.locator('[data-act="send-go"]').click();
+      await expect(page.locator('.q-sends li')).toHaveCount(count);
+    };
+    await issue('880', 'en', 1);
+    const before = await page.evaluate(async ({ project, scenario }) => {
+      const { store } = await import('/js/portal/store.js');
+      const rows = await store.listPayments(project);
+      if (scenario === 'paid') await store.markPaid(rows[0].id, { paid_on: '2025-01-01' });
+      if (scenario === 'manual') await store.updatePayment(rows[1].id, { amount: 455 });
+      if (scenario === 'ambiguous') await store.updatePayment(rows[1].id, { label: rows[0].label });
+      return store.listPayments(project);
+    }, { project, scenario });
+    expect(before).toHaveLength(3);
+    await issue('1880', 'pl', 2);
+    const after = await page.evaluate(async (pid) => (await import('/js/portal/store.js')).store.listPayments(pid), project);
+    if (scenario === 'translated') {
+      expect(after.map((x) => x.id)).toEqual(before.map((x) => x.id));
+      expect(after.map((x) => [x.label, x.amount])).toEqual([['Zaliczka', 800], ['Przed dostawą', 1000], ['Reszta', 200]]);
+    } else expect(after).toEqual(before);
+  });
+}
