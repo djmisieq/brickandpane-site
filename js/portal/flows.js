@@ -136,3 +136,39 @@ export function askText(question, suggestions = [], opts = {}) {
     dlg.showModal(); (dlg.querySelector('input') || dlg.querySelector('select') || dlg.querySelector('[type="submit"]')).focus();
   });
 }
+
+export function confirmClientAction(effect) {
+  if ($('[data-client-confirm]')) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'mx-ask ask-text';
+    dialog.dataset.clientConfirm = '1';
+    dialog.setAttribute('aria-labelledby', 'client-confirm-title');
+    dialog.setAttribute('aria-describedby', 'client-confirm-effect');
+    dialog.innerHTML = `<h2 id="client-confirm-title">${esc(tr('Check the effect (1 of 2)'))}</h2>
+      <p id="client-confirm-effect">${esc(effect)}</p>
+      <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-client-cancel>${esc(tr('Cancel'))}</button><button type="button" class="btn btn-sm" data-client-next>${esc(tr('Continue'))}</button></div>`;
+    const cancel = $('[data-client-cancel]', dialog), next = $('[data-client-next]', dialog);
+    let confirmed = false;
+    const dismiss = () => dialog.close();
+    addEventListener('hashchange', dismiss);
+    dialog.addEventListener('close', () => {
+      removeEventListener('hashchange', dismiss);
+      dialog.remove();
+      resolve(confirmed);
+    }, { once: true });
+    dialog.addEventListener('keydown', (event) => { if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault(); });
+    cancel.addEventListener('click', dismiss);
+    next.addEventListener('click', (event) => {
+      if (event.detail > 1) return;
+      if (dialog.dataset.clientConfirm === '2') { confirmed = true; dismiss(); return; }
+      dialog.dataset.clientConfirm = '2';
+      $('#client-confirm-title', dialog).textContent = tr('Confirm the action (2 of 2)');
+      next.textContent = tr('Confirm and proceed');
+      cancel.focus();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    cancel.focus();
+  });
+}
