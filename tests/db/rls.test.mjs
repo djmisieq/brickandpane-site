@@ -3103,3 +3103,48 @@ test('estimate media: original images can only be uploaded and read by staff', a
     await fails(insert, ['quote/anon.png']);
   } finally { await db.close(); }
 });
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261228013124_mail_file_conversation.sql', import.meta.url), 'utf8'));
+
+test('mail filing moves the whole visible conversation and undo preserves later changes', async () => {
+  const { db, mail, state, as, fails } = await queue();
+  try {
+    const mailboxOwner = '99999999-9999-4999-8999-999999999999';
+    await db.query("insert into auth.users (id, email) values ($1, 'kate@brickandpane.co.uk') on conflict do nothing", [mailboxOwner]);
+    await db.query("update public.profiles set role = 'staff' where id = $1", [mailboxOwner]);
+    await db.exec("update public.mail_accounts set shared = false where address = 'kate@brickandpane.co.uk'");
+    const first = await mail({ at: '2026-06-01T10:00:00Z', subject: 'Oak House' });
+    const reply = await mail({ at: '2026-06-02T10:00:00Z', out: true, re: first.message_id, subject: 'A different subject' });
+    const privateReply = await mail({ at: '2026-06-02T11:00:00Z', account: 'kate', to: ['kate@brickandpane.co.uk'], re: first.message_id, subject: 'Private copy' });
+    const unrelated = await mail({ at: '2026-06-02T12:00:00Z', from: 'other@example.test', subject: 'Oak House' });
+    assert.equal((await state(first)).id, (await state(reply)).id);
+    assert.equal((await state(first)).id, (await state(privateReply)).id);
+    assert.notEqual((await state(first)).id, (await state(unrelated)).id);
+    const { rows: [a, b] } = await db.query("insert into public.projects (name, owner_id) values ('Original site', $1), ('Correct site', $1) returning id", [S]);
+    await db.query('update public.mail_messages set project_id = $2 where id = $1', [first.id, a.id]);
+    await db.query('update public.mail_messages set auto_off = true where id = $1', [reply.id]);
+    const sql = 'select public.file_mail_conversation($1, $2, $3::jsonb) as previous';
+    const file = async (to, prior = null) => (await db.query(sql, [first.id, to, prior && JSON.stringify(prior)])).rows[0].previous;
+    const rows = async () => {
+      await db.exec('reset role');
+      const all = (await db.query('select id, project_id, auto_off from public.mail_messages')).rows;
+      return [first, reply, privateReply, unrelated].map(({ id }) => all.find((m) => m.id === id));
+    };
+    await as(A); await fails(sql, [first.id, b.id, null]);
+    await as(S);
+    const before = await file(b.id);
+    assert.equal(before.length, 2);
+    assert.deepEqual((await rows()).map((m) => m.project_id), [b.id, b.id, null, null]);
+    await as(S); await file(b.id, before);
+    assert.deepEqual((await rows()).map((m) => [m.project_id, m.auto_off]), [[a.id, false], [null, true], [null, false], [null, false]]);
+
+    await as(S); const removed = await file(null);
+    assert.deepEqual((await rows()).slice(0, 2).map((m) => [m.project_id, m.auto_off]), [[null, true], [null, true]]);
+    await db.query('update public.mail_messages set project_id = $2, auto_off = false where id = $1', [reply.id, b.id]);
+    await as(S); await assert.rejects(file(null, removed), /conversation changed/i);
+    assert.deepEqual((await rows()).slice(0, 2).map((m) => [m.project_id, m.auto_off]), [[null, true], [b.id, false]]);
+    await db.query('update public.projects set archived_at = now() where id = $1', [a.id]);
+    await as(S); await assert.rejects(file(a.id), /no longer available/);
+    await db.exec('reset role; set role anon'); await fails(sql, [first.id, b.id, null]);
+  } finally { await db.close(); }
+});

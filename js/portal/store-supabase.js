@@ -588,6 +588,10 @@ export const store = {
     for (const g of groups.values()) for (const some of hundreds(g.map((r) => r.id))) ok(await sb.from('mail_messages').update({ project_id: g[0].project_id || null, auto_off: !!g[0].auto_off }).in('id', some));
     emit();
   },
+  async fileMailConversation(mid, pid, prior = null) {
+    const saved = ok(await sb.rpc('file_mail_conversation', { mid, pid, prior }));
+    emit(); return saved;
+  },
   // Every mail of a thread, oldest first: by its thread_key or by the id of one of its mails.
   async mailThread(threadKeyOrMessageId) { return ok(await sb.rpc('mail_thread', { k: threadKeyOrMessageId })) || []; },
   async quotePdfUrl(path) { return ok(await sb.storage.from('quote-pdfs').createSignedUrl(path, 300))?.signedUrl; },

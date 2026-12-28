@@ -93,7 +93,7 @@ test('a failed project assignment keeps the picker and search ready for another 
   await q.fill('BP/2026/2');
   const found = page.locator('.mc-list [role="option"]').first();
   await expect(found).toContainText('BP-2026-002');
-  await fail(page, 'update', 'mail_messages', { how: 'Filing failed', key: 'project_id' });
+  await fail(page, 'rpc', 'file_mail_conversation', { how: 'Filing failed' });
   await found.click();
   await expect(page.locator('.toast').filter({ hasText: 'Filing failed' })).toBeVisible();
   await expect(q).toBeVisible();
@@ -103,6 +103,23 @@ test('a failed project assignment keeps the picker and search ready for another 
   await found.click();
   await expect(project).toContainText('BP-2026-002');
   expect(await page.evaluate(() => window.fake.tables.mail_messages[1].project_id)).toBe('p2');
+});
+
+test('filing and undo include visible replies that were not loaded in the inbox', async ({ page }) => {
+  await open(page, { filed: 2 }, '#/mail/m1');
+  await page.evaluate(() => {
+    const list = window.fake.tables.mail_messages, first = list[1];
+    list.push({ ...first, id: 'old-reply', message_id: '<old-reply@t>', subject: 'Earlier reply', thread_id: 't-m1', project_id: 'p1' });
+  });
+  const read = () => page.evaluate(() => window.fake.tables.mail_messages.filter((m) => ['m1', 'old-reply', 'm2'].includes(m.id)).map((m) => m.project_id));
+  const project = page.locator('[data-mc="project"] > summary');
+  await project.click();
+  await page.locator('[data-mc-q]').fill('2');
+  await page.locator('.mc-list [role="option"]').first().click();
+  await expect(project).toContainText('BP-2026-002');
+  expect(await read()).toEqual(['p2', null, 'p2']);
+  await page.locator('.toast-btn', { hasText: 'Undo' }).click();
+  await expect.poll(read).toEqual(['p0', null, 'p1']);
 });
 
 test('Undo of Archive leaves in the archive what was there before; a reply never takes an email from a colleague', async ({ page }) => {

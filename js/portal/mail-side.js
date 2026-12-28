@@ -20,7 +20,7 @@ import { loadCosts, orderBadge, orderState, sentLine } from './costs.js';
 import { loadProjectCompanies, KINDS as CO_KINDS, PERSON_ROLES } from './companies.js';
 import { MI, OUR, fileBadge, isOffer } from './mail-compose.js';
 import { bindMentions, sheetDrag, stageDialog } from './crm-quick.js';
-import { best, candidates, theirs, domain, ownersOf, nextStage } from './mail-crm.js';
+import { best, candidates, theirs, domain, ownersOf, nextStage, projectFromMailHref } from './mail-crm.js';
 
 const KEY = 'bp-mail-side', ROOM = 800; // the conversation needs about 490 px beside a panel of 300
 const LIST = 320, FOLDERS = 192; // the list gives its spare width to the panel
@@ -129,7 +129,7 @@ function drawProject(c, f) {
   const fits = t.projects.length > 1 ? t.projects.map((id) => o.projects.find((x) => x.id === id)).filter(Boolean) : [];
   const to = nextStage(p);
   put(c, 'head', `${fits.length ? `<div class="ms-pick"><label for="ms-pick">${esc(tr('This conversation fits {n} projects. Shown here:', { n: fits.length }))}</label><select id="ms-pick" data-ms-pick data-k="pick">${fits.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(`${x.ref} · ${x.name}`)}</option>`).join('')}</select></div>` : ''}
-    <p class="ms-ref"><a href="#/p/${esc(p.id)}" data-k="project">${esc(p.ref)}</a>${p.location ? ` · ${esc(p.location)}` : ''}</p>
+    <p class="ms-ref"><a href="${projectFromMailHref(p.id, t.id)}" data-k="project">${esc(p.ref)}</a>${p.location ? ` · ${esc(p.location)}` : ''}</p>
     <p class="ms-stage">${stageBadge(p.stage, 'staff')}${to ? btn('next', 'x', ICON.arrow, esc(tr('Next: {who}', { who: stageLabel(to.id, 'staff') }))) : ''}</p>
     ${closed ? '' : nextMove(open || [], d.internal, o.team)}
     <p class="note ms-own">${esc(owners.length ? tr('Looks after the project: {name}', { name: owners.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet'))} ${change('owner', tr('Change who looks after the project'))}</p>`);

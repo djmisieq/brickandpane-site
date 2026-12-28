@@ -166,10 +166,8 @@ export function bindMail(root, pid = null) {
     if (button) button.disabled = true;
     try {
       const id = f.closest('[data-mail]').dataset.mail;
-      const thread = await store.mailThread(id);
-      if (!thread.some((message) => message.id === id)) throw new Error('The conversation could not be loaded. Try again.');
-      await store.fileMail(thread.map((message) => ({ id: message.id, project_id: to.id, auto_off: false })));
-      toast(tr('Moved the conversation to the other project.'), { tone: 'ok' });
+      const saved = await store.fileMailConversation(id, to.id);
+      toast(tr('Moved the conversation to the other project.'), { tone: 'ok', undo: undoing()(() => store.fileMailConversation(id, to.id, saved)) });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { if (button) button.disabled = false; }
   }));

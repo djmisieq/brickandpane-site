@@ -92,10 +92,11 @@ const first = (u) => String(u?.full_name || u?.email || '').split(/\s+/)[0];
 const chip = (key, icon, html, { cls = '', attrs = '', menu, label }) => `<details class="mc-c mc-${key}${cls}" data-mc="${key}" ${attrs}><summary class="mc-chip" ${label}>${icon}<span class="mc-v">${html}</span><span class="mc-down" aria-hidden="true"></span></summary><div class="mc-m" role="group">${menu}</div></details>`;
 export const nextStage = (p) => { const i = STAGES.findIndex((s) => s.id === p.stage); return i >= 0 ? STAGES[i + 1] || null : null; };
 export const ownersOf = (p, team) => [...new Set([p.assignee_id, ...(p.owners || []).map((o) => o.id)].filter(Boolean))].map((id) => team.find((u) => u.id === id)).filter(Boolean);
-const facts = (p, team) => {
+export const projectFromMailHref = (pid, mid, tab = '') => `#/p/${encodeURIComponent(pid)}?fromMail=${encodeURIComponent(mid)}${tab ? `&amp;tab=${encodeURIComponent(tab)}` : ''}`;
+const facts = (p, team, mid) => {
   const today = new Date().toISOString().slice(0, 10), next = [['Survey', p.survey_at], ['Delivery', p.delivery_at], ['Fitting', p.install_at]].filter(([, d]) => d && String(d).slice(0, 10) >= today).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0], court = courtLabel(p.stage, 'staff'), who = ownersOf(p, team);
   return `<p class="mc-facts" data-mx-proj><strong>${esc(p.name)}</strong><span>${esc([court, next ? `${tr(next[0])}: ${fmtDay(next[1])}` : '', who.length ? tr('Looks after the project: {name}', { name: who.map((u) => u.full_name).join(', ') }) : tr('Nobody looks after the project yet')].filter(Boolean).join(' · '))}</span>
-    <span class="mc-links"><a href="#/p/${esc(p.id)}">${tr('Open project')}</a><a href="#/p/${esc(p.id)}?tab=documents">${tr('Documents')}</a><a href="#/p/${esc(p.id)}?tab=messages">${tr('Messages')}</a></span></p>`;
+    <span class="mc-links"><a href="${projectFromMailHref(p.id, mid)}">${tr('Open project')}</a><a href="${projectFromMailHref(p.id, mid, 'documents')}">${tr('Documents')}</a><a href="${projectFromMailHref(p.id, mid, 'messages')}">${tr('Messages')}</a></span></p>`;
 };
 // "by 17:00" today, "by 28 Dec" later: whole days are what one plans by.
 const until = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : fmtDate(iso); };
@@ -122,10 +123,10 @@ export function strip(t, o) {
   const project = chip('project', p ? `<span class="mc-dot st-${stageTone(p.stage)}" aria-hidden="true"></span>` : MI.pin,
     p ? `<b>${esc(p.ref)}</b> <span class="mc-name">${esc(p.name)}</span>` : ps.length ? esc(tr(pinned.size > 1 ? 'On {n} projects' : 'Fits {n} projects', { n: ps.length })) : tr('Not on a project'),
     { cls: p ? '' : ' is-open-q', label: `data-mx-pin data-mc-proj title="${esc(tr(ps.length ? 'Move to project' : 'File on project'))} (P)"`,
-      menu: `${p ? facts(p, o.team) : ps.length ? `<p class="mc-links"><span>${tr('Open project')}:</span>${ps.map((x) => `<a href="#/p/${esc(x.id)}" title="${esc(x.name)}">${esc(x.ref)}</a>`).join('')}</p>` : ''}
+      menu: `${p ? facts(p, o.team, t.id) : ps.length ? `<p class="mc-links"><span>${tr('Open project')}:</span>${ps.map((x) => `<a href="${projectFromMailHref(x.id, t.id)}" title="${esc(x.name)}">${esc(x.ref)}</a>`).join('')}</p>` : ''}
         <label class="visually-hidden" for="mc-q">${tr('Find a project')}</label>
         <input id="mc-q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="mc-list" autocomplete="off" maxlength="200" placeholder="${esc(tr('Number, name, client or address…'))}" data-mc-q>
-        <ul id="mc-list" class="mc-list" role="listbox" aria-label="${esc(tr('Projects'))}"></ul>${t.ms.length > 1 ? `<p class="hint">${esc(tr('The whole conversation goes there: {n} emails.', { n: t.ms.length }))}</p>` : ''}${rule ? `<div class="mr">${rule}<p class="mr-w" data-mr-warn role="status"></p></div>` : ''}` });
+        <ul id="mc-list" class="mc-list" role="listbox" aria-label="${esc(tr('Projects'))}"></ul><p class="hint">${esc(tr('This changes the project for all emails you can see in the conversation.'))}</p>${rule ? `<div class="mr">${rule}<p class="mr-w" data-mr-warn role="status"></p></div>` : ''}` });
   const beside = p ? `${chip('stage', '', esc(stageLabel(p.stage, 'staff')), { attrs: '', label: `data-mx-key="s" title="${esc(tr('Stage'))} (S)" aria-label="${esc(`${tr('Stage')}: ${stageLabel(p.stage, 'staff')}`)}"`,
     menu: `<p class="mc-h">${tr('Move to stage')}</p>${ALL_STAGES.map((s) => (s.id === p.stage ? `<p class="mc-now" aria-current="step">${MI.done}<span>${esc(stageLabel(s.id, 'staff'))}</span></p>` : `<button type="button" class="mc-i" data-mc-stage="${esc(s.id)}"><span class="mc-dot st-${stageTone(s.id)}" aria-hidden="true"></span><span>${esc(stageLabel(s.id, 'staff'))}${s === nx ? ` ${tr('(next)')}` : ''}</span></button>`)).join('')}` })}
       ${nx ? `<button type="button" class="mc-btn mc-next" data-mc-next="${esc(nx.id)}" title="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}" aria-label="${esc(tr('Next stage: {stage}', { stage: stageLabel(nx.id, 'staff') }))}"><span class="mc-nx" aria-hidden="true">${tr('Next')}</span><span class="mc-nx-l" aria-hidden="true">${esc(stageLabel(nx.id, 'staff'))}</span>${ICON.arrow}</button>` : ''}`
@@ -187,13 +188,14 @@ export function bindStrip(root, t, o) {
   // The project: the whole conversation, with the way back to where each email was.
   // With a rule, also whatever the same sender writes from now on (mail-rules.js); Undo takes both back.
   const file = (to, rule = '', afterSave) => {
-    const was = whereNow([t]); let noRule = null;
+    const pid = to?.id || null;
+    let was, noRule = null;
     return act('project', async () => {
-      await store.fileMail(goesTo([t], to));
+      was = await store.fileMailConversation(t.id, pid);
       if (to && rule) noRule = await saveRule(rule, to.id, { kind: ruleKind(t), name: t.party }).catch((err) => { console.warn('rule', err?.message || err); return null; });
       if (to) o.filed?.(to);
     }, () => [to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), to && rule && (noRule ? tr('From now on email from {who} goes there by itself.', { who: rule }) : tr('The rule could not be saved. Try again.'))].filter(Boolean).join(' '),
-    async () => { await noRule?.(); await store.fileMail(was); }, afterSave);
+    async () => { await store.fileMailConversation(t.id, pid, was); await noRule?.(); }, afterSave);
   };
   $('[data-mc-file]', box)?.addEventListener('click', (e) => { const to = o.projects.find((x) => x.id === e.currentTarget.dataset.mcFile); if (to) file(to); });
   o.file = file; // the panel beside the conversation files by the same rules (mail-side.js)

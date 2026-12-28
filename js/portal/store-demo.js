@@ -771,6 +771,22 @@ export const store = {
     rows.forEach((r) => { const m = s.mail.find((x) => x.id === r.id), was = m?.project_id || null, to = r.project_id || null; if (!m) return; if (was !== to) [to, was].filter(Boolean).forEach((pid) => log(s, pid, 'mail', r.id, 'project_id', was, to)); m.project_id = to; m.auto_off = !!r.auto_off; });
     save(s);
   },
+  async fileMailConversation(mid, pid, prior = null) {
+    const s = load(); needStaff(s); demoMail(s);
+    const states = demoStates(s), thread = states.get(mid)?.thread_id;
+    const members = s.mail.filter((m) => thread && states.get(m.id)?.thread_id === thread && !m.dismissed && !m.spam_at);
+    if (!members.some((m) => m.id === mid)) throw new Error('That conversation is not on your list.');
+    if (prior) {
+      const eligible = new Set(members.filter((m) => (m.project_id || null) === pid && !!m.auto_off === (pid === null)).map((m) => m.id));
+      if (!prior.length || prior.some((m) => !eligible.has(m.id))) throw new Error('The conversation changed. Refresh and try again.');
+      await store.fileMail(prior);
+      return [];
+    }
+    if (pid && !s.projects.some((p) => p.id === pid && !p.archived_at)) throw new Error('That project is no longer available. Choose another project.');
+    const saved = members.map((m) => ({ id: m.id, project_id: m.project_id || null, auto_off: !!m.auto_off }));
+    await store.fileMail(saved.map((m) => ({ id: m.id, project_id: pid, auto_off: pid === null })));
+    return saved;
+  },
   async markMailRead(ids, on = true, { quiet = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); s.mailReads ||= {}; [].concat(ids).forEach((id) => { const r = new Set(s.mailReads[id] || []); if (on) r.add(u.id); else r.delete(u.id); s.mailReads[id] = [...r]; }); if (quiet) { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } } else save(s); },
   async setMailAssignee(ids, assigneeId, { free = false } = {}) { const s = load(); const u = needStaff(s); demoMail(s); [].concat(ids).forEach((id) => { const m = s.mail.find((x) => x.id === id); if (m && m.assignee_id !== (assigneeId || null) && !(free && m.assignee_id)) { m.assignee_id = assigneeId || null; if (assigneeId && assigneeId !== u.id) note(s, assigneeId, m.project_id, 'mail_assigned', `An email for you to answer: ${m.subject}`, m.from_addr); } }); save(s); },
   async mailReplying(key, on = true) { const s = load(); const u = needStaff(s); s.mailReplying = (s.mailReplying || []).filter((r) => !(r.thread_key === key && r.user_id === u.id)); if (on) s.mailReplying.push({ thread_key: key, user_id: u.id, at: now() }); mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* memory only */ } },
