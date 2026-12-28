@@ -37,6 +37,15 @@ function index(list) {
 }
 const siteWords = (p) => [...new Set(fold(`${p.name} ${p.location || ''}`).split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !COMMON.has(w)))];
 const POSTCODE = /\b[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}\b/i;
+const compact = (text) => fold(text).replace(/[^a-z0-9]/g, '');
+const refParts = (text) => compact(text).match(/^(?:bp)?(\d{4})(\d{1,9})$/);
+function projectMatch(p, query) {
+  const ref = refParts(p.ref), asked = refParts(query);
+  if (ref && asked && ref[1] === asked[1] && Number(ref[2]) === Number(asked[2])) return 3;
+  if (ref && /^\d+$/.test(query) && Number(ref[2]) === Number(query)) return 2;
+  const postcode = p.location?.match(POSTCODE)?.[0];
+  return postcode && compact(postcode) === compact(query) ? 1 : 0;
+}
 // What each project is looked for by; once per list of projects, however many conversations are asked about.
 const sites = new WeakMap();
 function sitesOf(projects) {
@@ -171,20 +180,20 @@ export function bindStrip(root, t, o) {
   // A menu opened in the meantime stays open, with the cursor in it: the way back would close it.
   if (back && !$('.mc-c[open]', box) && back.tid === t.id && Date.now() < back.till && (!document.activeElement || document.activeElement === document.body)) $(`[data-mc="${back.key}"] > summary`, box)?.focus({ preventScroll: true });
   let busy = false; const undoOf = undoing(t.id, o.open);
-  const act = async (key, go, said, undo) => {
+  const act = async (key, go, said, undo, afterSave) => {
     if (busy) return; busy = true; returnTo(t.id, key);
-    try { await go(); toast(typeof said === 'function' ? said() : said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
+    try { await go(); afterSave?.(); toast(typeof said === 'function' ? said() : said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
   };
   // The project: the whole conversation, with the way back to where each email was.
   // With a rule, also whatever the same sender writes from now on (mail-rules.js); Undo takes both back.
-  const file = (to, rule = '') => {
+  const file = (to, rule = '', afterSave) => {
     const was = whereNow([t]); let noRule = null;
     return act('project', async () => {
       await store.fileMail(goesTo([t], to));
       if (to && rule) noRule = await saveRule(rule, to.id, { kind: ruleKind(t), name: t.party }).catch((err) => { console.warn('rule', err?.message || err); return null; });
       if (to) o.filed?.(to);
     }, () => [to ? tr('Filed on {ref} · {name}.', { ref: to.ref, name: to.name }) : tr('Off the project. It will not be matched again.'), to && rule && (noRule ? tr('From now on email from {who} goes there by itself.', { who: rule }) : tr('The rule could not be saved. Try again.'))].filter(Boolean).join(' '),
-    async () => { await noRule?.(); await store.fileMail(was); });
+    async () => { await noRule?.(); await store.fileMail(was); }, afterSave);
   };
   $('[data-mc-file]', box)?.addEventListener('click', (e) => { const to = o.projects.find((x) => x.id === e.currentTarget.dataset.mcFile); if (to) file(to); });
   o.file = file; // the panel beside the conversation files by the same rules (mail-side.js)
@@ -206,6 +215,7 @@ export function bindStrip(root, t, o) {
     stageDialog(p, b.dataset.mcStage || b.dataset.mcNext, { ready: true }).addEventListener('close', () => returnTo(t.id, 'stage'));
   }));
   // Choosing something closes its menu before the screen is drawn again.
+  let showPicker;
   $$('.mc-c', box).forEach((d) => {
     if (d.dataset.mc === 'stage') {
       // Move focus during activation. The asynchronous toggle event can come after the next keypress.
@@ -235,34 +245,49 @@ export function bindStrip(root, t, o) {
   });
   // The project picker: suggestions first, then what is typed; the last lines start a project or take it off.
   function openPicker(d) {
+    if (showPicker) return showPicker();
     const q = $('[data-mc-q]', d), list = $('.mc-list', d), cands = candidates(t, o), by = new Map(cands.map((c) => [c.p.id, c])), ix = index(o.list), rule = $('[data-mr]', d);
     const warn = () => { const p2 = $('[data-mr-warn]', d); if (p2) { const say = ruleWarning(rule.value, items[at]?.x?.id, o); if (p2.textContent !== say) p2.textContent = say; } };
     let items = [], at = -1;
-    const mark = () => $$('[role="option"]', list).forEach((li, i) => { li.setAttribute('aria-selected', String(i === at)); if (i === at) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else if (at < 0) q.removeAttribute('aria-activedescendant'); warn(); });
+    const mark = () => {
+      q.removeAttribute('aria-activedescendant');
+      $$('[role="option"]', list).forEach((li, i) => {
+        li.setAttribute('aria-selected', String(i === at));
+        if (i === at) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); }
+      });
+      warn();
+    };
     const draw = () => {
-      const words = fold(q.value).split(/\s+/).filter(Boolean), num = /^\d+$/.test(words.join('')) ? new RegExp(`0*${words.join('')}$`) : null;
+      const query = fold(q.value).trim(), words = query.split(/\s+/).filter(Boolean);
       const hay = (x) => fold([x.ref, x.name, x.location, x.owner?.role === 'staff' ? '' : x.owner?.full_name, x.owner?.company, ...(ix.hay.get(x.id) || [])].filter(Boolean).join(' '));
-      const found = o.projects.filter((x) => x.id !== p?.id && !x.archived_at && (words.length ? words.every((w) => hay(x).includes(w)) : true))
-        .sort((a, b) => (num ? num.test(b.ref) - num.test(a.ref) : 0) || (by.get(b.id)?.score || 0) - (by.get(a.id)?.score || 0) || DONE.includes(a.stage) - DONE.includes(b.stage) || String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, words.length ? 7 : Math.max(5, Math.min(cands.length, 7)));
-      items = [...found.map((x) => ({ x, why: by.get(x.id)?.why || [] })), ...(o.canStart ? [{ start: true }] : []), ...(ps.length ? [{ off: true }] : [])];
+      const found = o.projects.filter((x) => x.id !== p?.id && !x.archived_at)
+        .map((x) => ({ x, rank: query ? projectMatch(x, query) : 0, score: by.get(x.id)?.score || 0, why: by.get(x.id)?.why || [] }))
+        .filter(({ x, rank }) => rank || !query || words.every((w) => hay(x).includes(w)))
+        .sort((a, b) => b.rank - a.rank || b.score - a.score || DONE.includes(a.x.stage) - DONE.includes(b.x.stage) || String(b.x.updated_at).localeCompare(String(a.x.updated_at)))
+        .slice(0, query ? 7 : Math.max(5, Math.min(cands.length, 7)));
+      items = [...found, ...(o.canStart ? [{ start: true }] : []), ...(ps.length ? [{ off: true }] : [])];
       list.innerHTML = (found.length ? '' : `<li class="mc-none" role="presentation">${tr('Nothing found.')}</li>`) + items.map((i, n) => `<li role="option" id="mc-o${n}" aria-selected="false" data-n="${n}" class="mc-o${i.x ? '' : ' is-cmd'}">${i.x ? `<span class="mc-o-t"><b>${esc(i.x.ref)}</b> ${esc(i.x.name)}</span><span class="mc-o-s"><span class="mc-dot st-${stageTone(i.x.stage)}" aria-hidden="true"></span>${esc([stageLabel(i.x.stage, 'staff'), i.x.location].filter(Boolean).join(' · '))}</span>${i.why.length ? `<span class="mc-o-w">${esc(i.why.slice(0, 2).join(' · '))}</span>` : ''}`
         : `<span class="mc-o-t">${i.start ? MI.pen : MI.hide}${tr(i.start ? (ps.length ? 'Start a new project' : 'Start a project') : 'Take it off the project')}</span>`}</li>`).join('');
       // Nothing is picked for you unless there is a reason: a suggestion, or what you typed (BP-K-39).
-      at = found.length && (words.length || items[0].why.length) ? 0 : -1; mark();
+      at = found.length && (query || items[0].why.length) ? 0 : -1; mark();
     };
-    const pick = (i) => { if (!i) return; const to = rule?.value || ''; shut(d); if (i.start) o.start(); else file(i.x || null, i.x ? to : ''); };
-    if (!q.dataset.bound) {
-      q.dataset.bound = '1';
-      q.addEventListener('input', () => { typed = { ...typed, tid: t.id, q: q.value }; draw(); });
-      rule?.addEventListener('change', () => { typed = { tid: t.id, q: q.value, rule: rule.value }; warn(); });
-      q.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); }
-        else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); pick(items[at]); }
-      });
-      list.addEventListener('mousedown', (e) => e.preventDefault()); // the cursor stays in the box
-      list.addEventListener('click', (e) => { const li = e.target.closest('[data-n]'); if (li) pick(items[+li.dataset.n]); });
-    }
-    q.value = typed.tid === t.id ? typed.q : ''; typed = { tid: t.id, q: q.value, rule: rule?.value || '' };
-    draw(); q.focus({ preventScroll: true });
+    const pick = (i) => {
+      if (!i || busy) return;
+      if (i.start) { shut(d); o.start(); }
+      else file(i.x || null, i.x ? rule?.value || '' : '', () => { if (d.open) shut(d); });
+    };
+    q.addEventListener('input', () => { typed = { ...typed, tid: t.id, q: q.value }; draw(); });
+    rule?.addEventListener('change', () => { typed = { tid: t.id, q: q.value, rule: rule.value }; warn(); });
+    q.addEventListener('keydown', (e) => {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) { e.preventDefault(); at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); }
+      else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); pick(items[at]); }
+    });
+    list.addEventListener('mousedown', (e) => e.preventDefault()); // the cursor stays in the box
+    list.addEventListener('click', (e) => { const li = e.target.closest('[data-n]'); if (li) pick(items[+li.dataset.n]); });
+    showPicker = () => {
+      q.value = typed.tid === t.id ? typed.q : ''; typed = { tid: t.id, q: q.value, rule: rule?.value || '' };
+      draw(); q.focus({ preventScroll: true });
+    };
+    showPicker();
   }
 }
