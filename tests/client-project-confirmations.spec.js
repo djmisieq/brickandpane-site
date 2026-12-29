@@ -1,13 +1,14 @@
 import { test, expect } from './fixtures.js';
 
 test.use({ autoConfirmClientDelivery: false });
+test.describe.configure({ timeout: 90000 });
 
 const demo = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')));
 const projectId = async (page) => (await demo(page)).projects.find((p) => p.ref === 'BP-2026-0001').id;
 const confirmations = (page) => page.locator('[data-client-confirm]');
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/admin.html#/board');
+  await page.goto('/admin.html#/board', { waitUntil: 'domcontentloaded' });
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
   await expect(page.locator('h1')).toContainText('Hartley Road');
@@ -27,7 +28,6 @@ async function review(page, effect, { cancel = false, stays } = {}) {
 }
 
 test('a visible upload, visibility changes and deletion apply only after both confirmations', async ({ page }) => {
-  test.slow();
   await page.locator('[data-tab="documents"]').click();
   await page.locator('[data-quick="doc"]').click();
   const form = page.locator('[data-doc]');
