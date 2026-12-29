@@ -1519,11 +1519,13 @@ async function sendGo(q, redraw) {
   const dateInput = root.querySelector('#q-send-date');
   const sentOn = dateInput?.value || today();
   const file = f.file, version = JSON.stringify(q), issued = JSON.parse(version);
+  const tot = totals(issued);
   if (share) {
     const project = projectsList.find((p) => p.id === pid);
     const effect = [
       tr('This publishes estimate {reference} in the client portal and may change its payment schedule.', { reference: q.reference }),
       tr('Project members will receive a notification in the portal.'),
+      tot.net > 0 && tr('If the quotation advances the project, the new stage will also appear in the portal.'),
       project && [project.ref, project.name].filter(Boolean).join(' · '),
       file.name,
     ].filter(Boolean).join('\n');
@@ -1540,7 +1542,6 @@ async function sendGo(q, redraw) {
   try {
     step(t('1/3 Saving the quote…', '1/3 Zapisuję ofertę…'));
     await flush();
-    const tot = totals(issued);
     step(t('2/3 Archiving the PDF…', '2/3 Zapisuję PDF w archiwum…'));
     const res = await store.sendQuote({ quoteId: issued.id, projectId: pid, reference: issued.reference, revision: issued.revision.trim() || '00', kind: plan.kind, total: tot.net, vatRate: 0, file, sentOn, snapshot: issued });
     log.sends.unshift(res);
@@ -1549,7 +1550,7 @@ async function sendGo(q, redraw) {
     // The client sees the quotation only once its send is recorded, never the other way round.
     if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(issued, pid, file, tot, plan.last); }
     sendForm = null;
-    toast(t(share ? 'Saved and on the project: the client sees it in Documents. Now email it: the stage moves to “Quote issued” when it goes.' : 'Saved.', share ? 'Zapisane i w projekcie: klient widzi ją w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.' : 'Zapisane.'));
+    toast(t(share ? 'Saved on the project. The client sees it in Documents. A matching email can move the project to “Quote issued”.' : 'Saved.', share ? 'Zapisano w projekcie. Klient widzi wycenę w Dokumentach. Dopasowany e-mail może zmienić etap na „Oferta wysłana”.' : 'Zapisane.'));
     redraw();
   } catch (e) { f.busy = false; fail(failed(e)); }
 }
@@ -1585,7 +1586,7 @@ async function toProject(q, pid, file, tot, last) {
       if (row.label !== label || Number(row.amount) !== amounts[i]) await store.updatePayment(row.id, { label, amount: amounts[i] });
     }
   }
-  // The stage is not moved here: it moves when an email with this PDF goes to the client (the price rule, 0083).
+  // Migration 0083 matches this PDF to sent mail, either on publication or when a matching email arrives.
 }
 
 async function saveNewQuote(q) {

@@ -907,7 +907,7 @@ test('a quote started on a project goes out from it: PDF in Documents, value, pa
   await page.locator('#q-send-file').setInputFiles({ name: `Brick-and-Pane-${ref}-rev00.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%demo\n') });
   await expect(send.locator('#q-send-share')).toBeChecked(); // a redraw keeps the choice
   await send.locator('[data-act="send-go"]').click();
-  await expect(page.locator('.toast').last()).toContainText('the client sees it in Documents. Now email it');
+  await expect(page.locator('.toast').last()).toContainText('The client sees it in Documents. A matching email can move the project');
   await expect(send.locator('.q-sends li')).toContainText('Saved in the CRM');
   // Saving sends nothing, so the stage waits; the email with the PDF moves it (the price rule, 0083).
   const stageNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')).projects.find((x) => x.name === 'Garden room, Dulwich').stage);
