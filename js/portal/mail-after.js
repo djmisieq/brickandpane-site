@@ -76,7 +76,14 @@ export async function runAfter(plan, { tid, messageId, note, pid, mail, clientCo
     stageUndo = tr('The portal will show the new stage for {ref}: {stage}.', { ref: plan.project.ref, stage: stageLabel(was) });
     // Back as it was: the stage, whom the project waits for, and without the tasks the stage has just started.
     const had = new Set(tasks.map((x) => x.id)), waits = d.internal?.waiting_on || null, id = plan.project.id;
-    did.push(tr('stage: {stage}', { stage: stageLabel(to, 'staff') })); back.push(async () => { await store.setStage(id, was, { visible: false, due_at: due }); await store.updateInternal(id, { waiting_on: waits }); const extra = (await store.listTasks({ projectId: id, open: true })).filter((x) => x.template_id && !had.has(x.id)); /* read last: going back starts the old stage's own */ for (const x of extra) await store.deleteTask(x.id); });
+    did.push(tr('stage: {stage}', { stage: stageLabel(to, 'staff') })); back.push(async () => {
+      const current = await store.getProject(id);
+      if (current.project.stage !== to) throw new Error('The project stage has changed since this action. Open the project to review it.');
+      await store.setStage(id, was, { visible: false, due_at: due });
+      await store.updateInternal(id, { waiting_on: waits });
+      const extra = (await store.listTasks({ projectId: id, open: true })).filter((x) => x.template_id && !had.has(x.id));
+      for (const x of extra) await store.deleteTask(x.id);
+    });
   });
   if (plan.task) await go(tr('Task'), async () => {
     const me = await store.getUser().catch(() => null);

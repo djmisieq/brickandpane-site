@@ -47,9 +47,9 @@ export function bindStageExtras(f) {
   f.stage.addEventListener('change', show); show();
 }
 export const lostMissing = (f) => f.stage.value === 'closed' && !f.lost_reason.value.trim();
-export async function saveStageExtras(p, f) {
-  if (f.stage.value === 'closed') await store.updateInternal(p.id, { lost_reason: f.lost_reason.value.trim() });
-  if (f.stage.value === 'on_hold' && f.back_on.value) await store.addTask({ title: tr('Come back to the project: it was put on hold'), kind: 'call', due_on: f.back_on.value, project_id: p.id, assignee_id: p.assignee_id || null });
+async function saveStageExtras(p, to, { lostReason, backOn }) {
+  if (to === 'closed') await store.updateInternal(p.id, { lost_reason: lostReason });
+  if (to === 'on_hold' && backOn) await store.addTask({ title: tr('Come back to the project: it was put on hold'), kind: 'call', due_on: backOn, project_id: p.id, assignee_id: p.assignee_id || null });
 }
 // One way to move a stage, wherever it is moved from: the project page, the board, the list and an open email share the
 // date, the preview, the question before closing and what follows (26.12.2026: the dialog used to skip all of these).
@@ -85,17 +85,18 @@ export async function moveStage(p, f, { d, tasks, clientConfirmed = false }) {
   // The stage trigger updates the project even when the history entry is private.
   const clients = d.members?.some((m) => m.user?.role !== 'staff');
   const change = { note: f.note.value.trim(), visible: f.visible.checked, next_step: f.next_step?.value.trim(), due_at: due };
+  const extras = { lostReason: f.lost_reason?.value.trim(), backOn: f.back_on?.value };
   if (clientConfirmed !== true && (change.visible || clients || d.invites?.length || !d.members || !d.invites)) {
     const effect = [
       tr('The portal will show the new stage for {ref}: {stage}.', { ref: p.ref, stage: stageLabel(to) }),
       change.visible ? tr('The stage update and any note will appear in the client’s history.') : tr('The stage and next step are visible in the portal. The note stays internal.'),
       change.visible && change.note, change.next_step,
     ].filter(Boolean).join(' ');
-    if (!await confirmClientAction(effect)) return null;
+    if (!await confirmClientAction(effect) || !f.isConnected) return null;
   }
   const said = !change.visible ? 'Stage updated. The note stays internal.' : clients ? 'Stage updated. The client sees it in the portal; no email has gone.' : 'Stage updated. Nobody was told: the project has no client in the portal yet.';
   await store.setStage(p.id, to, change);
-  await saveStageExtras(p, f);
+  await saveStageExtras(p, to, extras);
   // A closed project leaves nothing in anyone's work (BP-K-03): its stage tasks are marked done.
   if (closing) for (const t of openTasks.filter((x) => x.template_id)) await store.setTaskDone(t.id, true).catch(() => {});
   // Waiting on follows the stage (BP-K-13): the client's move sets 'the client', ours clears it; another person set by hand stays.

@@ -39,6 +39,24 @@ test('a private stage note still changes the stage the client sees', async ({ pa
   await expect.poll(() => snapshot(page)).toEqual({ ...before, stage: 'accepted', events: before.events + 1 });
 });
 
+test('Escape cancels the confirmation without closing the project sheet on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the project form opens as a sheet on phones');
+  await page.goto('/admin.html#/board');
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  await page.locator('[data-next-stage]').click();
+  const form = page.locator('[data-stage].e-sheet');
+  await form.locator('#ctl-next').fill('Review the plans');
+  const before = await snapshot(page);
+  await form.locator('[type="submit"]').click();
+  await page.locator('[data-client-next]').click();
+  await expect(page.locator('[data-client-confirm="2"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
+  await expect(form.locator('#ctl-next')).toHaveValue('Review the plans');
+  expect(await snapshot(page)).toEqual(before);
+});
+
 for (const invite of [true, false]) test(`enquiry conversion requires both steps with invitation email ${invite ? 'on' : 'off'}`, async ({ page }) => {
   await page.goto('/admin.html#/enquiries');
   await page.locator('[data-demo-login="staff"]').click();

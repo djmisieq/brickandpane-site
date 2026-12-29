@@ -9,7 +9,7 @@ import { store } from './store.js';
 import { esc, fmtDate, fmtDay, fmtMoney, fmtGBP, ago, stageBadge, stageLabel, docTitle, decisionLabels, DOC_KINDS, SYSTEMS, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
-import { invalid } from './flows.js';
+import { invalid, confirmClientAction } from './flows.js';
 import { money, paidLine, docFileName } from './ui.js';
 import { nextMove, BOOKING_KINDS } from './project.js';
 import { bookSheet, noteOf, titleOf } from './mail-follow.js';
@@ -20,7 +20,7 @@ import { loadCosts, orderBadge, orderState, sentLine } from './costs.js';
 import { loadProjectCompanies, KINDS as CO_KINDS, PERSON_ROLES } from './companies.js';
 import { MI, OUR, fileBadge, isOffer } from './mail-compose.js';
 import { bindMentions, sheetDrag, stageDialog } from './crm-quick.js';
-import { best, candidates, theirs, domain, ownersOf, nextStage, projectFromMailHref } from './mail-crm.js';
+import { best, candidates, theirs, domain, ownersOf, nextStage, projectFromMailHref, projectContactEffect } from './mail-crm.js';
 
 const KEY = 'bp-mail-side', ROOM = 800; // the conversation needs about 490 px beside a panel of 300
 const LIST = 320, FOLDERS = 192; // the list gives its spare width to the panel
@@ -310,8 +310,20 @@ function owner(c, from) {
     try { await store.setMyProjectOwnership(p.id, on); toast(tr(on ? 'You look after {ref} now.' : 'You no longer look after {ref}.', { ref: p.ref }), { tone: 'ok', undo: undo(() => store.setMyProjectOwnership(p.id, !on)) }); } catch (err) { failed(err); }
   });
   $$('[data-own]', d).forEach((b) => b.addEventListener('click', async () => {
-    const id = b.dataset.own || null; d.close();
-    try { await store.updateProject(p.id, { assignee_id: id }); toast(id ? tr(id === o.me?.id ? 'You look after {ref} now.' : '{name} looks after {ref} now and has been told.', { ref: p.ref, name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody looks after {ref} now.', { ref: p.ref }), { tone: 'ok', undo: undo(() => store.updateProject(p.id, { assignee_id: was })) }); } catch (err) { failed(err); }
+    if (b.disabled) return;
+    const id = b.dataset.own || null, effect = projectContactEffect(p);
+    b.disabled = true;
+    try {
+      if (!await confirmClientAction(effect) || !d.open) return;
+      d.close();
+      await store.updateProject(p.id, { assignee_id: id });
+      const message = id ? tr(id === o.me?.id ? 'You look after {ref} now.' : '{name} looks after {ref} now and has been told.', { ref: p.ref, name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody looks after {ref} now.', { ref: p.ref });
+      const show = () => toast(message, { tone: 'ok', undo: async () => {
+        if (!await confirmClientAction(effect)) { show(); return; }
+        await undo(() => store.updateProject(p.id, { assignee_id: was }))();
+      } });
+      show();
+    } catch (err) { failed(err); } finally { b.disabled = false; }
   }));
   ($('[data-own], [data-own-me]', d) || $('[data-close]', d)).focus();
 }

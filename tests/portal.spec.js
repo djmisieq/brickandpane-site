@@ -1442,7 +1442,7 @@ test('U1: a project from a phone call through + New, found again with Ctrl+K', a
   await expect(page.locator('.project-head h1')).toHaveText('Loft windows (TEST)');
 });
 
-test('U1: the list edits the due date in place; a stage moves through the dialog without telling the client', async ({ page }) => {
+test('U1: the list edits the due date in place and moves a stage while keeping the note internal', async ({ page }) => {
   await staffOn(page, '#/list');
   const row = page.locator('.g-table tbody tr', { hasText: 'Hartley Road' });
   await row.locator('td[id$="-due_at"]').dblclick();
@@ -1453,7 +1453,7 @@ test('U1: the list edits the due date in place; a stage moves through the dialog
   await page.locator('#qs-stage').selectOption('accepted');
   await expect(page.locator('dialog [name="visible"]')).not.toBeChecked();
   await page.locator('dialog button[type="submit"]').click();
-  await expect(page.locator('.toast')).toContainText('hidden from client');
+  await expect(page.locator('.toast')).toContainText('The note stays internal.');
   await expect(page.locator('.g-table tbody tr', { hasText: 'Hartley Road' })).toContainText('Order confirmed');
 });
 

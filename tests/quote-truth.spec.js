@@ -63,10 +63,8 @@ test('instalments: the team is warned when they do not add up to the quotation, 
   await fold.locator('[data-pay-match]').click();
   await expect(page.locator('.toast').last()).toContainText('add up to the quotation');
   await expect(page.locator('[data-fold="payment"] .pay-warn')).toHaveCount(0);
-  // An unpaid instalment can go, after a second click.
+  // The fixture approves both confirmation steps for this workflow test.
   const del = page.locator('[data-fold="payment"] [data-pay-del]').first();
-  await del.click();
-  await expect(del).toHaveText('Delete for good?');
   await del.click();
   await expect(page.locator('.toast').last()).toContainText('Instalment deleted');
 });

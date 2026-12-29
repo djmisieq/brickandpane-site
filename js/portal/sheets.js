@@ -5,6 +5,7 @@ import { SYSTEMS, MATERIALS, ALL_STAGES, stage, esc, stageBadge, isOverdue, esti
 import { tr, LANG } from './i18n.js';
 import { grid, num, GICON } from './grid.js';
 import { stageDialog, dialog, head, bindClose } from './crm-quick.js';
+import { confirmClientAction } from './flows.js';
 
 const DAY = 864e5;
 const WAITING = { client: 'the client', supplier: 'the supplier', subcontractor: LANG === 'pl' ? 'podwykonawcę' : 'the sub' + 'contractor', other: 'someone else' };
@@ -75,6 +76,10 @@ export async function projectSheet(host, projects, { staff, tasksOf }) {
     <button type="button" class="btn btn-sm btn-ghost g-tool" data-sheet-bulk title="${esc(tr('Select rows first: click a cell, then Shift+click or Shift+arrows'))}">${GICON.edit}<span class="g-bt">${tr('Edit selected rows')}</span></button>`;
   const g = grid(host, {
     id: 'projects', label: tr('Projects'), rows: projects, rowId: (p) => p.id, columns, onSaveRow, tools: toolbar, titleField: 'name',
+    beforeSave: (batch) => {
+      const changes = batch.filter((cell) => cell.col.field === 'assignee_id');
+      return !changes.length || confirmClientAction(tr('The account manager shown as a contact in the client portal will change for {n} projects.', { n: changes.length }));
+    },
     state: projectSheet.applied === viewId ? null : view.state,
     onDraw: () => bindTools(),
     rowClass: (p) => (isOverdue(p) ? 'is-overdue' : ''),
@@ -125,7 +130,7 @@ function bulkDialog(g, people) {
         toast(tr('{n} tasks added.', { n: list.length }), { tone: 'ok' });
       } else {
         const v = field === 'probability' ? (raw === '' ? null : Math.max(0, Math.min(100, Math.round(Number(raw))))) : raw || null;
-        await g.setMany(field, v, list);
+        if (await g.setMany(field, v, list) === false) return;
       }
       d.close();
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
@@ -187,14 +192,24 @@ export function openingsSheet(host, pid, openings, { locked = false } = {}) {
   };
   return grid(host, {
     id: `openings-${pid}`, label: tr('Openings'), rows: openings, rowId: (o) => o.id, columns,
+    beforeSave: (batch, additional) => confirmClientAction([
+      batch.length && tr('The client portal will show these changes to the openings schedule.'),
+      additional && tr('The schedule the client sees in the portal will gain {n} openings.', { n: additional }),
+    ].filter(Boolean).join('\n')),
     onSaveRow: (id, patch) => store.updateOpening(id, Object.fromEntries(Object.entries(patch).map(([field, v]) => [field, v ?? (['notes', 'config', 'glazing', 'material'].includes(field) ? '' : null)]))),
     // Rows pasted below the last one become new openings (an architect's schedule, straight from Excel).
-    onAddRows: locked ? null : async (rowsIn, cols) => {
+    prepareAddRows: locked ? null : (rowsIn, cols) => {
       const read = rowsIn.map((r) => toRow(r, cols)).filter(({ o }) => o.ref || o.width_mm);
       const made = read.filter((x) => !x.bad).map((x) => x.o), refused = read.filter((x) => x.bad);
       const notAdded = () => refused.length && toast(tr('{n} pasted rows were not added: {why}', { n: refused.length, why: refused[0].bad }), { tone: 'error' });
-      if (!made.length) { notAdded(); return; }
-      try { await store.addOpenings(pid, made); if (refused.length) notAdded(); else toast(tr('{n} openings added from the paste.', { n: made.length }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      return { count: made.length, run: async () => {
+        if (!made.length) { notAdded(); return; }
+        try {
+          await store.addOpenings(pid, made);
+          if (refused.length) notAdded();
+          else toast(tr('{n} openings added from the paste.', { n: made.length }), { tone: 'ok' });
+        } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      } };
     },
     cellClass: (o, c) => (c.field === 'kg' && sliding(o) && estimatePanel(o)?.over ? 'cf-warn' : ''),
   });

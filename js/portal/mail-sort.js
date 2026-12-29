@@ -5,6 +5,7 @@
 import { store } from './store.js';
 import { esc, fmtDate, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
+import { confirmClientAction } from './flows.js';
 import { dialog, head, bindClose, keysOff } from './crm-quick.js';
 import { MI } from './mail-compose.js';
 import { candidates, whereNow, goesTo, ruleKind } from './mail-crm.js';
@@ -124,9 +125,10 @@ const say = (text, bad = false) => { S.note = { text, bad }; if (S.d) foot(pile(
 
 // ---------- the steps ----------
 // The card goes at once and is saved behind it; what could not be saved comes back into the pile, and it says so.
-function step(ts, said, work) {
+function step(ts, said, work, pending = said) {
   const me = S, st = { key: S.key, ids: ts.flatMap((t) => t.ms.map((m) => m.id)), said, undo: [] };
-  S.steps.push(st); st.ids.forEach((id) => S.gone.add(id)); S.off.clear(); S.rule = ''; S.saving += 1; S.note = { text: said };
+  const note = { text: pending };
+  S.steps.push(st); st.ids.forEach((id) => S.gone.add(id)); S.off.clear(); S.rule = ''; S.saving += 1; S.note = note;
   st.ready = work(st).catch((err) => ({ bad: ts, why: tr(err.message) })).then(async (r) => {
     const bad = r?.bad || [], ids = bad.flatMap((t) => t.ms.map((m) => m.id));
     ids.forEach((id) => me.gone.delete(id)); st.ids = st.ids.filter((id) => !ids.includes(id));
@@ -134,6 +136,7 @@ function step(ts, said, work) {
     me.saving -= 1;
     const wrong = bad.length ? `${tr('Not changed: {n} ({why}).', { n: bad.length, why: String(r.why || '').replace(/\.$/, '') })} ${tr('They are back in the pile.')}` : r?.note || '';
     if (wrong) { if (S === me && me.d) { me.note = { text: wrong, bad: true }; bad.length && me.skipped.delete(st.key); } else toast(wrong, { tone: 'error' }); }
+    else if (me.note === note) me.note = { text: said };
     settle(me);
   });
   draw();
@@ -158,17 +161,24 @@ async function makeRule(st, match, pid, t, r = {}) {
 }
 const fileOn = (p) => act('project', now.on, p, (ts) => tr('{n} conversations filed on {ref}.', { n: ts.length, ref: p.ref }), S.rule);
 function startProject() {
-  const on = now.on, t = on.find(facts.canStart), rule = S.rule; if (!t) return;
+  const me = S, on = now.on, t = on.find(facts.canStart), rule = S.rule; if (!t) return;
   const d = sheet(tr('Start a project'), `<form class="mx-vf"><label for="sm-new">${tr('Project name')}</label><input id="sm-new" name="name" maxlength="200" required autocomplete="off" value="${esc(about(t).replace(/^((re|fwd?|odp|pd):\s*)+/i, ''))}"><button type="submit" class="btn btn-sm">${tr('Start')}</button></form><p class="hint">${esc(tr('The ticked conversations go there: {n}.', { n: on.length }))}</p>`, $('[data-sm="start"]', S.d), true);
-  const f = $('form', d); f.name.focus(); f.name.select();
-  f.addEventListener('submit', (e) => {
-    e.preventDefault(); const name = f.name.value.trim(); if (!name) { f.name.focus(); return; }
+  const f = $('form', d), submit = $('[type="submit"]', f); f.name.focus(); f.name.select();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    const name = f.name.value.trim(); if (!name) { f.name.focus(); return; }
+    const start = facts.prepareStart(t, name); if (!start) return;
+    submit.disabled = true; f.name.readOnly = true;
+    try { if (!await confirmClientAction(start.effect) || !d.open || S !== me || !me.d?.open) return; }
+    finally { submit.disabled = false; f.name.readOnly = false; }
     d.close(); const was = whereNow(on);
     step(on, tr('Project “{name}” started from {n} conversations.', { name, n: on.length }), async (st) => {
-      const p = await facts.start(t, name, (text) => say(text, true)), rest = on.filter((x) => x !== t);
+      const p = await start.run((text) => say(text, true)), rest = on.filter((x) => x !== t);
       // A project is never deleted: undone, it goes to the archive and the emails come back. The invitation made with it
       // (nobody was written to) is taken back, or its address would keep pulling their emails to the archive; somebody who
       // has an account stays on the project, so their emails are taken off it by hand.
+      st.clientUndo = tr('Cancel any pending portal invitations created for this project and archive the project.');
       st.undo.push(async () => {
         const { invites = [] } = await store.getProject(p.id);
         for (const i of invites) await store.cancelInvite(i.id);
@@ -177,15 +187,18 @@ function startProject() {
       });
       try { if (rest.length) await store.fileMail(goesTo(rest, p)); } catch (err) { return { bad: rest, why: tr(err.message) }; }
       return rule ? makeRule(st, rule, p.id, t) : {};
-    });
+    }, tr('Starting the project…'));
   });
 }
 // Pressed several times in a row: one step after another, in order.
 function undo() { const me = S; me.undoing = (me.undoing || 0) + 1; me.back = (me.back || Promise.resolve()).then(() => undoOne(me)).catch((err) => console.warn('undo', err?.message || err)).then(() => { me.undoing -= 1; if (S === me && me.d) draw(); }); }
 async function undoOne(me) {
   const st = me.steps.pop(); if (!st) return;
+  await st.ready;
+  if (!st.undo.length) return;
+  if (st.clientUndo && !await confirmClientAction(st.clientUndo)) { me.steps.push(st); return; }
   if (S === me) say(tr('Undoing…'));
-  await st.ready; const every = st.undo.length, left = await takeBack([...st.undo].reverse());
+  const every = st.undo.length, left = await takeBack([...st.undo].reverse());
   if (left.length) { st.undo = left; me.steps.push(st); }
   st.ids.forEach((id) => me.gone.delete(id)); me.skipped.delete(st.key);
   await facts.again().catch(() => {});
@@ -231,11 +244,22 @@ export function openSort() {
   bindClose(d);
   d.classList.toggle('is-quiet', keysOff()); // the letters are switched off: they are not shown either
   const me = S;
-  d.addEventListener('close', () => {
+  d.addEventListener('close', async () => {
     me.d = null; me.closed = Date.now();
     const st = me.steps.at(-1); // the last step can still be taken back from the page
-    if (st) toast(st.said, { tone: 'ok', undo: async () => { await st.ready; const left = await takeBack(st.undo); me.steps = me.steps.filter((x) => x !== st); st.ids.forEach((id) => me.gone.delete(id)); await facts.again(); toast(tr(left.length ? 'Not everything could be undone.' : 'Undone.'), { tone: left.length ? 'error' : 'ok' }); } });
     ($('#mx-sort-open') || $('.mx-list .mx-row') || $('#mx-q'))?.focus({ preventScroll: true });
+    if (!st) return;
+    await st.ready;
+    if (!st.undo.length || me.d) return;
+    const show = () => toast(st.said, { tone: 'ok', undo: async () => {
+      if (st.clientUndo && !await confirmClientAction(st.clientUndo)) { show(); return; }
+      const left = await takeBack([...st.undo].reverse());
+      st.undo = left;
+      if (!left.length) me.steps = me.steps.filter((x) => x !== st);
+      st.ids.forEach((id) => me.gone.delete(id)); await facts.again();
+      toast(tr(left.length ? 'Not everything could be undone.' : 'Undone.'), { tone: left.length ? 'error' : 'ok' });
+    } });
+    show();
   });
   d.addEventListener('click', (e) => {
     const b = e.target.closest('[data-sm]'); if (!b || b.disabled) return;

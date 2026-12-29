@@ -936,8 +936,11 @@ function drawReview(panel) {
   const asks = st.asksFull && all.some((a) => !OUR.test(a));
   const line = (label, v) => `<div class="mx-rv-row"><dt>${esc(tr(label))}</dt><dd>${v}</dd></div>`;
   // The price rule (0083): what this email does to the project's stage, said before it goes.
-  const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = all.some((a) => !OUR.test(a)) && !st.forSupplier;
+  const quotesIn = (docsNow || []).filter((d) => st.picks[`doc:${d.id}`] && d.kind === 'quote'), client = all.some((a) => !OUR.test(a) && known(a)?.kind !== 'supplier');
   const offers = client ? quotesIn.filter(isOffer) : [], project = on.find((p) => p.id === st.project_id) || null;
+  const offerEffect = offers.length && [tr('When this goes, the project moves to “Quote issued”, if it was earlier.'), tr('If the quotation advances the project, the new stage will also appear in the portal.')].join(' ');
+  const forwardedOffer = client && files.some((a) => a.ref.kind === 'mail' && (/\.pdf$/i.test(a.name) || a.type === 'application/pdf')) &&
+    tr('If a forwarded PDF is recognised as a quotation, the project’s stage can change in the client portal.');
   const pills = (xs) => xs.map((a) => `<span class="mx-rchip is-ro">${nameTag(a)}${roleOf(a, here) ? `<span class="mw-role${known(a)?.kind === 'supplier' ? ' is-sup' : ''}">${esc(roleOf(a, here))}</span>` : ''}</span>`).join(' ');
   const tooMuch = total > LIMIT || files.length > 10 || all.length > 10, own = written(st), tail = tailOf(st);
   const odd = all.map((a) => [a, didYouMean(a, book || [])]).filter(([, like]) => like);
@@ -971,8 +974,9 @@ function drawReview(panel) {
         ${line('Subject', `<strong>${esc(st.subject || tr('(no subject)'))}</strong>`)}
         ${line('From', `<span>${esc(st.from)}</span><span class="note">${tr('A copy goes into its Sent folder.')}${st.copy_me ? ` ${tr('A Bcc also goes to its inbox.')}` : ''}</span>`)}
         ${line('Project', st.project_id ? esc(st.project_label || tr('Project')) : `<span class="note">${tr('Not filed on a project')}</span>`)}
-        ${offers.length ? line('Quote', `<span>${offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>')}<br><span class="note" data-mx-offer>${tr('When this goes, the project moves to “Quote issued”, if it was earlier.')}</span></span>`) : ''}
+        ${offers.length ? line('Quote', `<span>${offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>')}<br><span class="note" data-mx-offer>${esc(offerEffect)}</span></span>`) : ''}
       </dl>
+      ${forwardedOffer ? `<p class="mx-warn">${esc(forwardedOffer)}</p>` : ''}
       <div class="mx-rv-text" role="group" aria-label="${esc(tr('Message'))}">${esc(own.replace(/^\s*\n/, '').replace(/\s+$/, ''))}${tail ? `<details class="mw-rest"><summary>${tr('and the emails quoted under it')}</summary>${esc(tail.trim())}</details>` : ''}</div>
       ${st.portalUnavailable && answerText(own) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
       ${st.copyTooLong ? `<p class="mx-warn" role="status">${tr('To copy to the portal, keep the reply together above the quote and within 10,000 characters.')}</p>` : ''}
@@ -1021,8 +1025,8 @@ function drawReview(panel) {
         d.cc.length && tr('Cc: {cc}.', { cc: d.cc.join(', ') }),
         d.copy_me && tr('A Bcc also goes to its inbox.'),
         publish && `${tr('Show this answer in the client’s portal too')}. ${portalCopyEffect(d.portalWho)}`,
-        offers.length && tr('When this goes, the project moves to “Quote issued”, if it was earlier.'),
-        offers.some((doc) => doc.visible_to_client) && tr('If the quotation advances the project, the new stage will also appear in the portal.'),
+        offerEffect,
+        forwardedOffer,
         stage && tr('The portal will show the new stage for {ref}: {stage}.', { ref: project.ref, stage: stageLabel(stage) }),
       ].filter(Boolean).join(' ');
       if (!await confirmClientAction(effect) || st !== d || !btn.isConnected) { unlock(); return; }

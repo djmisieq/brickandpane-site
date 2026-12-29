@@ -6,7 +6,7 @@ import { esc, fmtDay, SYSTEMS, stageLabel, looksAfter, $, $$, toast } from './co
 import { tr } from './i18n.js';
 import { ICON } from './icons.js';
 import { item, bindChecklists, bindTaskEdits, tickTask } from './tasks.js';
-import { invalid, clearInvalid } from './flows.js';
+import { invalid, clearInvalid, confirmClientAction } from './flows.js';
 
 const KIND = { survey: 'Survey', delivery: 'Delivery', install: 'Fitting', service: 'Service visit', other: 'Visit' };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -120,6 +120,8 @@ export async function handoverView(app, pid, user) {
   { const w = $('#ho-date-w', app), dIn = f.date; const say = () => { w.textContent = dIn.value ? new Date(`${dIn.value}T12:00:00`).toLocaleDateString(document.documentElement.lang === 'pl' ? 'pl-PL' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''; }; dIn.addEventListener('input', say); dIn.addEventListener('change', say); say(); }
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = f.querySelector('button[type="submit"]');
+    if (btn.disabled) return;
     const name = f.name.value.trim(), date = f.date.value;
     if (!name) return invalid(f.name, tr('Enter the client’s name.'));
     if (!date) return invalid(f.date, tr('Enter the date of the handover.'));
@@ -127,16 +129,25 @@ export async function handoverView(app, pid, user) {
     if (!drawn) return invalid(cv, tr('Ask the client to sign in the box.'));
     const checks = CHECKS.map((t, i) => ({ t, ok: !!f.querySelector(`[name="chk"][value="${i}"]`).checked }));
     const snagList = $$('li', snags).map((li) => ({ op: $('[name="snag_op"]', li).value, t: $('[name="snag_t"]', li).value.trim() })).filter((x) => x.t);
-    const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+    const share = f.share.checked, notes = f.notes.value.trim();
+    const signature = cv.toDataURL('image/png'), route = location.hash;
+    btn.disabled = true;
     try {
-      const signature = cv.toDataURL('image/png');
-      const rec = await store.saveHandover(pid, { checks, snags: snagList, notes: f.notes.value.trim(), signed_name: name, signature, signed_on: date });
+      if (share) {
+        const snapshot = () => JSON.stringify([...new FormData(f)]);
+        const before = snapshot();
+        const effect = [tr('This shares the signed handover PDF in the client portal.'), [p.ref, p.name].filter(Boolean).join(' · ')].join('\n');
+        if (!await confirmClientAction(effect) || !f.isConnected || location.hash !== route
+          || snapshot() !== before || cv.toDataURL('image/png') !== signature) return;
+      }
+      const rec = await store.saveHandover(pid, { checks, snags: snagList, notes, signed_name: name, signature, signed_on: date });
       for (const s of snagList) await store.addTask({ title: `${tr('Snag')}: ${s.op ? `${s.op} · ` : ''}${s.t}`, kind: 'visit', project_id: pid, assignee_id: p.assignee_id || user.id });
       const file = await handoverPdf(app, p, rec, checks, snagList).catch(() => null);
-      if (file) { const ids = await store.uploadFiles(pid, [file], { kind: 'other', title: `${tr('Handover record')} ${p.ref}`, visible: f.share.checked }); if (ids?.[0] && store.linkHandoverDoc) await store.linkHandoverDoc(rec.id, ids[0]).catch(() => {}); }
+      if (file) { const ids = await store.uploadFiles(pid, [file], { kind: 'other', title: `${tr('Handover record')} ${p.ref}`, visible: share }); if (ids?.[0] && store.linkHandoverDoc) await store.linkHandoverDoc(rec.id, ids[0]).catch(() => {}); }
       toast(tr(file ? 'Handover record saved, with its PDF in Documents.' : 'Handover record saved. The PDF could not be made; try again from this page.'), { tone: file ? 'ok' : 'error' });
-      location.hash = `#/p/${p.id}`;
-    } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+      if (location.hash === route) location.hash = `#/p/${p.id}`;
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { btn.disabled = false; }
   });
 }
 

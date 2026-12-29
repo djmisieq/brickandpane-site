@@ -2,7 +2,7 @@
 // team writes down who agreed, how and on what day. One window for a document, a change and a handover.
 import { store } from './store.js';
 import { esc, $, toast, fmtDay, fmtDate } from './core.js';
-import { invalid, clearForm } from './flows.js';
+import { invalid, clearForm, confirmClientAction } from './flows.js';
 import { tr } from './i18n.js';
 
 export const HOW = { phone: 'By phone', email: 'By email', contract: 'Signed contract', meeting: 'In person', other: 'Another way' };
@@ -27,8 +27,9 @@ export function answerBox(d) {
   return `<div class="now-answer">${said}${last?.decision === 'approved' ? '' : recordButton(about, p.id, `${p.ref} · ${tr(about === 'quote' ? 'Quotation sent by email' : 'Shop drawings sent by email')}`)}</div>`;
 }
 
-export function askDecision({ what, kind = what, id, title, people = [] }) {
+export function askDecision({ what, kind = what, id, title, people = [], visible, origin }) {
   const [yes, no] = ANSWERS[kind] || ANSWERS.document, today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const stageChange = what === 'quote' || (what === 'document' && kind === 'quote');
   const dlg = document.createElement('dialog'); dlg.className = 'mx-ask ask-text'; dlg.setAttribute('aria-labelledby', 'rec-h');
   dlg.innerHTML = `<form method="dialog" novalidate data-record-form><h2 id="rec-h">${esc(tr('Record the client’s decision'))}</h2>
     <p class="note">${esc(title)}</p>
@@ -36,7 +37,7 @@ export function askDecision({ what, kind = what, id, title, people = [] }) {
     <div class="field"><label for="rec-w">${tr('Who answered')}</label><input id="rec-w" name="who" maxlength="200" autocomplete="off" list="rec-l" value="${esc(people[0] || '')}"><datalist id="rec-l">${people.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
     <div class="field"><label for="rec-o">${tr('How')}</label><select id="rec-o" name="how"><option value="">${tr('Select')}</option>${Object.entries(HOW).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select></div>
     <div class="field"><label for="rec-t">${tr('On what day')}</label><input id="rec-t" name="on" type="date" max="${today}" value="${today}"></div>
-    <div class="field"><label for="rec-n">${tr('Note')}</label><textarea id="rec-n" name="note" rows="2" maxlength="2000"></textarea><span class="hint">${tr(what === 'quote' || what === 'drawings' ? 'Only the team sees this note.' : 'The client sees the note in the portal.')}</span></div>
+    <div class="field"><label for="rec-n">${tr('Note')}</label><textarea id="rec-n" name="note" rows="2" maxlength="2000"></textarea><span class="hint">${tr(visible ? 'The client sees the note in the portal.' : 'Only the team sees this note.')}</span></div>
     <div class="mx-ask-acts"><button type="button" class="btn btn-sm btn-ghost" data-no>${esc(tr('Cancel'))}</button><button type="submit" class="btn btn-sm">${esc(tr('Save'))}</button></div></form>`;
   document.body.append(dlg);
   const f = $('form', dlg), back = document.activeElement;
@@ -50,7 +51,26 @@ export function askDecision({ what, kind = what, id, title, people = [] }) {
     if (!v.on || v.on > today) return invalid(f.on, tr('The day of the decision is not right.'));
     if ((v.decision === 'refused' || v.how === 'other') && v.note.length < 3) return invalid(f.note, tr('Write a few words in the note.'));
     const btn = $('[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
-    try { await store.recordDecision(what, id, v); dlg.close(); toast(tr('Decision recorded.'), { tone: 'ok' }); } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+    try {
+      if (visible || stageChange) {
+        const snapshot = () => JSON.stringify([...new FormData(f)]);
+        const before = snapshot(), route = location.hash;
+        const effect = [
+          visible && tr('The client can see this decision and note in the portal.'),
+          what === 'quote' && tr('This decision changes the project stage the client sees in the portal.'),
+          what === 'document' && stageChange && tr('This decision may also change the project stage in the portal.'),
+          title,
+          tr(v.decision === 'approved' ? yes : no),
+          visible && v.note,
+        ].filter(Boolean).join('\n');
+        if (!await confirmClientAction(effect) || !dlg.open || (origin && !origin.isConnected)
+          || location.hash !== route || snapshot() !== before) return;
+      }
+      await store.recordDecision(what, id, v);
+      dlg.close();
+      toast(tr('Decision recorded.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { btn.disabled = false; }
   });
   dlg.showModal(); f.decision.focus();
 }

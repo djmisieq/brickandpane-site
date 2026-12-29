@@ -52,20 +52,36 @@ test('a slow answer from before a change never draws over the newer one', async 
   await page.waitForTimeout(700); expect(await page.evaluate(() => window.back)).toBe(0); await expect(row(page, 2)).toHaveCount(0);
 });
 
-test('a hundred of many emails go through and the next hundred fails: said so, and Undo covers what went', async ({ page }) => {
+test('a chunk of archived or hidden emails goes through and Undo covers what went', async ({ page }) => {
   await open(page, { emails: 3 });
   const r = await page.evaluate(async () => {
-    const { bulkBind, perform, takeBack } = await import('/js/portal/mail-bulk.js'), f = window.fake;
+    const { perform, takeBack } = await import('/js/portal/mail-bulk.js'), f = window.fake;
     f.tables.mail_messages.push(...Array.from({ length: 150 }, (_, i) => ({ ...f.tables.mail_messages[0], id: `x${i}` })));
     const ms = f.tables.mail_messages.filter((m) => m.id[0] === 'x'), t = { id: 'x', ms, last: ms[0], projects: [], sender: ms[0] }, out = {};
-    for (const [kind, key, arg] of [['archive', 'archived_at'], ['hide', 'dismissed'], ['project', 'project_id', { id: 'p1', ref: 'R' }]]) {
+    for (const [kind, key] of [['archive', 'archived_at'], ['hide', 'dismissed']]) {
       let n = 0; f.on = (x) => (x.kind === 'update' && ++n > 1 ? { error: f.drop } : null);
-      const { undo, bad } = await perform(kind, [t], arg), changed = ms.filter((m) => m[key]).length; f.on = null;
+      const { undo, bad } = await perform(kind, [t]), changed = ms.filter((m) => m[key]).length; f.on = null;
       const left = await takeBack(undo); out[kind] = [bad.length, changed, left.length, ms.filter((m) => m[key]).length];
     }
     return out;
   });
-  expect(r).toEqual({ archive: [1, 100, 0, 0], hide: [1, 100, 0, 0], project: [1, 100, 0, 0] });
+  expect(r).toEqual({ archive: [1, 100, 0, 0], hide: [1, 100, 0, 0] });
+});
+
+test('bulk filing has a separate result and Undo for each complete conversation', async ({ page }) => {
+  await open(page, { emails: 3 });
+  const result = await page.evaluate(async () => {
+    const { perform, takeBack } = await import('/js/portal/mail-bulk.js');
+    const f = window.fake, [first, second] = f.tables.mail_messages, tid = `t-${first.id}`;
+    f.tables.mail_messages.push(...Array.from({ length: 150 }, (_, i) => ({ ...first, id: `old-${i}`, thread_id: tid })));
+    const threads = [first, second].map((m) => ({ id: m.id, ms: [m], projects: [] }));
+    f.on = (x) => x.name === 'file_mail_conversation' && x.args.mid === second.id ? { error: f.drop } : null;
+    const { undo, bad } = await perform('project', threads, { id: 'p1', ref: 'R' });
+    const filed = f.tables.mail_messages.filter((m) => m.project_id === 'p1').length;
+    const left = await takeBack(undo);
+    return { filed, failed: bad.map((t) => t.id), undoErrors: left.length, remaining: f.tables.mail_messages.filter((m) => m.project_id).length };
+  });
+  expect(result).toEqual({ filed: 151, failed: ['m1'], undoErrors: 0, remaining: 0 });
 });
 
 test('one of many conversations fails: it stays ticked and named, the others can be undone', async ({ page }) => {
@@ -79,11 +95,27 @@ test('one of many conversations fails: it stays ticked and named, the others can
 
 test('a new project is started once, also when the screen is drawn again between two clicks', async ({ page }) => {
   await open(page, {}, '#/mail/m1');
-  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail_new_project' ? new Promise((r) => setTimeout(() => r({ error: { message: 'Stop here' } }), 1500)) : null); });
-  const go = () => page.evaluate(() => document.querySelector('[data-mx-project]').click());
-  await go(); await page.evaluate(() => window.fake.say('mail_messages')); await page.waitForTimeout(700); await go();
-  await expect(page.locator('.toast').filter({ hasText: 'Stop here' })).toHaveCount(1); await page.waitForTimeout(300); expect(await log(page, 'rpc', 'mail_new_project')).toBe(1);
-  await expect(page.locator('[data-mx-project]')).toBeEnabled();
+  await page.evaluate(() => {
+    window.fake.on = (x) => x.name === 'mail_new_project' ? new Promise((resolve) => {
+      window.finishProjectWrite = () => resolve({ error: { message: 'Stop here' } });
+    }) : null;
+  });
+  const start = page.locator('[data-mx-project]');
+  await start.click();
+  await page.locator('[data-client-confirm="1"] [data-client-next]').click();
+  await page.locator('[data-client-confirm="2"] [data-client-next]').click();
+  await expect.poll(() => log(page, 'rpc', 'mail_new_project')).toBe(1);
+  await start.evaluate((button) => {
+    window.originalStartButton = button;
+    window.fake.say('mail_messages');
+  });
+  await expect.poll(() => page.evaluate(() => !window.originalStartButton.isConnected && !!document.querySelector('[data-mx-project]'))).toBe(true);
+  await start.evaluate((button) => button.click());
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
+  await page.evaluate(() => window.finishProjectWrite());
+  await expect(page.locator('.toast').filter({ hasText: 'Stop here' })).toHaveCount(1);
+  expect(await log(page, 'rpc', 'mail_new_project')).toBe(1);
+  await expect(start).toBeEnabled();
 });
 
 test('a failed project assignment keeps the picker and search ready for another try', async ({ page }) => {

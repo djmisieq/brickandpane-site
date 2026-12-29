@@ -13,6 +13,7 @@ import { loadTasks, item as taskItem, bindTasks, taskLate, taskTitle } from './t
 import { names } from './linker.js';
 import { BOOKING_KINDS, WAITING, t } from './project.js';
 import { ICON } from './icons.js';
+import { confirmClientAction } from './flows.js';
 
 const DAY = 86400e3;
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -101,12 +102,19 @@ export async function myWorkView(app, nav, user) {
     e.preventDefault(); const f = e.currentTarget;
     if (!f.to.value) { f.to.focus(); toast(tr('Choose who takes it over.')); return; }
     if (!f.sure.checked) { toast(tr('Tick the box to hand it over.')); return; }
-    const btn = $('button[type="submit"]', f); btn.disabled = true;
+    const btn = $('button[type="submit"]', f), assignee = f.to.value;
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      for (const t of open) await store.updateTask(t.id, { assignee_id: f.to.value });
-      for (const p of toHand) await store.updateProject(p.id, { assignee_id: f.to.value });
+      if (toHand.length) {
+        const effect = tr('The client portal will show a change of project contact for {refs}.', { refs: toHand.map((p) => p.ref).join(', ') });
+        if (!await confirmClientAction(effect) || !f.isConnected) return;
+      }
+      for (const t of open) await store.updateTask(t.id, { assignee_id: assignee });
+      for (const p of toHand) await store.updateProject(p.id, { assignee_id: assignee });
       toast(tr('Handed over.'));
-    } catch (err) { btn.disabled = false; toast(tr(err.message)); }
+    } catch (err) { toast(tr(err.message)); }
+    finally { btn.disabled = false; }
   });
 }
 

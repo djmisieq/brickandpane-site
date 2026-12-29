@@ -423,7 +423,11 @@ export function bindDetail(root, d, refresh) {
     }, () => store.moveProjectNote(pid, id, removedAt));
   }));
   const people = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').sort((a, b) => (b.role === 'client') - (a.role === 'client')).map((m) => m.user.full_name || m.user.email).concat(d.contactNames || []).filter((x, i, all) => x && all.indexOf(x) === i);
-  const bindRecord = (el) => $$('[data-record]', el).forEach((b) => b.addEventListener('click', () => askDecision({ what: b.dataset.record, kind: b.dataset.recordKind, id: b.dataset.recordId, title: b.dataset.recordTitle, people })));
+  const bindRecord = (el) => $$('[data-record]', el).forEach((b) => b.addEventListener('click', () => {
+    const { record: what, recordKind: kind, recordId: id, recordTitle: title } = b.dataset;
+    const visible = what === 'change' || (['document', 'handover'].includes(what) && !!d.documents.find((doc) => doc.id === id)?.visible_to_client);
+    askDecision({ what, kind, id, title, people, visible, origin: b });
+  }));
   // The handover record (BP-R4-20): what the client said about it, recorded by the team (0092).
   $$('[data-ho-doc]', root).forEach(async (box) => {
     if (!store.clientHandover) return;
@@ -479,21 +483,41 @@ export function bindDetail(root, d, refresh) {
   });
   $$('[data-member-role]', root).forEach((s) => s.addEventListener('change', async () => {
     const id = s.dataset.memberRole, role = s.value, member = d.members.find((m) => m.user_id === id);
-    if (!member || role === member.role) return;
-    if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || id, tr(MEMBER_ROLES[role]))) {
-      s.value = member.role;
-      return;
+    if (s.disabled || !member || role === member.role) return;
+    s.disabled = true;
+    try {
+      if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || member.user?.email || id, tr(MEMBER_ROLES[role]))) {
+        s.value = member.role;
+        return;
+      }
+      await store.setMemberRole(pid, id, role);
+      toast(tr('Role changed.'), { tone: 'ok' });
     }
-    try { await store.setMemberRole(pid, id, role); toast(tr('Role changed.'), { tone: 'ok' }); }
     catch (err) { s.value = member.role; toast(tr(err.message), { tone: 'error' }); }
+    finally { s.disabled = false; }
   }));
   $$('[data-member-del]', root).forEach((b) => b.addEventListener('click', async () => {
-    const { askText } = await import('./flows.js');
-    const ok = await askText(tr('Take {name} off this project?', { name: b.dataset.name || tr('this person') }), [], { text: false, note: tr('They lose access to the project at once. The history keeps who was on it.') });
-    if (!ok) return;
-    try { await store.removeMember(d.project.id, b.dataset.memberDel); toast(tr('Taken off the project.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    const id = b.dataset.memberDel, member = d.members.find((m) => m.user_id === id);
+    if (b.disabled || !member) return;
+    b.disabled = true;
+    try {
+      if (!await confirmPortal(b, tr('Remove this person’s access to the project in the portal.'), member.user?.full_name || member.user?.email || id)) return;
+      await store.removeMember(pid, id);
+      toast(tr('Taken off the project.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { b.disabled = false; }
   }));
-  $$('[data-invite-del]', root).forEach((b) => b.addEventListener('click', async () => { try { await store.cancelInvite(b.dataset.inviteDel); toast(tr('Invitation cancelled.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-invite-del]', root).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.inviteDel, invite = d.invites.find((i) => i.id === id);
+    if (b.disabled || !invite) return;
+    b.disabled = true;
+    try {
+      if (!await confirmPortal(b, tr('Cancel the invitation so this person will not gain access to the project when they register.'), invite.email)) return;
+      await store.cancelInvite(id);
+      toast(tr('Invitation cancelled.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { b.disabled = false; }
+  }));
   $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => {
     const id = b.dataset.inviteSend, invite = d.invites.find((i) => i.id === id);
     if (!invite || !await confirmPortal(b, tr('Send the project invitation by email.'), invite.email, tr(MEMBER_ROLES[invite.role]))) return;
@@ -522,9 +546,20 @@ export function bindDetail(root, d, refresh) {
       if (!x.paid_at && f.on.value > today) return invalid(f.on, tr('The date cannot be in the future.'));
       const btn = $('button[type="submit"]', f); if (btn.disabled) return; btn.disabled = true;
       try {
-        if (x.paid_at) await store.voidPayment(x.id, f.why.value.trim()); else await store.markPaid(x.id, { paid_on: f.on.value, note: f.note.value.trim() });
+        const payment = x.paid_at ? { reason: f.why.value.trim() } : { paid_on: f.on.value, note: f.note.value.trim() };
+        const snapshot = () => JSON.stringify([...new FormData(f)]);
+        const before = snapshot(), route = location.hash;
+        const effect = [
+          tr(x.paid_at ? 'The client will see this instalment as unpaid in the portal.' : 'The client will see this instalment as paid in the portal.'),
+          [d.project.ref, d.project.name].filter(Boolean).join(' · '),
+          `${tr(x.label)} · ${fmtGBP(x.amount)}`,
+          payment.paid_on && fmtDay(payment.paid_on),
+        ].filter(Boolean).join('\n');
+        if (!await confirmClientAction(effect) || !dlg.open || !b.isConnected || location.hash !== route || snapshot() !== before) return;
+        if (x.paid_at) await store.voidPayment(x.id, payment.reason); else await store.markPaid(x.id, payment);
         dlg.close(); toast(tr(x.paid_at ? 'Payment undone.' : 'Payment recorded.'), { tone: 'ok' });
-      } catch (err) { btn.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      finally { btn.disabled = false; }
     });
   }));
   const composer = $('[data-message]', root);

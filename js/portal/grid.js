@@ -225,7 +225,7 @@ export function grid(host, opt) {
     paint(); td(r, c)?.focus({ preventScroll: true });
   };
 
-  async function save(changes, what, { record = true } = {}) {
+  async function save(changes, what, { record = true, additional = 0 } = {}) {
     // Every way into a cell (typing, paste, Ctrl+D, Delete, undo) passes the same checks (audit 28.11.2026: a paste
     // skipped them and a probability of 150 went in).
     let refused = null;
@@ -234,6 +234,11 @@ export function grid(host, opt) {
       .filter((b) => b.value !== b.old && !(b.value == null && b.old === ''))
       .filter((b) => { const msg = invalid(b.col, b.row, b.value); if (!msg) return true; refused ||= msg; td(b.r, b.c)?.classList.add('is-error'); return false; });
     if (refused) toast(tr(refused), { tone: 'error' });
+    if (!batch.length && !additional) return;
+    if (opt.beforeSave) {
+      const table = tb(), hash = location.hash;
+      if (!await opt.beforeSave(batch, additional) || !table?.isConnected || hash !== location.hash) return false;
+    }
     if (!batch.length) return;
     batch.forEach((b) => { (st.pending[b.rowId] ||= {})[b.col.field] = b.value; });
     redrawCells(batch, 'is-saving');
@@ -260,11 +265,11 @@ export function grid(host, opt) {
   function redrawCells(batch, cls) {
     batch.forEach((b) => { const el = cellOf(b); if (!el) return; const row = rows.find((x) => opt.rowId(x) === b.rowId); el.innerHTML = b.col.href ? `<a href="${esc(b.col.href(row))}" tabindex="-1">${show(row, b.col)}</a>` : show(row, b.col); el.classList.toggle('is-saving', cls === 'is-saving'); });
   }
-  function undo() {
+  async function undo() {
     const last = st.undo.pop(); if (!last) { toast(tr('Nothing to undo.')); return; }
     const want = last.map((u) => ({ r: rows.findIndex((x) => opt.rowId(x) === u.rowId), c: cols.findIndex((x) => x.field === u.field), value: u.old })), ch = want.filter((x) => x.r >= 0 && x.c >= 0);
     if (ch.length < want.length) toast(tr('{n} cells are hidden by a filter or a column setting and were not restored.', { n: want.length - ch.length }), { tone: 'error' });
-    save(ch, 'restored', { record: false });
+    if (await save(ch, 'restored', { record: false }) === false) st.undo.push(last);
   }
 
   function edit(initial) {
@@ -348,7 +353,7 @@ export function grid(host, opt) {
     const data = parseTSV(e.clipboardData.getData('text/plain') || ''); if (!data.length) return;
     const { r0, r1, c0, c1 } = range(), single = data.length === 1 && data[0].length === 1, ch = []; let skipped = 0;
     // More rows than the grid: the caller may add them (e.g. openings pasted from an architect's schedule).
-    const adds = !single && opt.onAddRows && r0 + data.length > rows.length;
+    const adds = !single && opt.prepareAddRows && r0 + data.length > rows.length;
     if (adds && Object.keys(st.filters).length) toast(tr('Clear the filters to add rows from a paste: some rows are hidden.'), { tone: 'error' });
     const toAdd = adds && !Object.keys(st.filters).length ? [data.slice(rows.length - r0), cols.slice(c0)] : null;
     const h = single ? r1 - r0 + 1 : data.length, w = single ? c1 - c0 + 1 : Math.max(...data.map((x) => x.length));
@@ -359,8 +364,9 @@ export function grid(host, opt) {
     }
     if (!single && ((!adds && r0 + data.length > rows.length) || c0 + w > cols.length)) toast(tr('Part of the paste did not fit the table and was left out.'), { tone: 'error' });
     if (!ch.length && skipped && !toAdd) { toast(tr('Nothing pasted: the values do not fit these cells.'), { tone: 'error' }); return; }
-    await save(ch, skipped ? 'pasted (some skipped)' : 'pasted');
-    if (toAdd) opt.onAddRows(...toAdd); // after the cells, so its message is the one left on screen
+    const extra = toAdd && opt.prepareAddRows(...toAdd);
+    if (await save(ch, skipped ? 'pasted (some skipped)' : 'pasted', { additional: extra?.count }) === false) return;
+    if (extra) await extra.run(); // after the cells, so its message is the one left on screen
   }
   function onCopy(e) {
     if (editor || !inCell() || !rows.length) return;
