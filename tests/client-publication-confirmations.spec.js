@@ -62,6 +62,7 @@ test('estimate shares its PDF and creates its schedule after the second confirma
   const action = page.locator('[data-act="send-go"]');
   const before = await read();
   await action.click();
+  await expect(page.locator('[data-client-confirm]')).toContainText('If the quotation advances the project, the new stage will also appear in the portal.');
   await review(page, 'payment schedule', read, { cancel: true });
   expect(await read()).toEqual(before);
   await expect(page.locator('#q-send-sure')).toBeChecked();

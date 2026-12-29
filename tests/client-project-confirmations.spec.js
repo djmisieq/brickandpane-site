@@ -112,6 +112,25 @@ test('a visible upload, visibility changes and deletion apply only after both co
   expect((await read()).visible).toBe(false);
 });
 
+test('a team-only quotation upload warns about a possible change in the portal stage', async ({ page }) => {
+  await page.locator('[data-quick="doc"]').click();
+  const form = page.locator('[data-doc]');
+  const title = 'Synthetic private quotation';
+  await form.locator('#ctl-file').setInputFiles({ name: 'estimate.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+  await form.locator('#ctl-title').fill(title);
+  await form.locator('[name=kind]').selectOption('quote');
+  await form.locator('[name=amount]').fill('1200');
+  await form.locator('[name=visible]').uncheck();
+  const stored = async () => (await demo(page)).documents.find((doc) => doc.title === title)?.visible_to_client;
+  const submit = form.locator('button[type="submit"]');
+  await submit.click();
+  await review(page, 'the new stage will also appear in the portal', { cancel: true });
+  expect(await stored()).toBeUndefined();
+  await submit.click();
+  await review(page, 'the new stage will also appear in the portal');
+  await expect.poll(stored).toBe(false);
+});
+
 test('withdrawal shows the portal effect, stage and payment removal while keeping the reason private', async ({ page }) => {
   const pid = await projectId(page);
   await page.evaluate(async (id) => {
