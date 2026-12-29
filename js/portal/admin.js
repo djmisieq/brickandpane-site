@@ -170,7 +170,7 @@ async function drawInto(app, fromStore) {
     else if (r.name === 'my') await myWorkView(app, viewSwitch('my', await listRequests()), user);
     else if (r.name === 'calendar') await calendarView(app, viewSwitch('calendar', await listRequests()), user);
     else if (r.name === 'site') await siteView(app, user);
-    else if (r.name === 'handover' && r.id) await handoverView(app, r.id, user);
+    else if (r.name === 'handover' && r.id) { if (await handoverView(app, r.id, user, holdRedraw) === false) return; }
     else if (r.name === 'playbook') await playbookView(app, viewSwitch('', await listRequests()));
     else if (r.name === 'automations') await automationsView(app);
     else if (r.name === 'inbox') await inboxView(app);

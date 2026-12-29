@@ -74,9 +74,10 @@ const loadPdfLib = () => (pdfLib ||= new Promise((ok, fail) => {
   s.onload = () => ok(window.html2pdf); s.onerror = () => { pdfLib = null; fail(new Error('pdf')); }; document.head.append(s);
 }));
 
-export async function handoverView(app, pid, user) {
+export async function handoverView(app, pid, user, holdRedraw) {
   const d = await store.getProject(pid);
   const p = d.project, ops = d.openings || [], past = store.listHandovers ? await store.listHandovers(pid).catch(() => []) : [];
+  if (holdRedraw?.()) return false;
   document.title = `${tr('Handover record')} · ${p.ref} | CRM`;
   const opOpts = `<option value="">${tr('Whole job')}</option>${ops.map((o) => `<option value="${esc(o.ref)}">${esc(o.ref)}</option>`).join('')}`;
   const snagRow = () => `<li class="ho-snag"><select name="snag_op" aria-label="${esc(tr('Opening'))}">${opOpts}</select><input name="snag_t" maxlength="300" enterkeyhint="done" placeholder="${esc(tr('e.g. Scratch on the outer pane'))}" aria-label="${esc(tr('Snag'))}"><button type="button" class="q-icon" data-snag-del aria-label="${esc(tr('Remove'))}">×</button></li>`;

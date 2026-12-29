@@ -31,6 +31,8 @@ test('documents: the client sees it or not, a document goes with a way back, a q
 });
 
 test('projects: archive and restore, duplicate with the openings, delete only with the reference typed', async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => { window.manualClientDelivery = true; });
   await open(page);
   // Open the More menu for sure (a redraw may have closed it), then the action.
   const menu = (k) => expect(async () => { await page.locator('details.ph-more').first().evaluate((d) => { d.open = true; }); await page.locator(`[data-life="${k}"]`).click({ timeout: 2000 }); }).toPass({ timeout: 15000 });
@@ -51,9 +53,16 @@ test('projects: archive and restore, duplicate with the openings, delete only wi
   await page.locator('dialog.ask-text input').fill('BP-0000-0000');
   await page.locator('dialog.ask-text button[type="submit"]').click();
   await expect(page.locator('.toast').last()).toContainText('Type the reference');
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
   await menu('delete');
   await page.locator('dialog.ask-text input').fill(ref);
   await page.locator('dialog.ask-text button[type="submit"]').click();
+  const approval = page.locator('[data-client-confirm]');
+  await expect(approval).toContainText(ref);
+  await approval.locator('[data-client-next]').click();
+  await expect(approval).toHaveAttribute('data-client-confirm', '2');
+  await expect(page.locator('h1')).toContainText('(copy)');
+  await approval.locator('[data-client-next]').click();
   await expect(page.locator('.toast').last()).toContainText('Project deleted');
 });
 
