@@ -690,6 +690,7 @@ export async function projectView(app, id, ctx) {
       if (location.hash !== hash) return;
       if (!latest || latest.title !== doc.title) throw new Error('Document status changed. Refresh the project.');
       if (latest.visible_to_client !== visible) await store.updateDocument(doc.id, { visible_to_client: visible });
+      doc.visible_to_client = visible;
       c.checked = visible;
       toast(tr(visible ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
