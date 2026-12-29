@@ -875,11 +875,7 @@ export async function projectView(app, id, ctx) {
     const fields = $$('input, select, button[type="submit"]', f);
     fields.forEach((field) => { field.disabled = true; });
     try {
-      const effect = [
-        meta.visible && tr('“{title}” will be available in the client portal and project members will receive a portal notification.', { title: meta.title || file.name }),
-        meta.kind === 'quote' && Number(meta.amount) > 0 && tr('If the quotation advances the project, the new stage will also appear in the portal.'),
-      ].filter(Boolean).join('\n');
-      if (effect && !await confirmProjectChange(effect, f)) return;
+      if (meta.visible && !await confirmProjectChange(tr('“{title}” will be available in the client portal and project members will receive a portal notification.', { title: meta.title || file.name }), f)) return;
       btn.textContent = tr('Uploading…');
       await store.uploadFiles(id, [file], meta);
       f.reset(); f.onchange();
