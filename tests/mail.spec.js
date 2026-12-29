@@ -172,7 +172,7 @@ test('mail client: reply all, recipients from the CRM, a project’s documents, 
   await c.locator('[data-mx-review]').click();
   const rv = page.locator('[data-mx-review-step]');
   await expect(rv.locator('.mx-rv-files li')).toHaveCount(4);
-  await expect(rv.locator('.mx-warn')).toContainText('Over 10 MB');
+  await expect(rv.locator('.mx-warn', { hasText: 'Over 10 MB' })).toBeVisible();
   await expect(rv).toContainText('Hartley Road');
 });
 

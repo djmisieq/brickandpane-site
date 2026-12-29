@@ -59,7 +59,8 @@ export function taskSheet(from, t, o) {
     b.disabled = true;
     try {
       const id = await store.addTask({ title: title.value.trim(), due_on: f.due_on.value || null, assignee_id: f.assignee_id.value || null, note: noteOf(t), project_id: ps.length > 1 ? f.project.value || null : ps[0]?.id || null });
-      d.close(); toast(tr('Task added.'), { tone: 'ok', undo: id && undoOf(() => store.deleteTask(id)) });
+      d.close();
+      if (id) toast(tr('Task added.'), { tone: 'ok', undo: undoOf(() => store.deleteTask(id)) });
     } catch (err) { b.disabled = false; failed(err); }
   });
 }

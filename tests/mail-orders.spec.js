@@ -83,6 +83,24 @@ test('mail order: Purchases shows the email, and confirms or marks delivery with
   const c = await saved(page, 'o-0'); expect(c.confirmed_on && c.shipped_on).toBeTruthy(); expect(c.eta || null).toBe(null);
 });
 
+test('a supplier delivery date stays with the project team', async ({ page }) => {
+  test.slow();
+  const date = '2027-02-10';
+  const pid = await start(page, [], { hash: '#/p/{pid}?tab=money', costs: [{ po_number: 'PO-2026-0110', eta: date }] });
+  const details = () => page.evaluate(([key, id]) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    return { delivery: data.projects.find((project) => project.id === id).delivery_at, notifications: data.notifications.length, mail: data.mail.length };
+  }, [KEY, pid]);
+  const before = await details();
+  await page.getByRole('button', { name: 'Set the project delivery date' }).click();
+  await expect(page.locator('.toast')).toContainText('saved for the team');
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
+  const after = await details();
+  expect(after.delivery.slice(0, 10)).toBe(date);
+  expect(after.notifications).toBe(before.notifications);
+  expect(after.mail).toBe(before.mail);
+});
+
 test('mail order: the two rules make one task each, and not next to the email queue', async ({ page }) => {
   const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   await start(page, [{ h: 24 * 12, out: true, who: 'jan@okna.test', subject: 'Order PO-2026-0105' }], { contacts: okna, hash: '#/automations',

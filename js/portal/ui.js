@@ -404,15 +404,17 @@ const composerDrafts = new Map();
 export function bindDetail(root, d, refresh) {
   const pid = d.project.id;
   // A live refresh may replace the whole panel while the dialog is open.
-  const confirmPortal = async (control, ...lines) => {
+  const confirmPortal = async (control, summary, ...details) => {
     const snapshot = () => control.tagName === 'FORM' ? JSON.stringify([...new FormData(control)]) : control.value;
     const before = snapshot(), route = location.hash;
-    const effect = [...lines, [d.project.ref, d.project.name].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+    const project = [d.project.ref, d.project.name].filter(Boolean).join(' · ');
+    const effect = [summary, project, ...details].filter(Boolean).join('\n');
     return await confirmClientAction(effect) && control.isConnected && root.contains(control)
       && d.project.id === pid && location.hash === route && snapshot() === before;
   };
   const confirmDecision = (el, id, decision, comment) => confirmPortal(el,
     tr('All project members can see this decision and comment in the portal.'),
+    tr('Project members will receive a notification in the portal.'),
     d.changes?.find((x) => x.id === id)?.title, tr(CHANGE_STATUS[decision]), comment);
   $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => refresh(b.dataset.tab)));
   $$('[data-remove-note]', root).forEach((b) => b.addEventListener('click', () => {
@@ -466,35 +468,39 @@ export function bindDetail(root, d, refresh) {
     if (!f.title.value.trim()) return invalid(f.title, tr('Say what should change.'));
     if (f.impact && !f.impact.value.trim()) return invalid(f.impact, tr('Say what it does to U-value, security, weather, cost and programme.'));
     const change = { title: f.title.value.trim(), description: f.description.value.trim(), impact: f.impact?.value.trim() || '' };
-    if (f.impact && !await confirmPortal(f, tr('All project members can see this proposed change in the portal.'), change.title, change.description, change.impact)) return;
+    if (f.impact && !await confirmPortal(f, tr('All project members can see this proposed change in the portal.'),
+      tr('Project members will receive a notification in the portal.'), change.title, change.description, change.impact)) return;
     try { await store.raiseChange(pid, change); f.reset(); toast(tr('Sent.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   $('[data-invite]', root)?.addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.currentTarget;
+    e.preventDefault(); const f = e.currentTarget, button = $('button[type="submit"]', f);
+    if (button.disabled) return;
     const email = f.email.value.trim(), role = f.role.value, send = !!f.mail?.checked;
-    if (!await confirmPortal(f, tr('Grant project access now or when this person registers.'), email, tr(MEMBER_ROLES[role]),
-      send && tr('Email an invitation if this person has no account.'))) return;
+    button.disabled = true;
     try {
+      if (!await confirmPortal(f, tr('Grant project access now or when this person registers.'), email, tr(MEMBER_ROLES[role]),
+        tr('If this person already has an account, they will receive a notification in the portal.'),
+        send && tr('Email an invitation if this person has no account.'))) return;
       const r = await store.inviteMember(pid, email, role);
-      let sent = false;
-      if (r !== 'added' && send && store.sendInviteEmail) { await store.sendInviteEmail(pid, email); sent = true; }
-      f.reset(); toast(tr(r === 'added' ? 'Added to the project. They have been told in the portal.' : sent ? 'Invitation emailed. They join when they create an account with that email.' : 'Invitation saved, no email sent. They’ll join when they create an account with that email.'), { tone: 'ok' });
+      const emailRequested = r !== 'added' && send && !!store.sendInviteEmail;
+      if (emailRequested) await store.sendInviteEmail(pid, email);
+      f.reset(); toast(tr(r === 'added' ? 'Added to the project. They have been told in the portal.' : emailRequested ? 'The invitation is on its way.' : 'Invitation saved, no email sent. They’ll join when they create an account with that email.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { button.disabled = false; }
   });
   $$('[data-member-role]', root).forEach((s) => s.addEventListener('change', async () => {
     const id = s.dataset.memberRole, role = s.value, member = d.members.find((m) => m.user_id === id);
     if (s.disabled || !member || role === member.role) return;
+    let savedRole = member.role;
+    s.value = savedRole;
     s.disabled = true;
     try {
-      if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || member.user?.email || id, tr(MEMBER_ROLES[role]))) {
-        s.value = member.role;
-        return;
-      }
+      if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || member.user?.email || id, tr(MEMBER_ROLES[role]))) return;
       await store.setMemberRole(pid, id, role);
+      savedRole = role;
       toast(tr('Role changed.'), { tone: 'ok' });
-    }
-    catch (err) { s.value = member.role; toast(tr(err.message), { tone: 'error' }); }
-    finally { s.disabled = false; }
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { s.value = savedRole; s.disabled = false; }
   }));
   $$('[data-member-del]', root).forEach((b) => b.addEventListener('click', async () => {
     const id = b.dataset.memberDel, member = d.members.find((m) => m.user_id === id);
@@ -520,10 +526,14 @@ export function bindDetail(root, d, refresh) {
   }));
   $$('[data-invite-send]', root).forEach((b) => b.addEventListener('click', async () => {
     const id = b.dataset.inviteSend, invite = d.invites.find((i) => i.id === id);
-    if (!invite || !await confirmPortal(b, tr('Send the project invitation by email.'), invite.email, tr(MEMBER_ROLES[invite.role]))) return;
+    if (b.disabled || !invite) return;
     b.disabled = true;
-    try { await store.sendInviteEmailById(id); toast(tr('The invitation is on its way.'), { tone: 'ok' }); }
-    catch (err) { b.disabled = false; toast(tr(err.message), { tone: 'error' }); }
+    try {
+      if (!await confirmPortal(b, tr('Send the project invitation by email.'), invite.email, tr(MEMBER_ROLES[invite.role]))) return;
+      await store.sendInviteEmailById(id);
+      toast(tr('The invitation is on its way.'), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { b.disabled = false; }
   }));
   // Money in (0055): the date the money arrived is entered by a person; undoing a payment needs a reason.
   $$('[data-paid]', root).forEach((b) => b.addEventListener('click', async () => {
@@ -603,15 +613,25 @@ export function bindDetail(root, d, refresh) {
     const btn = $('button[type=submit]', f); if (btn?.disabled) return; const label = btn?.textContent; if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = tr('Sending…'); }
     try {
       const sentMode = internal ? 'internal' : 'client';
-      if (staffComposer && !internal && !await confirmPortal(f, tr('All project members can read this message in the portal.'), body)) return;
+      const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff');
+      if (staffComposer && !internal) {
+        const recipients = clients.map(({ user }) => [user.full_name, user.email].filter(Boolean).join(' · ')).filter(Boolean);
+        if (!await confirmPortal(f, tr('All project members can read this message in the portal.'),
+          tr('Project members will receive a notification in the portal.'),
+          recipients.length && tr('Portal recipients: {recipients}.', { recipients: recipients.join(', ') }), body)) return;
+      }
       const id = await store.addMessage(pid, body, internal);
       // A new draft may already be underway while the save completes.
       if (draft[sentMode].trim() === body) draft[sentMode] = '';
       if (f.dataset.mode === sentMode && f.body.value.trim() === body) f.body.value = '';
       composerDrafts.set(d.project.id, draft);
-      const clients = (d.members || []).filter((m) => m.user && m.user.role !== 'staff').map((m) => m.user.full_name || m.user.email).filter(Boolean);
+      if (id === null) {
+        toast(tr(internal ? 'Note queued on this device. The team will see it when the connection is back.' : 'Message queued on this device. It will be sent when the connection is back.'));
+        return;
+      }
+      const clientNames = clients.map((m) => m.user.full_name || m.user.email).filter(Boolean);
       const staffSide = !!$('input[name="mode"]', f) || d.viewer === 'staff';
-      toast(internal ? tr('Internal note saved. Only the team sees it.') : staffSide ? (clients.length ? tr('Sent to: {who}.', { who: clients.join(', ') }) : tr('Saved: the client sees it once they have an account.')) : tr('Sent to: {who}.', { who: d.project.assignee?.full_name || 'Brick & Pane' }), { tone: 'ok', undo: internal && id ? undoAddedNote(d.project.id, id) : null });
+      toast(internal ? tr('Internal note saved. Only the team sees it.') : staffSide ? (clientNames.length ? tr('Sent to: {who}.', { who: clientNames.join(', ') }) : tr('Saved: the client sees it once they have an account.')) : tr('Sent to: {who}.', { who: d.project.assignee?.full_name || 'Brick & Pane' }), { tone: 'ok', undo: internal && id ? undoAddedNote(d.project.id, id) : null });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
     finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (label && (f.dataset.mode === 'internal') === internal) btn.textContent = label; } }
   });

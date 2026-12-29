@@ -71,3 +71,49 @@ test('project access and a later invitation email are separate reviewed actions'
   await invite.locator('[data-invite-send]').click();
   await review(page, address, true);
 });
+
+test('the access review explains when a portal notification or invitation email goes out', async ({ page }) => {
+  await page.locator('[data-tab="overview"]').click();
+  await page.fill('#inv-email', 'invitation@example.test');
+  await page.locator('[data-invite] input[name="mail"]').check();
+  await page.locator('[data-invite] button').click();
+  const dialog = page.locator('[data-client-confirm]');
+  const checkChannels = async () => {
+    await expect(dialog).toContainText('If this person already has an account, they will receive a notification in the portal.');
+    await expect(dialog).toContainText('Email an invitation if this person has no account.');
+  };
+  await checkChannels();
+  await dialog.locator('[data-client-next]').click();
+  await checkChannels();
+  await expect(page.locator('.team li', { hasText: 'invitation@example.test' })).toHaveCount(0);
+  await dialog.locator('[data-client-next]').click();
+  await expect(page.locator('.toast').last()).toContainText('The invitation is on its way.');
+});
+
+test('a queued portal message shows a pending receipt until it reaches the portal', async ({ page }) => {
+  await page.locator('[data-tab="messages"]').click();
+  await page.locator('.composer-mode input[value="client"]').check();
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    const add = store.addMessage.bind(store);
+    store.addMessage = async (...args) => {
+      window.retryPortalMessage = () => add(...args);
+      return null;
+    };
+  });
+  const body = 'Synthetic queued portal message';
+  await page.fill('#msg-body', body);
+  await page.locator('[data-message] button[type="submit"]').click();
+  const dialog = page.locator('[data-client-confirm]');
+  await expect(dialog).toContainText('Project members will receive a notification in the portal.');
+  await expect(dialog).toContainText(body);
+  await expect(dialog).toContainText('Portal recipients:');
+  await dialog.locator('[data-client-next]').click();
+  expect(await page.evaluate(() => typeof window.retryPortalMessage)).toBe('undefined');
+  await dialog.locator('[data-client-next]').click();
+  await expect(page.locator('.toast').last()).toContainText('Message queued on this device.');
+  await expect(page.locator('#msg-body')).toHaveValue('');
+  await expect(page.locator('.thread')).not.toContainText(body);
+  await page.evaluate(() => window.retryPortalMessage());
+  await expect(page.locator('.thread .msg-body', { hasText: body })).toHaveCount(1);
+});

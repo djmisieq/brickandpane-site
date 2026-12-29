@@ -1523,6 +1523,7 @@ async function sendGo(q, redraw) {
     const project = projectsList.find((p) => p.id === pid);
     const effect = [
       tr('This publishes estimate {reference} in the client portal and may change its payment schedule.', { reference: q.reference }),
+      tr('Project members will receive a notification in the portal.'),
       project && [project.ref, project.name].filter(Boolean).join(' · '),
       file.name,
     ].filter(Boolean).join('\n');

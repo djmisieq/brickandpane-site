@@ -10,14 +10,15 @@ const conversation = (page) => page.locator('.mx-row', { hasText: SUBJECT });
 const confirm = (page) => page.locator('dialog[data-client-confirm]');
 const snapshot = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEY);
 
-async function seed(page, { project = false, quote = false } = {}) {
-  await page.goto('/admin.html#/mail');
-  await page.locator('[data-demo-login="staff"]').click();
-  await expect(page.locator('[data-mx]')).toBeVisible();
-  const projectId = await page.evaluate(({ key, sender, subject, project, quote }) => {
+async function seed(page, { project = false, quote = false, knownClient = false } = {}) {
+  await page.goto('/robots.txt');
+  const projectId = await page.evaluate(async ({ key, sender, subject, project, quote, knownClient }) => {
+    const { store } = await import('/js/portal/store-demo.js');
+    await store.demoLogin('staff');
     const s = JSON.parse(localStorage.getItem(key)), existing = s.projects[0], now = new Date().toISOString();
     s.mailQueueFrom = new Date(Date.now() - 86400000).toISOString();
     s.mailContacts = [];
+    if (knownClient) s.users.push({ ...s.users.find((u) => u.role !== 'staff'), id: 'u-test-client', email: sender });
     s.mail = [{
       id: 'm-consent', account: 'contact@brickandpane.co.uk', folder: 'INBOX', direction: 'in', from_addr: sender,
       from_name: 'Test Client', to_addrs: ['contact@brickandpane.co.uk'], cc_addrs: [], subject, body_text: 'Test message.',
@@ -33,8 +34,8 @@ async function seed(page, { project = false, quote = false } = {}) {
     }
     localStorage.setItem(key, JSON.stringify(s));
     return existing.id;
-  }, { key: KEY, sender: SENDER, subject: SUBJECT, project, quote });
-  await page.reload();
+  }, { key: KEY, sender: SENDER, subject: SUBJECT, project, quote, knownClient });
+  await page.goto('/admin.html#/mail');
   await expect(conversation(page)).toBeVisible();
   return projectId;
 }
@@ -114,7 +115,7 @@ test('sorter keeps selections when cancelled and protects Undo inside and outsid
   expect(pid).toBeTruthy();
 
   await sorter.locator('[data-sm="undo"]').click();
-  await expect(confirm(page)).toContainText('pending portal invitations');
+  await expect(confirm(page)).toContainText(`original portal invitation if it is still pending for ${SENDER}`);
   await firstStep(page);
   await decide(page, false);
   await expect(sorter.locator('[data-sm="undo"]')).toBeVisible();
@@ -123,7 +124,7 @@ test('sorter keeps selections when cancelled and protects Undo inside and outsid
   await sorter.locator('[data-sm="close"]').click();
   const undo = page.locator('.toast.is-on button', { hasText: 'Undo' });
   await undo.click();
-  await expect(confirm(page)).toContainText('pending portal invitations');
+  await expect(confirm(page)).toContainText(`original portal invitation if it is still pending for ${SENDER}`);
   await firstStep(page);
   await decide(page, false);
   expect((await snapshot(page)).mail[0].project_id).toBe(pid);
@@ -135,6 +136,51 @@ test('sorter keeps selections when cancelled and protects Undo inside and outsid
   expect(state.mail[0].project_id).toBeNull();
   expect(state.invites.some((i) => i.project_id === pid)).toBe(false);
   expect(state.projects.find((p) => p.id === pid).archived_at).toBeTruthy();
+});
+
+async function startFromSorter(page, options) {
+  await seed(page, options);
+  await page.locator('[data-mx-queue="loose"]').click();
+  await page.locator('#mx-sort-open').click();
+  const sorter = page.locator('dialog.sm');
+  await sorter.locator('[data-sm="start"]').click();
+  await page.locator('#sm-new').press('Enter');
+  await firstStep(page);
+  await decide(page, true);
+  await expect(sorter.locator('.sm-said')).toContainText('started from 1 conversation');
+  const state = await snapshot(page);
+  return { sorter, project: state.projects.find((p) => p.id === state.mail[0].project_id) };
+}
+
+test('sorter keeps a project open for a registered client and offers a link to the project', async ({ page }) => {
+  const { sorter, project } = await startFromSorter(page, { knownClient: true });
+  await sorter.locator('[data-sm="undo"]').click();
+  await expect(sorter.locator('.sm-said')).toContainText(`Project ${project.ref} has been used or its portal access has changed.`);
+  await expect(confirm(page)).toHaveCount(0);
+  const state = await snapshot(page);
+  expect(state.mail[0].project_id).toBe(project.id);
+  expect(state.projects.find((p) => p.id === project.id).archived_at).toBeFalsy();
+  expect(state.members.some((m) => m.project_id === project.id && m.user_id === project.owner_id)).toBe(true);
+  await sorter.getByRole('link', { name: 'Open project' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}`));
+  await expect(sorter).toHaveCount(0);
+});
+
+test('sorter checks for additional invitations again before it undoes a new project', async ({ page }) => {
+  const { sorter, project } = await startFromSorter(page);
+  await sorter.locator('[data-sm="undo"]').click();
+  await firstStep(page);
+  await page.evaluate(([key, pid]) => {
+    const state = JSON.parse(localStorage.getItem(key));
+    state.invites.push({ id: 'later-invite', project_id: pid, email: 'colleague@example.test', role: 'architect', created_at: new Date().toISOString() });
+    localStorage.setItem(key, JSON.stringify(state));
+  }, [KEY, project.id]);
+  await decide(page, true);
+  await expect(sorter.locator('.sm-said')).toContainText(`Project ${project.ref} has been used or its portal access has changed.`);
+  const state = await snapshot(page);
+  expect(state.invites.filter((i) => i.project_id === project.id).map((i) => i.email)).toEqual([SENDER, 'colleague@example.test']);
+  expect(state.projects.find((p) => p.id === project.id).archived_at).toBeFalsy();
+  expect(state.mail[0].project_id).toBe(project.id);
 });
 
 test('changing the contact from the mail panel and undoing it each require confirmation', async ({ page }) => {

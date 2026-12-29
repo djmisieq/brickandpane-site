@@ -19,7 +19,9 @@ function serve({ emails, projects, filed }) {
   const threadOf = (m) => m.thread_id || `t-${m.id}`;
   let uid = me, tell = () => {}; const heard = [];
   const fake = window.fake = { tables, log, on: null, offline: false, drop, session: true, authError: null,
-    say(table) { heard.filter((h) => h.table === table).forEach((h) => h.cb({})); }, signOut() { fake.session = false; tell('SIGNED_OUT', null); } };
+    say(table) { heard.filter((h) => h.table === table).forEach((h) => h.cb({})); },
+    signInAs(id) { uid = id; fake.session = true; tell('SIGNED_IN', session()); },
+    signOut() { fake.session = false; tell('SIGNED_OUT', null); } };
   const answer = async (what, work) => {
     log.push(what);
     const said = fake.on ? await fake.on(what) : null;
@@ -30,11 +32,19 @@ function serve({ emails, projects, filed }) {
     return said?.lost ? { data: null, error: drop, count: null } : out; // the server did it, the answer never came back
   };
   const from = (name) => {
-    let op = 'select', values = null, one = 0, opt = {}, back = false, max = 1e9, first = 0; const tests = [], q = {};
+    let op = 'select', values = null, one = 0, opt = {}, ignoreDuplicates = false, back = false, max = 1e9, first = 0; const tests = [], q = {};
     const run = () => answer({ kind: op, name, values, ids: tests.ids || null }, () => {
       const all = (tables[name] ||= []), hit = all.filter((r) => tests.every((t) => t(r)));
       let rows = hit;
-      if (op === 'insert' || op === 'upsert') { rows = [].concat(values).map((v) => ({ id: `${name}-${all.length + 1}`, created_at: new Date().toISOString(), ...v })); all.push(...rows); }
+      if (op === 'insert' || op === 'upsert') {
+        rows = [];
+        for (const value of [].concat(values)) {
+          if (ignoreDuplicates && all.some((row) => row.id === value.id)) continue;
+          const row = { id: `${name}-${all.length + 1}`, created_at: new Date().toISOString(), ...(name === 'tasks' ? { created_by: uid } : {}), ...value };
+          rows.push(row);
+          all.push(row);
+        }
+      }
       if (op === 'update') hit.forEach((r) => Object.assign(r, values));
       if (op === 'delete') tables[name] = all.filter((r) => !hit.includes(r));
       if (op !== 'select' && !back) return { data: null, error: null, count: null };
@@ -45,7 +55,7 @@ function serve({ emails, projects, filed }) {
     const where = (f) => { tests.push(f); return q; };
     Object.assign(q, {
       select(_, o = {}) { if (op !== 'select') back = true; opt = o; return q; },
-      insert(v) { op = 'insert'; values = v; return q; }, upsert(v) { op = 'upsert'; values = v; return q; }, update(v) { op = 'update'; values = v; return q; }, delete() { op = 'delete'; return q; },
+      insert(v) { op = 'insert'; values = v; return q; }, upsert(v, options = {}) { op = 'upsert'; values = v; ignoreDuplicates = !!options.ignoreDuplicates; return q; }, update(v) { op = 'update'; values = v; return q; }, delete() { op = 'delete'; return q; },
       eq: (k, v) => where((r) => r[k] === v || r[k] === undefined), neq: (k, v) => where((r) => r[k] !== v),
       in: (k, v) => { if (k === 'id') tests.ids = v; return where((r) => v.includes(r[k])); }, is: (k, v) => where((r) => (r[k] ?? null) === v),
       limit(n) { max = n; return q; }, range(a, b) { first = a; max = b - a + 1; return q; }, maybeSingle() { one = 1; return q; }, single() { one = 2; return q; },

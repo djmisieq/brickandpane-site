@@ -143,30 +143,40 @@ export function bindProjectFields(root, pid, custom = {}) {
 export function watchOnline() {
   // The bar shows only when the server really cannot be reached (feedback BP-MAIL-03, 29.11.2026: Chrome on Windows
   // said "offline" with a working connection, so the bar stood over a CRM that saved fine). navigator.onLine and the
-  // offline event only start a check; while the bar is up the check repeats until the server answers.
-  // The words are on the page only while the bar shows (BP-K-20: a hidden bar still read "You are offline" to a screen
-  // reader and to the page text).
+  // offline event start a check. A write can be queued even when the connectivity check succeeds.
   const bar = document.createElement('div'); bar.className = 'offline-bar'; bar.setAttribute('role', 'status'); bar.hidden = true;
   document.body.prepend(bar);
   const text = tr('You are offline. What you see may be out of date and changes will not save until the connection is back.');
-  const show = () => { const n = store.queued ? store.queued() : 0; bar.textContent = n ? `${text} ${tr('{n} change(s) wait on this device.', { n })}` : text; };
-  let timer = null;
-  const check = async () => {
-    clearTimeout(timer);
-    const up = store.ping ? await store.ping() : navigator.onLine !== false;
-    if (up) {
-      if (!bar.hidden) { bar.hidden = true; bar.textContent = ''; toast(tr('Back online.'), { tone: 'ok' }); store.flushQueue?.(); }
-      return;
-    }
-    bar.hidden = false; show(); timer = setTimeout(check, 15000);
+  let timer = null, checking = false, unreachable = false;
+  const pending = () => store.queued?.() || 0;
+  const show = () => {
+    const n = pending();
+    bar.textContent = [unreachable && text, n && tr('{n} change(s) wait on this device.', { n })].filter(Boolean).join(' ');
+    bar.hidden = !unreachable && !n;
   };
-  if (navigator.onLine === false) check();
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    clearTimeout(timer);
+    try {
+      const up = store.ping ? await store.ping() : navigator.onLine !== false;
+      if (up && unreachable) toast(tr('Back online.'), { tone: 'ok' });
+      unreachable = !up;
+      show();
+      if (up && pending()) await store.flushQueue?.();
+    } finally {
+      checking = false;
+      show();
+      if (unreachable || pending()) timer = setTimeout(check, 15000);
+    }
+  };
+  if (navigator.onLine === false || pending()) check();
   addEventListener('offline', check);
   addEventListener('online', check);
   // Queued changes (store-supabase.js): say when they are kept, sent, or could not be saved.
   addEventListener('bp-queue', (e) => {
     show();
-    if (!e.detail) { check(); toast(tr('No connection: kept on this device, sent when you are back online.')); return; }
+    if (!e.detail) { check(); return; }
     if (e.detail.failed) toast(tr('{n} change(s) made offline could not be saved. Check them and try again.', { n: e.detail.failed }), { tone: 'error' });
     else if (e.detail.sent) toast(tr('{n} change(s) made offline are saved.', { n: e.detail.sent }), { tone: 'ok' });
   });

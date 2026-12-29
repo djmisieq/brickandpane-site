@@ -22,7 +22,11 @@ export const finished = (t, said, on = false) => { done = { id: t.id, said, on, 
 // Was this conversation left behind by going on from it? Then its Undo brings it back on the screen.
 export const wentFrom = (id) => !!note?.went && note.from.id === id;
 // The one Undo of an open conversation: everything back, said in one word, and the conversation on the screen again.
-export const undoing = (id, open) => (run) => () => Promise.resolve().then(run).then(() => { toast(tr('Undone.'), { tone: 'ok' }); if (open && wentFrom(id) && $('[data-mx]')) open(id); }).catch((err) => toast(tr(err.message), { tone: 'error' }));
+export const undoing = (id, open) => (run) => () => Promise.resolve().then(run).then((result) => {
+  if (result === null) return;
+  toast(tr('Undone.'), { tone: 'ok' });
+  if (open && wentFrom(id) && $('[data-mx]')) open(id);
+}).catch((err) => toast(tr(err.message), { tone: 'error' }));
 
 const next = (id, shown) => {
   const at = walk.ids.indexOf(id), there = new Set(shown.map((t) => t.id));

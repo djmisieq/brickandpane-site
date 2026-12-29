@@ -3105,6 +3105,36 @@ test('estimate media: original images can only be uploaded and read by staff', a
 });
 
 MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261228014856_mail_file_conversation.sql', import.meta.url), 'utf8'));
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20261229143929_task_retry_ids.sql', import.meta.url), 'utf8'));
+
+test('retry IDs preserve a single task and portal message and keep the original access rules', async () => {
+  const { db, as, fails } = await setup();
+  try {
+    const { id: pid } = (await db.query("insert into public.projects (name, owner_id) values ('Retry test', $1) returning id", [A])).rows[0];
+    const task = 'a1111111-1111-4111-8111-111111111111';
+    const message = 'a2222222-2222-4222-8222-222222222222';
+    const saveTask = 'insert into public.tasks (id, project_id, title) values ($1, $2, $3) on conflict (id) do nothing returning id';
+    const saveMessage = 'insert into public.messages (id, project_id, author_id, body, internal) values ($1, $2, $3, $4, $5) on conflict (id) do nothing returning id';
+    await as(A);
+    await fails(saveTask, [task, pid, 'No client tasks']);
+    await fails(saveMessage, [message, pid, S, 'Cannot impersonate staff', false]);
+    await fails(saveMessage, [message, pid, A, 'Cannot add internal notes', true]);
+    await as(O);
+    await fails(saveMessage, [message, pid, O, 'No membership', false]);
+    await as(S);
+    assert.deepEqual((await db.query(saveTask, [task, pid, 'Original task'])).rows, [{ id: task }]);
+    assert.deepEqual((await db.query(saveTask, [task, pid, 'Second attempt'])).rows, []);
+    assert.deepEqual((await db.query('select title, created_by from public.tasks where id = $1', [task])).rows, [{ title: 'Original task', created_by: S }]);
+    assert.deepEqual((await db.query(saveMessage, [message, pid, S, 'Original message', false])).rows, [{ id: message }]);
+    assert.deepEqual((await db.query(saveMessage, [message, pid, S, 'Second attempt', false])).rows, []);
+    await as(A);
+    assert.deepEqual((await db.query('select body, author_id from public.messages where id = $1', [message])).rows, [{ body: 'Original message', author_id: S }]);
+    assert.equal((await db.query("select id from public.notifications where project_id = $1 and type = 'message'", [pid])).rows.length, 1);
+    assert.deepEqual((await db.query('select id from public.tasks where id = $1', [task])).rows, []);
+    await db.exec('reset role; set role anon');
+    await fails(saveTask, [task, pid, 'No anonymous tasks']);
+  } finally { await db.close(); }
+});
 
 test('mail filing moves the whole visible conversation and undo preserves later changes', async () => {
   const { db, mail, state, as, fails } = await queue();

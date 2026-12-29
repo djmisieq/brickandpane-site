@@ -118,6 +118,9 @@ function foot(groups) {
   const said = $('.sm-said', S.d), text = S.note?.text || '';
   if (said.textContent !== text) said.textContent = text;
   said.classList.toggle('is-bad', !!S.note?.bad);
+  const project = S.note?.project, link = $('[data-sm-undo-project]', S.d);
+  link.hidden = !project;
+  if (project) link.href = `#/p/${encodeURIComponent(project.id)}`;
   $('[data-sm="undo"]', S.d).hidden = !S.steps.length;
   const inPile = S.order.filter((k) => groups.has(k)); $('[data-sm="skip"]', S.d).disabled = !S.key; $('[data-sm="back"]', S.d).disabled = !inPile.some((k) => k !== S.key);
 }
@@ -160,6 +163,32 @@ async function makeRule(st, match, pid, t, r = {}) {
   try { st.undo.push(await saveRule(match, pid, { kind: ruleKind(t), name: t.party })); return r; } catch (err) { console.warn('rule', err?.message || err); return { ...r, note: tr('The rule could not be saved. Try again.') }; }
 }
 const fileOn = (p) => act('project', now.on, p, (ts) => tr('{n} conversations filed on {ref}.', { n: ts.length, ref: p.ref }), S.rule);
+// The project and its original invitation have the same server transaction timestamp.
+async function unusedProjectInvite({ id, ref, name, email }) {
+  const { project, members, invites, openings, messages, documents, changes, payments } = await store.getProject(id);
+  const original = (invite) => invite.email.toLowerCase() === email && invite.created_at === project.created_at &&
+    invite.invited_by === project.owner_id && !invite.send_email && !invite.emailed_at &&
+    (store.mode === 'demo' ? invite.role === 'owner' : invite.role === 'client' && invite.make_owner);
+  if (project.owner?.role !== 'staff' || project.stage !== 'submitted' || project.merged_into || project.name !== name ||
+    members.some((member) => member.user?.role !== 'staff') || invites.some((invite) => !original(invite)) ||
+    openings.length || messages.length || documents.some((doc) => doc.visible_to_client) || changes.length || payments.length) {
+    throw new Error(tr('Project {ref} has been used or its portal access has changed. Open the project to review it.', { ref }));
+  }
+  return invites[0];
+}
+async function reviewProjectUndo(st, active, report) {
+  if (!st.startedProject) return true;
+  const route = location.hash;
+  try {
+    await unusedProjectInvite(st.startedProject);
+    if (!active() || location.hash !== route || !await confirmClientAction(st.clientUndo)) return false;
+    await unusedProjectInvite(st.startedProject);
+    return active() && location.hash === route;
+  } catch (err) {
+    if (active() && location.hash === route) report(tr(err.message));
+    return null;
+  }
+}
 function startProject() {
   const me = S, on = now.on, t = on.find(facts.canStart), rule = S.rule; if (!t) return;
   const d = sheet(tr('Start a project'), `<form class="mx-vf"><label for="sm-new">${tr('Project name')}</label><input id="sm-new" name="name" maxlength="200" required autocomplete="off" value="${esc(about(t).replace(/^((re|fwd?|odp|pd):\s*)+/i, ''))}"><button type="submit" class="btn btn-sm">${tr('Start')}</button></form><p class="hint">${esc(tr('The ticked conversations go there: {n}.', { n: on.length }))}</p>`, $('[data-sm="start"]', S.d), true);
@@ -175,15 +204,16 @@ function startProject() {
     d.close(); const was = whereNow(on);
     step(on, tr('Project “{name}” started from {n} conversations.', { name, n: on.length }), async (st) => {
       const p = await start.run((text) => say(text, true)), rest = on.filter((x) => x !== t);
-      // A project is never deleted: undone, it goes to the archive and the emails come back. The invitation made with it
-      // (nobody was written to) is taken back, or its address would keep pulling their emails to the archive; somebody who
-      // has an account stays on the project, so their emails are taken off it by hand.
-      st.clientUndo = tr('Cancel any pending portal invitations created for this project and archive the project.');
+      st.startedProject = { id: p.id, ref: p.ref, name: p.name, email: start.email.toLowerCase() };
+      st.clientUndo = tr('Archive {ref} and cancel its original portal invitation if it is still pending for {email}.', { ref: p.ref, email: start.email });
       st.undo.push(async () => {
-        const { invites = [] } = await store.getProject(p.id);
-        for (const i of invites) await store.cancelInvite(i.id);
+        const invite = await unusedProjectInvite(st.startedProject);
+        if (invite) {
+          await store.cancelInvite(invite.id);
+          await unusedProjectInvite(st.startedProject);
+        }
         await store.archiveProject(p.id, true);
-        await store.fileMail(was.map((r) => (r.project_id || invites.length ? r : { ...r, auto_off: true })));
+        await store.fileMail(was.map((r) => (r.project_id || invite ? r : { ...r, auto_off: true })));
       });
       try { if (rest.length) await store.fileMail(goesTo(rest, p)); } catch (err) { return { bad: rest, why: tr(err.message) }; }
       return rule ? makeRule(st, rule, p.id, t) : {};
@@ -196,7 +226,11 @@ async function undoOne(me) {
   const st = me.steps.pop(); if (!st) return;
   await st.ready;
   if (!st.undo.length) return;
-  if (st.clientUndo && !await confirmClientAction(st.clientUndo)) { me.steps.push(st); return; }
+  const approved = await reviewProjectUndo(st, () => S === me && !!me.d?.open, (text) => {
+    me.note = { text, bad: true, project: st.startedProject };
+    foot(pile());
+  });
+  if (!approved) { me.steps.push(st); return; }
   if (S === me) say(tr('Undoing…'));
   const every = st.undo.length, left = await takeBack([...st.undo].reverse());
   if (left.length) { st.undo = left; me.steps.push(st); }
@@ -238,7 +272,7 @@ export function openSort() {
   const d = S.d = dialog('sm', `${head(tr('Not on a project: sort by sender'))}
     <div class="sm-prog"><p class="sm-count"></p><div class="sm-bar" aria-hidden="true"><i></i></div></div>
     <div class="sm-scroll"><div class="sm-card"></div></div>
-    <div class="sm-foot"><p class="sm-said" role="status"></p><div class="sm-row">${[['undo', 'U', MI.undo, 'Undo'], ['back', 'K', MI.back, 'Previous'], ['skip', 'J', '', 'Skip']].map(([k, l, ic, w]) => `<button type="button" class="btn btn-sm btn-ghost" data-sm="${k}">${ic}<span>${tr(w)}</span>${key(l)}</button>`).join('')}</div></div>`);
+    <div class="sm-foot"><div class="sm-foot-copy"><p class="sm-said" role="status"></p><a class="linkish" data-sm-undo-project hidden>${tr('Open project')}</a></div><div class="sm-row">${[['undo', 'U', MI.undo, 'Undo'], ['back', 'K', MI.back, 'Previous'], ['skip', 'J', '', 'Skip']].map(([k, l, ic, w]) => `<button type="button" class="btn btn-sm btn-ghost" data-sm="${k}">${ic}<span>${tr(w)}</span>${key(l)}</button>`).join('')}</div></div>`);
   // Back on a phone, or a link: the window belongs to Email and does not stay over another page.
   const left = () => { if (!/^#\/mail(?![\w-])/.test(location.hash)) d.close(); }; addEventListener('hashchange', left); d.addEventListener('close', () => removeEventListener('hashchange', left));
   bindClose(d);
@@ -252,7 +286,10 @@ export function openSort() {
     await st.ready;
     if (!st.undo.length || me.d) return;
     const show = () => toast(st.said, { tone: 'ok', undo: async () => {
-      if (st.clientUndo && !await confirmClientAction(st.clientUndo)) { show(); return; }
+      const approved = await reviewProjectUndo(st, () => !me.d, (text) => toast(text, {
+        tone: 'error', undoText: tr('Open project'), undo: () => { location.hash = `#/p/${encodeURIComponent(st.startedProject.id)}`; },
+      }));
+      if (!approved) { if (approved === false && !me.d) show(); return; }
       const left = await takeBack([...st.undo].reverse());
       st.undo = left;
       if (!left.length) me.steps = me.steps.filter((x) => x !== st);
