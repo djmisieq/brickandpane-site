@@ -928,6 +928,7 @@ export async function projectView(app, id, ctx) {
       const effect = tr(due ? 'The client will see {date} as the due date for “{label}”.' : 'The due date for “{label}” will be removed from the client’s payment schedule.', { date: fmtDate(due), label: tr(x.label) });
       if (!await confirmProjectChange(effect, inp)) return;
       await store.updatePayment(x.id, { due_date: due });
+      x.due_date = due;
       inp.value = selected;
       toast(tr('Saved.'), { tone: 'ok' });
     } catch (err) { inp.value = before; toast(tr(err.message), { tone: 'error' }); }
