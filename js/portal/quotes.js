@@ -8,10 +8,11 @@
 // tests/audit.spec.js lets this file (and only this file) use those words.
 import { store } from './store.js';
 import { esc, $$, toast } from './core.js';
-import { LANG } from './i18n.js';
+import { LANG, tr } from './i18n.js';
 import { netOf } from './cost-net.js';
 import { estimateMedia, inspectImage, maxPaperWidth, mediaSize, MEDIA_KINDS } from './estimate-media.js';
 import { compose, currentOffer, offerText } from './mail-compose.js';
+import { confirmClientAction } from './flows.js';
 
 const t = (en, pl) => (LANG === 'pl' ? pl : en);
 
@@ -1515,21 +1516,37 @@ async function sendGo(q, redraw) {
   if (!/\.pdf$/i.test(f.file.name) && f.file.type !== 'application/pdf') return fail(t('This is not a PDF.', 'To nie jest PDF.'));
   if (f.file.size > MAX_PDF) return fail(t('The PDF is over 10 MB.', 'PDF ma ponad 10 MB.'));
   if (!f.file.name.toLowerCase().includes(q.reference.toLowerCase()) && !root.querySelector('#q-send-sure')?.checked) return fail(t(`Tick that this is the PDF of ${q.reference}.`, `Zaznacz, że to PDF oferty ${q.reference}.`));
-  const sentOn = root.querySelector('#q-send-date')?.value || today();
+  const dateInput = root.querySelector('#q-send-date');
+  const sentOn = dateInput?.value || today();
+  const file = f.file, version = JSON.stringify(q), issued = JSON.parse(version);
+  if (share) {
+    const project = projectsList.find((p) => p.id === pid);
+    const effect = [
+      tr('This publishes estimate {reference} in the client portal and may change its payment schedule.', { reference: q.reference }),
+      project && [project.ref, project.name].filter(Boolean).join(' · '),
+      file.name,
+    ].filter(Boolean).join('\n');
+    f.busy = true;
+    const confirmed = await confirmClientAction(effect);
+    f.busy = false;
+    if (!confirmed || sendForm !== f || !routeIsEstimate(q.id) || !dateInput?.isConnected
+      || (dateInput.value || today()) !== sentOn || !root.querySelector('#q-send-share')?.checked
+      || f.file !== file || projectOf(q) !== pid || JSON.stringify(q) !== version) return;
+  }
   // What is happening is said on the button (BP-R4-38), step by step.
   const step = (s) => { f.step = s; const b = root?.querySelector('[data-act="send-go"]'); if (b) b.textContent = s; };
   f.busy = true; f.error = ''; redraw();
   try {
     step(t('1/3 Saving the quote…', '1/3 Zapisuję ofertę…'));
     await flush();
-    const tot = totals(q);
-    step(t('2/3 Sending the PDF…', '2/3 Wysyłam PDF…'));
-    const res = await store.sendQuote({ quoteId: q.id, projectId: pid, reference: q.reference, revision: q.revision.trim() || '00', kind: plan.kind, total: tot.net, vatRate: 0, file: f.file, sentOn, snapshot: JSON.parse(JSON.stringify(q)) });
+    const tot = totals(issued);
+    step(t('2/3 Archiving the PDF…', '2/3 Zapisuję PDF w archiwum…'));
+    const res = await store.sendQuote({ quoteId: issued.id, projectId: pid, reference: issued.reference, revision: issued.revision.trim() || '00', kind: plan.kind, total: tot.net, vatRate: 0, file, sentOn, snapshot: issued });
     log.sends.unshift(res);
     const keep = ['accepted', 'declined'].includes(m.status);
     setMeta(q.id, { status: keep ? m.status : 'sent', status_source: keep ? m.status_source : 'crm' });
     // The client sees the quotation only once its send is recorded, never the other way round.
-    if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(q, pid, f.file, tot, plan.last); }
+    if (share) { step(t('3/3 Putting it on the project…', '3/3 Dodaję do projektu…')); await toProject(issued, pid, file, tot, plan.last); }
     sendForm = null;
     toast(t(share ? 'Saved and on the project: the client sees it in Documents. Now email it: the stage moves to “Quote issued” when it goes.' : 'Saved.', share ? 'Zapisane i w projekcie: klient widzi ją w Dokumentach. Teraz wyślij ją mailem: wtedy etap zmieni się na „Oferta wysłana”.' : 'Zapisane.'));
     redraw();

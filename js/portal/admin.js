@@ -292,7 +292,18 @@ async function board(asList, app = page) {
   });
   // The list edits in place: stage through the dialog, account manager and due date saved on change.
   $$('[data-cell-stage]', app).forEach((b) => b.addEventListener('click', () => { const p = byId(b.dataset.cellStage); if (p) stageDialog(p); }));
-  $$('[data-cell-am]', app).forEach((s) => s.addEventListener('change', async () => { try { await store.updateProject(s.dataset.cellAm, { assignee_id: s.value || null }); toast(tr('Account manager saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
+  $$('[data-cell-am]', app).forEach((s) => s.addEventListener('change', async () => {
+    const p = byId(s.dataset.cellAm), assignee = s.value || null;
+    if (!p || (p.assignee_id || null) === assignee) return;
+    s.disabled = true;
+    try {
+      const effect = tr('The client portal will show a change of project contact for {refs}.', { refs: p.ref });
+      if (!await confirmClientAction(effect) || !s.isConnected) { s.value = p.assignee_id || ''; return; }
+      await store.updateProject(p.id, { assignee_id: assignee });
+      toast(tr('Account manager saved.'), { tone: 'ok' });
+    } catch (err) { s.value = p.assignee_id || ''; toast(tr(err.message), { tone: 'error' }); }
+    finally { s.disabled = false; }
+  }));
   $$('[data-cell-due]', app).forEach((i) => i.addEventListener('change', async () => { try { await store.updateProject(i.dataset.cellDue, { due_at: dateFromInput(i) }); toast(tr('Due date saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-peek]', app).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); peekProject(b.dataset.peek); }));
   $$('[data-board-mine]', app).forEach((b) => b.addEventListener('click', () => { boardMine = !!b.dataset.boardMine; board(asList, app); }));

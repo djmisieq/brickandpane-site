@@ -5,6 +5,7 @@
 import { store } from './store.js';
 import { STAGES, ALL_STAGES, stage, stageLabel, stageTone, avatarTone, courtLabel, addWorkingDays, esc, fmtDate, fmtDay, $, $$, toast } from './core.js';
 import { tr } from './i18n.js';
+import { confirmClientAction } from './flows.js';
 import { fold } from './linker.js';
 import { ICON } from './icons.js';
 import { MI } from './mail-compose.js';
@@ -92,6 +93,7 @@ const first = (u) => String(u?.full_name || u?.email || '').split(/\s+/)[0];
 const chip = (key, icon, html, { cls = '', attrs = '', menu, label }) => `<details class="mc-c mc-${key}${cls}" data-mc="${key}" ${attrs}><summary class="mc-chip" ${label}>${icon}<span class="mc-v">${html}</span><span class="mc-down" aria-hidden="true"></span></summary><div class="mc-m" role="group">${menu}</div></details>`;
 export const nextStage = (p) => { const i = STAGES.findIndex((s) => s.id === p.stage); return i >= 0 ? STAGES[i + 1] || null : null; };
 export const ownersOf = (p, team) => [...new Set([p.assignee_id, ...(p.owners || []).map((o) => o.id)].filter(Boolean))].map((id) => team.find((u) => u.id === id)).filter(Boolean);
+export const projectContactEffect = (p) => tr('Change the project contact shown in the client portal for {ref}.', { ref: p.ref });
 export const projectFromMailHref = (pid, mid, tab = '') => `#/p/${encodeURIComponent(pid)}?fromMail=${encodeURIComponent(mid)}${tab ? `&amp;tab=${encodeURIComponent(tab)}` : ''}`;
 const facts = (p, team, mid) => {
   const today = new Date().toISOString().slice(0, 10), next = [['Survey', p.survey_at], ['Delivery', p.delivery_at], ['Fitting', p.install_at]].filter(([, d]) => d && String(d).slice(0, 10) >= today).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0], court = courtLabel(p.stage, 'staff'), who = ownersOf(p, team);
@@ -181,9 +183,18 @@ export function bindStrip(root, t, o) {
   // A menu opened in the meantime stays open, with the cursor in it: the way back would close it.
   if (back && !$('.mc-c[open]', box) && back.tid === t.id && Date.now() < back.till && (!document.activeElement || document.activeElement === document.body)) $(`[data-mc="${back.key}"] > summary`, box)?.focus({ preventScroll: true });
   let busy = false; const undoOf = undoing(t.id, o.open);
-  const act = async (key, go, said, undo, afterSave) => {
+  const act = async (key, go, said, undo, afterSave, undoEffect) => {
     if (busy) return; busy = true; returnTo(t.id, key);
-    try { await go(); afterSave?.(); toast(typeof said === 'function' ? said() : said, { tone: 'ok', undo: undo && undoOf(undo) }); await o.again(); } catch (err) { failed(err); } finally { busy = false; }
+    try {
+      await go(); afterSave?.();
+      const message = typeof said === 'function' ? said() : said;
+      const show = () => toast(message, { tone: 'ok', undo: undo && (async () => {
+        if (undoEffect && !await confirmClientAction(undoEffect)) { show(); return; }
+        await undoOf(undo)();
+      }) });
+      show();
+      await o.again();
+    } catch (err) { failed(err); } finally { busy = false; }
   };
   // The project: the whole conversation, with the way back to where each email was.
   // With a rule, also whatever the same sender writes from now on (mail-rules.js); Undo takes both back.
@@ -210,7 +221,16 @@ export function bindStrip(root, t, o) {
   o.give = answers; // the sheet with a word for them (mail-follow.js)
   $('[data-mc-take]', box)?.addEventListener('click', () => answers(o.me.id));
   $$('[data-mc-who]', box).forEach((b) => b.addEventListener('click', () => answers(b.dataset.mcWho)));
-  $('[data-mc-own]', box)?.addEventListener('click', () => act('person', () => store.setMyProjectOwnership(p.id, true), tr('You look after {ref} now.', { ref: p.ref }), () => store.setMyProjectOwnership(p.id, false)));
+  $('[data-mc-own]', box)?.addEventListener('click', async (e) => {
+    const b = e.currentTarget; if (busy || b.disabled) return;
+    b.disabled = true;
+    try {
+      const effect = projectContactEffect(p);
+      if (!await confirmClientAction(effect) || !b.isConnected) return;
+      await act('person', () => store.setMyProjectOwnership(p.id, true), tr('You look after {ref} now.', { ref: p.ref }),
+        () => store.setMyProjectOwnership(p.id, false), null, effect);
+    } finally { b.disabled = false; }
+  });
   // The stage: the dialog of the board and the list, by the rules of the project page (crm-quick.js moveStage).
   $$('[data-mc-stage], [data-mc-next]', box).forEach((b) => b.addEventListener('click', () => {
     shut($('[data-mc="stage"]', box)); returnTo(t.id, 'stage');

@@ -8,7 +8,7 @@ import { esc, fmtDate, fmtDay, ago, stageLabel, looksAfter, addWorkingDays, $, $
 import { tr } from './i18n.js';
 import { linker, bindLinkers, picked, fold } from './linker.js';
 import { ICON } from './icons.js';
-import { askText } from './flows.js';
+import { askText, confirmClientAction } from './flows.js';
 import { sideButton, bindSide } from './mail-side.js';
 import { step, finished, undoing, nextLine, bindNext } from './mail-next.js';
 import { threads } from './mail-threads.js';
@@ -506,6 +506,7 @@ let made = null; // the project just made here: its name can still be changed in
 // says things in its own window.
 const photo = (a) => /^image\/(jpe?g|png|hei[cf])\b|\.hei[cf]$/i.test(`${a.type || ''} ${a.name || ''}`) && a.size >= 30000;
 const starting = new Set(); // the emails a project is being started from
+const projectStartEffect = (source) => tr('Create a project and give {email} access to it in the portal, now or when they sign up.', { email: source.from_addr });
 async function fromMail(id0, ms, one, again, { name = '', tell = null } = {}) {
   const had = new Set(), once = (a) => { const k = `${a.name}|${a.size}`; return !had.has(k) && !!had.add(k); };
   const files = ms.filter((m) => m.direction === 'in' && !m.internal).flatMap((m) => (m.attachments || []).map((a, i) => ({ m, a, i }))).filter((x) => !x.a.inline || (photo(x.a) && once(x.a)));
@@ -966,12 +967,16 @@ export async function mailView(app, switcher, { quick = false } = {}) {
     // A project from this email (0082).
     // A live redraw brings a new button while the first click is still on its way: the email remembers it, not the button.
     const startProject = async (b, id0, ms, one) => {
-      if (starting.has(id0)) return;
+      const source = ms.find((m) => m.id === id0);
+      if (!source || starting.has(id0)) return;
       starting.add(id0);
       if (b) b.disabled = true;
       const start = !one && $('[data-mx-project]', read);
       if (start) start.disabled = true;
-      try { await fromMail(id0, ms, one, again); }
+      try {
+        if (!await confirmClientAction(projectStartEffect(source)) || $('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
+        await fromMail(id0, ms, one, again);
+      }
       catch (err) { toast(tr(err.message), { tone: 'error' }); }
       finally {
         starting.delete(id0);
@@ -995,15 +1000,19 @@ export async function mailView(app, switcher, { quick = false } = {}) {
       if (!name || created.saving) return;
       created.saving = true; rename.elements.namedItem('name').readOnly = true; $('button', rename).disabled = true;
       try {
-        if (name !== created.name) await store.updateProject(created.id, { name });
+        if (name !== created.name) {
+          if (!await confirmClientAction(tr('Show “{name}” as the project name in the client portal.', { name })) ||
+            made !== created || $('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
+          await store.updateProject(created.id, { name });
+        }
         if (made === created) made = null;
         toast(tr('Project name saved.'), { tone: 'ok' });
         await again();
-      } catch (err) {
+      } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+      finally {
         created.saving = false;
         const form = made === created && $('[data-mx-made]', app);
         if (form) { form.elements.namedItem('name').readOnly = false; $('button', form).disabled = false; }
-        toast(tr(err.message), { tone: 'error' });
       }
     });
     // The quotation in force, attached to our answer (0083).
@@ -1156,9 +1165,10 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   if (on) { if (matchMedia('(max-width:1099px)').matches) scrollTo(0, 0); $('#mx-subj', app)?.focus({ preventScroll: true }); }
 
   $('[data-mx-sort-open]', app)?.addEventListener('click', openSort);
-  sortSync({ loose: queued.loose, all: list, projects, contacts, stale: failed, canStart: canProject, again, start: (t, name, tell) => {
+  sortSync({ loose: queued.loose, all: list, projects, contacts, stale: failed, canStart: canProject, again, prepareStart: (t, name) => {
     const source = projectSource(t);
-    return fromMail(source.id, t.tid ? t.ms : [source], false, again, { name, tell });
+    if (!source || !canProject(t)) return null;
+    return { effect: projectStartEffect(source), run: (tell) => fromMail(source.id, t.tid ? t.ms : [source], false, again, { name, tell }) };
   } });
   bindRules($('#mx-settings', app), again);
   $('[data-mx-mine]', app).addEventListener('submit', async (e) => {

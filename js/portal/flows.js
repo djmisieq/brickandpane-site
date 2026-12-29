@@ -87,7 +87,7 @@ export function openSheet(form, { title, key, focus: focusSel } = {}) {
     [...(el.parentElement?.children || [])].forEach((s) => { if (s !== el && s !== bg && !s.inert && s.tagName !== 'SCRIPT') { s.inert = true; inerted.push(s); } });
   }
   document.body.classList.add('e-sheet-open');
-  const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); } };
+  const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); closeSheet(); } };
   document.addEventListener('keydown', onEsc, true);
   cur = { form, head, bg, inerted, back, key, onEsc };
   bg.addEventListener('click', () => closeSheet());
@@ -140,6 +140,7 @@ export function askText(question, suggestions = [], opts = {}) {
 export function confirmClientAction(effect) {
   if ($('[data-client-confirm]')) return Promise.resolve(false);
   return new Promise((resolve) => {
+    const origin = location.hash;
     const dialog = document.createElement('dialog');
     dialog.className = 'mx-ask ask-text';
     dialog.dataset.clientConfirm = '1';
@@ -155,7 +156,7 @@ export function confirmClientAction(effect) {
     dialog.addEventListener('close', () => {
       removeEventListener('hashchange', dismiss);
       dialog.remove();
-      resolve(confirmed);
+      resolve(confirmed && location.hash === origin);
     }, { once: true });
     dialog.addEventListener('keydown', (event) => { if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault(); });
     cancel.addEventListener('click', dismiss);
