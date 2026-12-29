@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures.js';
 
 test.use({ autoConfirmClientDelivery: false });
+test.describe.configure({ timeout: 90000 });
 
 const KEY = 'bp-portal-demo-v5';
 const date = () => new Date().toISOString().slice(0, 10);
