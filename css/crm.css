@@ -2666,7 +2666,8 @@ body.crm .sm kbd{flex:none;margin-left:6px;padding:0 5px;border:1px solid color-
 body.crm .sm.is-quiet .btn:not(.sm-go) kbd{display:none}
 body.crm .sm-foot{flex:none;display:flex;align-items:center;gap:10px;padding:10px 20px;border-top:1px solid var(--card-line)}
 body.crm .sm-foot .sm-row{flex:none;flex-wrap:nowrap}
-body.crm .sm-said{flex:1;min-width:0;margin:0;font-size:.8125rem;line-height:1.35;color:var(--c-ok-fg)}
+body.crm .sm-foot-copy{flex:1;min-width:0}
+body.crm .sm-said{margin:0;font-size:.8125rem;line-height:1.35;color:var(--c-ok-fg)}
 body.crm .sm-said.is-bad{color:var(--c-danger-fg)}
 body.crm .sm-end{display:grid;justify-items:center;align-content:center;gap:10px;flex:1;text-align:center}
 body.crm .sm-end p{margin:0;color:var(--ink-2)}
@@ -2692,8 +2693,8 @@ body.crm .sm-end p{margin:0;color:var(--ink-2)}
   body.crm .sm-row .btn{flex:1 1 auto;justify-content:center}
   body.crm .mr{grid-template-columns:minmax(0,1fr)}
   body.crm .sm-foot{flex-wrap:wrap;gap:6px;padding:8px 20px calc(8px + env(safe-area-inset-bottom))}
-  body.crm .sm-said{flex:1 0 100%}
-  body.crm .sm-said:empty{display:none}
+  body.crm .sm-foot-copy{flex:1 0 100%}
+  body.crm .sm-foot-copy:has(.sm-said:empty):has([data-sm-undo-project][hidden]){display:none}
   body.crm .sm-foot .sm-row{width:100%}
 }
 @media (max-height:640px) and (min-width:768px){body.crm .sm-card{flex:none}body.crm .sm-list{flex:none;max-height:none}}

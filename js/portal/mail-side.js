@@ -291,9 +291,17 @@ function bind(c) {
     if (!text) { invalid(task ? f.elements.namedItem('title') : f.body, tr(task ? 'Write what needs doing.' : 'Write the note first.')); return; }
     b.disabled = true;
     try {
-      if (!task) { await store.addMessage(c.pid, text, true); f.body.value = ''; f.body.dispatchEvent(new Event('input')); toast(tr('Note added. Only the team sees it.'), { tone: 'ok' }); f.body.focus({ preventScroll: true }); return; }
+      if (!task) {
+        const id = await store.addMessage(c.pid, text, true);
+        f.body.value = '';
+        f.body.dispatchEvent(new Event('input'));
+        if (id) toast(tr('Note added. Only the team sees it.'), { tone: 'ok' });
+        f.body.focus({ preventScroll: true });
+        return;
+      }
       const id = await store.addTask({ title: text, due_on: f.due_on.value || null, assignee_id: f.assignee_id.value || null, note: f.note.value, project_id: c.pid });
-      adding(c, false); toast(tr('Task added.'), { tone: 'ok', undo: undo(() => store.deleteTask(id)) });
+      adding(c, false);
+      if (id) toast(tr('Task added.'), { tone: 'ok', undo: undo(() => store.deleteTask(id)) });
     } catch (err) { failed(err); } finally { b.disabled = false; }
   });
 }
@@ -316,7 +324,7 @@ function owner(c, from) {
     try {
       if (!await confirmClientAction(effect) || !d.open) return;
       d.close();
-      await store.updateProject(p.id, { assignee_id: id });
+      if (await store.updateProject(p.id, { assignee_id: id }) === null) return;
       const message = id ? tr(id === o.me?.id ? 'You look after {ref} now.' : '{name} looks after {ref} now and has been told.', { ref: p.ref, name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody looks after {ref} now.', { ref: p.ref });
       const show = () => toast(message, { tone: 'ok', undo: async () => {
         if (!await confirmClientAction(effect)) { show(); return; }

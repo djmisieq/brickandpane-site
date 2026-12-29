@@ -59,6 +59,7 @@ export function askDecision({ what, kind = what, id, title, people = [], visible
           visible && tr('The client can see this decision and note in the portal.'),
           what === 'quote' && tr('This decision changes the project stage the client sees in the portal.'),
           what === 'document' && stageChange && tr('This decision may also change the project stage in the portal.'),
+          stageChange && tr(what === 'quote' ? 'Project members will receive a notification in the portal.' : 'If the stage changes, project members will receive a notification in the portal.'),
           title,
           tr(v.decision === 'approved' ? yes : no),
           visible && v.note,

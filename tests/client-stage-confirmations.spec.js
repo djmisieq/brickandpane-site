@@ -57,6 +57,24 @@ test('Escape cancels the confirmation without closing the project sheet on a pho
   expect(await snapshot(page)).toEqual(before);
 });
 
+test('a double click advances only one step and leaving the project cancels the approval', async ({ page, isMobile }) => {
+  await page.goto('/admin.html#/board', { waitUntil: 'domcontentloaded' });
+  await page.locator('[data-demo-login="staff"]').click();
+  await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
+  if (isMobile) await page.locator('[data-next-stage]').click();
+  const form = page.locator('[data-stage]');
+  await form.locator('#ctl-stage').selectOption('accepted');
+  const before = await snapshot(page);
+  await form.locator('[type="submit"]').click();
+  await page.locator('[data-client-next]').dblclick();
+  await expect(page.locator('[data-client-confirm="2"]')).toBeVisible();
+  await expect(page.locator('[data-client-cancel]')).toBeFocused();
+  await page.evaluate(() => { location.hash = '#/list'; });
+  await expect(page.locator('[data-client-confirm]')).toHaveCount(0);
+  await expect(page.locator('.g-table')).toBeVisible();
+  expect(await snapshot(page)).toEqual(before);
+});
+
 for (const invite of [true, false]) test(`enquiry conversion requires both steps with invitation email ${invite ? 'on' : 'off'}`, async ({ page }) => {
   await page.goto('/admin.html#/enquiries');
   await page.locator('[data-demo-login="staff"]').click();

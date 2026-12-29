@@ -133,7 +133,7 @@ function row(c, best) {
       ${c.confirmed_on || c.delivered_on ? '' : `<button class="btn btn-sm" type="button" data-cost-confirm>${tr('Supplier confirmed')}</button>`}
       <button class="btn btn-sm${c.sent_on || c.mail ? ' btn-ghost' : ''}" type="button" data-cost-mail>${tr('Email the order to the supplier')}</button>
       ${store.setOrderMail ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-tie>${tr(c.mail ? 'Change the email' : 'Choose the email it went with')}</button>` : ''}
-      ${c.eta ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-client-date="${esc(c.eta)}">${tr('Make it the client’s delivery date')}</button>` : ''}
+      ${c.eta ? `<button class="btn btn-sm btn-ghost" type="button" data-cost-delivery-date="${esc(c.eta)}">${tr('Set the project delivery date')}</button>` : ''}
       ${c.po_number && !c.confirmed_on && daysSince(String(c.ordered_at || '').slice(0, 10)) > 3 ? `<span class="note q-warn">${tr('Not confirmed by the supplier yet')}</span>` : ''}
     </form>` : '';
   // Projects audit 26.11.2026: a quote entered on the wrong project moves to the right one.
@@ -328,9 +328,16 @@ export function bindCosts(root, pid) {
   const orderOf = async (b) => { const id = b.closest('[data-cost]').dataset.cost, c = ((await store.listCosts(pid)) || []).find((x) => x.id === id); if (c) await withMails([c]); return c; };
   $$('[data-cost-confirm]', box).forEach((b) => b.addEventListener('click', async () => { try { const c = await orderOf(b); if (c) await confirmOrder(c); } catch (err) { toast(tr(err.message), { tone: 'error' }); } }));
   $$('[data-cost-tie]', box).forEach((b) => b.addEventListener('click', async () => { b.disabled = true; try { const c = await orderOf(b); if (c) await tieOrder(c); } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { b.disabled = false; } }));
-  // The supplier's promised date becomes the client's delivery date in one click (BP-R3-13); the client is told.
-  $$('[data-cost-client-date]', box).forEach((b) => b.addEventListener('click', async () => {
-    try { await store.updateProject(pid, { delivery_at: new Date(`${b.dataset.costClientDate}T09:00:00`).toISOString() }); toast(tr('The client sees delivery on {date}.', { date: fmtDay(b.dataset.costClientDate) }), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+  // Visit and delivery dates are for the team. The client gets them by email or phone.
+  $$('[data-cost-delivery-date]', box).forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const date = b.dataset.costDeliveryDate;
+      const changed = await store.updateProject(pid, { delivery_at: new Date(`${date}T09:00:00`).toISOString() });
+      if (changed === null) return;
+      toast(tr(changed.length ? 'Delivery on {date} saved for the team.' : 'No date changed.', { date: fmtDay(date) }), { tone: 'ok' });
+    } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    finally { b.disabled = false; }
   }));
   $$('[data-cost-po]', box).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();

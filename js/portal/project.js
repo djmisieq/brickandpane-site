@@ -24,10 +24,8 @@ import { dialog, head, bindClose, bindStageExtras, lostMissing, stageDue, stageP
 import { isPhone, invalid, clearForm, openSheet, closeSheet, askText, confirmClientAction } from './flows.js';
 import { untoldFor, untoldHtml, bindUntold } from './tell.js';
 
-async function confirmProjectChange(effect, control) {
-  const hash = location.hash;
-  return (!control || control.isConnected) && await confirmClientAction(effect)
-    && location.hash === hash && (!control || control.isConnected);
+async function confirmProjectChange(effect, control, hash = location.hash) {
+  return (!control || control.isConnected) && location.hash === hash && await confirmClientAction(effect);
 }
 
 // The openings schedule as a sheet (Excel audit 28.11.2026), plus a paste box for a whole schedule with headers.
@@ -325,8 +323,7 @@ export async function projectView(app, id, ctx) {
   const { user, listRequests, REQ_TOPICS, bindReqFiles } = ctx;
   const current = () => app.isConnected && route().name === 'p' && route().id === id;
   if (!current()) return;
-  const previousSheet = closeSheet({ keep: true });
-  const again = id === lastId && previousSheet;
+  const sameProject = id === lastId;
   if (id !== lastId) { activeTab = 'activity'; lastId = id; feedFilter = 'all'; }
   const { tab: wantTab, fromMail } = route().q;
   if (wantTab && TABS.some(([tab]) => tab === wantTab)) activeTab = wantTab;
@@ -357,6 +354,9 @@ export async function projectView(app, id, ctx) {
   const items = feed(d, { tasks, mail, costs, log, staff, pco, bookings, nameOf });
   const bin = activeTab === 'documents' ? await store.documentBin(id).catch(() => null) : [];
   if (!current()) return;
+  if (ctx.holdRedraw?.()) return false;
+  const previousSheet = closeSheet({ keep: true });
+  const again = sameProject && previousSheet;
   const recovery = !bin ? `<p class="callout" role="alert">${tr('Could not load deleted documents.')}</p>` : bin.length ? `
     <details class="callout" data-doc-bin><summary>${tr('Deleted documents')} (${bin.length})</summary>
       <p class="note">${tr('Restored files are visible to the team only.')}</p>
@@ -604,7 +604,7 @@ export async function projectView(app, id, ctx) {
     // Only the page on screen acts (BP-R4-06: a project made a moment ago showed the previous one's contents).
     if (!b.isConnected || (location.hash.match(/^#\/p\/([^/?]+)/) || [])[1] !== d.project.id) return;
     more && (more.open = false);
-    const k = b.dataset.life, p = d.project;
+    const k = b.dataset.life, p = d.project, hash = location.hash;
     try {
       if (k === 'archive') { await store.archiveProject(p.id, !p.archived_at); toast(tr(p.archived_at ? 'Back on the board.' : 'Archived: off the board, still found by the search.'), { tone: 'ok', undo: () => store.archiveProject(p.id, !!p.archived_at) }); return; }
       if (k === 'duplicate') {
@@ -638,7 +638,7 @@ export async function projectView(app, id, ctx) {
           tr('It all moves to {ref}; {from} goes to the archive with a link to it.', { ref: into.ref, from: p.ref }),
           tr('The merged project can give clients and invitees from both projects access to its combined data in the portal.'),
         ].filter(Boolean).join('\n');
-        if (!await confirmProjectChange(effect, b)) return;
+        if (!await confirmProjectChange(effect, null, hash)) return;
         await store.mergeProjects(p.id, into.id); location.hash = `#/p/${into.id}`; toast(tr('Merged into {ref}: emails, documents, tasks, payments and people moved; this one is archived.', { ref: into.ref }), { tone: 'ok' }); return;
       }
       if (k === 'delete') {
@@ -651,40 +651,45 @@ export async function projectView(app, id, ctx) {
           return;
         }
         const typed = await askText(tr('Delete {ref} for good? Type the reference to confirm. A project with a quotation sent, a payment or emails is archived instead.', { ref: p.ref }));
-        if (!typed || !b.isConnected) return;
-        if (typed.toUpperCase() === p.ref.toUpperCase() && !await confirmProjectChange(tr('If clients have access to {ref}, deleting it will remove the project from their portal.', { ref: p.ref }), b)) return;
+        if (!typed || location.hash !== hash) return;
+        if (typed.toUpperCase() === p.ref.toUpperCase() && !await confirmProjectChange(tr('If clients have access to {ref}, deleting it will remove the project from their portal.', { ref: p.ref }), null, hash)) return;
         await store.deleteProject(p.id, typed); toast(tr('Project deleted.'), { tone: 'ok' }); location.hash = '#/board';
       }
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   }));
   // Renaming (BP-R4-42): the history keeps the old name, the portal and the search show the new one.
-  $('[data-rename]', app)?.addEventListener('click', async (event) => {
-    const p = d.project;
-    const b = event.currentTarget;
+  $('[data-rename]', app)?.addEventListener('click', async () => {
+    const p = d.project, hash = location.hash;
     const name = await askText(tr('New name for {ref}', { ref: p.ref }), [p.name], { note: tr('The client sees the new name in the portal. The history keeps the old one.') });
     if (!name || name === p.name) return;
     if (name.length > 200) { toast(tr('Keep the name under 200 characters.'), { tone: 'error' }); return; }
     const effect = (value) => tr('The client will see the project name “{name}” in the portal.', { name: value });
     const undo = async () => {
       if (!await confirmProjectChange(effect(p.name))) return;
-      try { await store.updateProject(p.id, { name: p.name }); toast(tr('Undone.'), { tone: 'ok' }); }
+      try { if (await store.updateProject(p.id, { name: p.name }) !== null) toast(tr('Undone.'), { tone: 'ok' }); }
       catch (err) { toast(tr(err.message), { tone: 'error' }); }
     };
     try {
-      if (!await confirmProjectChange(effect(name), b)) return;
-      await store.updateProject(p.id, { name });
+      if (!await confirmProjectChange(effect(name), null, hash)) return;
+      if (await store.updateProject(p.id, { name }) === null) return;
       toast(tr('Renamed.'), { tone: 'ok', undo });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   // Documents (BP-K-16/55/45): who sees it, delete with a way back, withdraw a quotation with a reason.
-  $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async () => {
+  $$('[data-doc-vis]', app).forEach((c) => c.addEventListener('change', async (event) => {
+    event.stopPropagation();
+    delete c.dataset.dirty;
     const doc = d.documents.find((item) => item.id === c.dataset.docVis);
     if (!doc) return;
-    const visible = c.checked; c.disabled = true; c.checked = doc.visible_to_client;
+    const visible = c.checked, hash = location.hash;
+    c.disabled = true; c.checked = doc.visible_to_client;
     try {
       const effect = tr(visible ? 'The client will be able to open “{title}” in the portal.' : 'The client will lose access to “{title}” in the portal.', { title: doc.title });
       if (!await confirmProjectChange(effect, c)) return;
-      await store.updateDocument(doc.id, { visible_to_client: visible });
+      const latest = (await store.getProject(id)).documents.find((item) => item.id === doc.id);
+      if (location.hash !== hash) return;
+      if (!latest || latest.title !== doc.title) throw new Error('Document status changed. Refresh the project.');
+      if (latest.visible_to_client !== visible) await store.updateDocument(doc.id, { visible_to_client: visible });
       c.checked = visible;
       toast(tr(visible ? 'The client sees this document now.' : 'Hidden from the client.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
@@ -708,7 +713,7 @@ export async function projectView(app, id, ctx) {
   }));
   $$('[data-doc-withdraw]', app).forEach((b) => b.addEventListener('click', async () => {
     // What happens to the project and its unpaid instalments is asked with the reason (BP-R3-08).
-    const p = d.project, unpaid = (d.payments || []).filter((x) => !x.paid_at);
+    const p = d.project, unpaid = (d.payments || []).filter((x) => !x.paid_at), hash = location.hash;
     const doc = d.documents.find((item) => item.id === b.dataset.docWithdraw);
     if (!doc) return;
     const otherPending = (d.documents || []).some((x) => x.kind === 'quote' && x.approval === 'pending' && !x.superseded_at && x.id !== b.dataset.docWithdraw);
@@ -718,7 +723,7 @@ export async function projectView(app, id, ctx) {
     const useOffer = store.withdrawQuoteOffer && choices.length;
     const a = await askText(tr('Why is this quotation withdrawn? The client no longer sees it as waiting for acceptance.'), [], useOffer ? { choices } : {});
     const why = typeof a === 'string' ? a : a?.text;
-    if (!why || !b.isConnected) return;
+    if (!why || location.hash !== hash) return;
     const back = useOffer ? a.back || null : null, remove = useOffer && a.unpaid === 'delete';
     const effect = [
       doc.visible_to_client && tr('The client portal will show “{title}” as withdrawn. The reason remains with the team.', { title: doc.title }),
@@ -726,7 +731,17 @@ export async function projectView(app, id, ctx) {
       remove && tr('{n} unpaid instalments will be removed from the client’s payment schedule.', { n: unpaid.length }),
     ].filter(Boolean).join('\n');
     try {
-      if (effect && !await confirmProjectChange(effect, b)) return;
+      if (effect && !await confirmProjectChange(effect, null, hash)) return;
+      const latest = await store.getProject(id);
+      if (location.hash !== hash) return;
+      const quote = latest.documents.find((item) => item.id === doc.id);
+      const latestUnpaid = (latest.payments || []).filter((x) => !x.paid_at);
+      if (!quote || quote.title !== doc.title || quote.visible_to_client !== doc.visible_to_client || quote.superseded_at !== doc.superseded_at || quote.approval !== doc.approval) {
+        throw new Error('Document status changed. Refresh the project.');
+      }
+      if ((back && latest.project.stage !== p.stage) || (remove && (latestUnpaid.length !== unpaid.length || unpaid.some((x) => !latestUnpaid.some((item) => item.id === x.id))))) {
+        throw new Error('The project changed while you were reviewing. Check the latest details and try again.');
+      }
       if (useOffer) await store.withdrawQuoteOffer(doc.id, why, back, remove ? 'delete' : 'keep');
       else await store.withdrawQuoteDoc(doc.id, why);
       toast(tr('Quotation withdrawn.'), { tone: 'ok' });
@@ -751,6 +766,7 @@ export async function projectView(app, id, ctx) {
     try {
       const note = await store.addMessage(id, body, true);
       f.body.value = ''; delete f.body.dataset.dirty;
+      if (note === null) return;
       toast(tr('Note added. Only the team sees it.'), { tone: 'ok', undo: undoAddedNote(id, note) });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); } finally { btn.disabled = false; }
   });
@@ -816,7 +832,7 @@ export async function projectView(app, id, ctx) {
     select.disabled = true;
     try {
       if (!await confirmProjectChange(accountManagerEffect(assignee), select)) return;
-      await store.updateProject(id, { assignee_id: assignee });
+      if (await store.updateProject(id, { assignee_id: assignee }) === null) return;
       select.value = assignee || '';
       toast(tr('Account manager saved.'));
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }

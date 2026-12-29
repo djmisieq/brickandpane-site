@@ -110,9 +110,10 @@ export async function myWorkView(app, nav, user) {
         const effect = tr('The client portal will show a change of project contact for {refs}.', { refs: toHand.map((p) => p.ref).join(', ') });
         if (!await confirmClientAction(effect) || !f.isConnected) return;
       }
-      for (const t of open) await store.updateTask(t.id, { assignee_id: assignee });
-      for (const p of toHand) await store.updateProject(p.id, { assignee_id: assignee });
-      toast(tr('Handed over.'));
+      let queued = false;
+      for (const t of open) if (await store.updateTask(t.id, { assignee_id: assignee }) === null) queued = true;
+      for (const p of toHand) if (await store.updateProject(p.id, { assignee_id: assignee }) === null) queued = true;
+      if (!queued) toast(tr('Handed over.'));
     } catch (err) { toast(tr(err.message)); }
     finally { btn.disabled = false; }
   });

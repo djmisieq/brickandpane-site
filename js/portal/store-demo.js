@@ -1176,8 +1176,6 @@ export const store = {
     if ('assignee_id' in patch && patch.assignee_id && patch.assignee_id !== p.assignee_id && patch.assignee_id !== sessionId()) note(s, patch.assignee_id, pid, 'assigned', `You now look after: ${p.name}`, p.ref);
     ['assignee_id', 'next_step', 'due_at', 'delivery_at', 'install_at', 'survey_at', 'name'].forEach((k) => { if (k in patch) p[k] = patch[k]; });
     if ('next_step' in patch) p.next_step_stage = patch.next_step ? p.stage : null;
-    const dy = (x) => new Date(x).toDateString().replace(/^(\w+) (\w+) (\d+) \d+$/, (_, a, m, d) => `${a} ${Number(d)} ${m}`);
-    if (changed.some((k) => ['delivery_at', 'install_at', 'survey_at'].includes(k))) notifyMembers(s, pid, 'dates', `${p.name}: dates updated`, [p.survey_at && `Survey ${dy(p.survey_at)}`, p.delivery_at && `Delivery ${dy(p.delivery_at)}`, p.install_at && `Fitting ${dy(p.install_at)}`].filter(Boolean).join(' · '));
     p.updated_at = now(); save(s); return changed;
   },
   async updateInternal(pid, patch) {

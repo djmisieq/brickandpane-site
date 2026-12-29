@@ -186,9 +186,10 @@ export function bindStrip(root, t, o) {
   const act = async (key, go, said, undo, afterSave, undoEffect) => {
     if (busy) return; busy = true; returnTo(t.id, key);
     try {
-      await go(); afterSave?.();
+      const canUndo = (await go()) !== false;
+      afterSave?.();
       const message = typeof said === 'function' ? said() : said;
-      const show = () => toast(message, { tone: 'ok', undo: undo && (async () => {
+      const show = () => toast(message, { tone: 'ok', undo: canUndo && undo && (async () => {
         if (undoEffect && !await confirmClientAction(undoEffect)) { show(); return; }
         await undoOf(undo)();
       }) });
@@ -215,7 +216,17 @@ export function bindStrip(root, t, o) {
     const same = (id || null) === (t.assignee || null); let told = null;
     const before = new Map(); t.ms.forEach((m) => { const k = m.assignee_id || ''; before.set(k, [...(before.get(k) || []), m.id]); });
     if (same && !word) return;
-    act('person', async () => { if (!same) await store.setMailAssignee(t.ms.map((m) => m.id), id || null); if (word) told = await wordFor(t, word, id); if (id && id !== o.me?.id) o.gave?.(id); }, id ? tr(word ? '{name} answers this email and has your note.' : id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name: o.team.find((u) => u.id === id)?.full_name || '' }) : tr('Nobody answers this email yet.'),
+    const name = o.team.find((u) => u.id === id)?.full_name || '';
+    act('person', async () => {
+      if (!same) await store.setMailAssignee(t.ms.map((m) => m.id), id || null);
+      if (word) told = await wordFor(t, word, id);
+      if (id && id !== o.me?.id) o.gave?.(id);
+      return !word || !!told;
+    }, () => {
+      if (word && !told) return tr('Your note is waiting to sync.');
+      if (!id) return tr('Nobody answers this email yet.');
+      return tr(told ? '{name} answers this email and has your note.' : id === o.me?.id ? 'This email is yours to answer.' : '{name} answers this email and has been told.', { name });
+    },
       async () => { if (told) await store.deleteTask(told); if (!same) for (const [k, ids] of before) await store.setMailAssignee(ids, k || null); });
   };
   o.give = answers; // the sheet with a word for them (mail-follow.js)

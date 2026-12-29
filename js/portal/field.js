@@ -136,7 +136,11 @@ export async function handoverView(app, pid, user) {
       if (share) {
         const snapshot = () => JSON.stringify([...new FormData(f)]);
         const before = snapshot();
-        const effect = [tr('This shares the signed handover PDF in the client portal.'), [p.ref, p.name].filter(Boolean).join(' · ')].join('\n');
+        const effect = [
+          tr('This shares the signed handover PDF in the client portal.'),
+          tr('Project members will receive a notification in the portal.'),
+          [p.ref, p.name].filter(Boolean).join(' · '),
+        ].join('\n');
         if (!await confirmClientAction(effect) || !f.isConnected || location.hash !== route
           || snapshot() !== before || cv.toDataURL('image/png') !== signature) return;
       }

@@ -1000,13 +1000,14 @@ export async function mailView(app, switcher, { quick = false } = {}) {
       if (!name || created.saving) return;
       created.saving = true; rename.elements.namedItem('name').readOnly = true; $('button', rename).disabled = true;
       try {
+        let saved = true;
         if (name !== created.name) {
           if (!await confirmClientAction(tr('Show “{name}” as the project name in the client portal.', { name })) ||
             made !== created || $('[data-mx-thread]', app)?.dataset.mxThread !== t.id) return;
-          await store.updateProject(created.id, { name });
+          saved = await store.updateProject(created.id, { name }) !== null;
         }
         if (made === created) made = null;
-        toast(tr('Project name saved.'), { tone: 'ok' });
+        if (saved) toast(tr('Project name saved.'), { tone: 'ok' });
         await again();
       } catch (err) { toast(tr(err.message), { tone: 'error' }); }
       finally {
@@ -1168,7 +1169,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   sortSync({ loose: queued.loose, all: list, projects, contacts, stale: failed, canStart: canProject, again, prepareStart: (t, name) => {
     const source = projectSource(t);
     if (!source || !canProject(t)) return null;
-    return { effect: projectStartEffect(source), run: (tell) => fromMail(source.id, t.tid ? t.ms : [source], false, again, { name, tell }) };
+    return { email: source.from_addr, effect: projectStartEffect(source), run: (tell) => fromMail(source.id, t.tid ? t.ms : [source], false, again, { name, tell }) };
   } });
   bindRules($('#mx-settings', app), again);
   $('[data-mx-mine]', app).addEventListener('submit', async (e) => {

@@ -1,13 +1,14 @@
 import { test, expect } from './fixtures.js';
 
 test.use({ autoConfirmClientDelivery: false });
+test.describe.configure({ timeout: 90000 });
 
 const demo = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('bp-portal-demo-v5')));
 const projectId = async (page) => (await demo(page)).projects.find((p) => p.ref === 'BP-2026-0001').id;
 const confirmations = (page) => page.locator('[data-client-confirm]');
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/admin.html#/board');
+  await page.goto('/admin.html#/board', { waitUntil: 'domcontentloaded' });
   await page.locator('[data-demo-login="staff"]').click();
   await page.locator('.kcard', { hasText: 'Hartley Road' }).click();
   await expect(page.locator('h1')).toContainText('Hartley Road');
@@ -27,7 +28,6 @@ async function review(page, effect, { cancel = false, stays } = {}) {
 }
 
 test('a visible upload, visibility changes and deletion apply only after both confirmations', async ({ page }) => {
-  test.slow();
   await page.locator('[data-tab="documents"]').click();
   await page.locator('[data-quick="doc"]').click();
   const form = page.locator('[data-doc]');
@@ -74,7 +74,28 @@ test('a visible upload, visibility changes and deletion apply only after both co
   await visible.click();
   await review(page, title);
   await expect.poll(async () => (await read()).visible).toBe(false);
+  await page.evaluate(async (id) => {
+    const { store } = await import('/js/portal/store.js');
+    const documentBin = store.documentBin;
+    const started = new Promise((resolve) => {
+      store.documentBin = async (...args) => {
+        store.documentBin = documentBin;
+        await new Promise((done) => {
+          window.releaseProjectRedraw = done;
+          resolve();
+        });
+        return documentBin.apply(store, args);
+      };
+    });
+    await store.updateInternal(id, { notes: 'Synthetic concurrent update' });
+    await started;
+  }, await projectId(page));
+  const control = await visible.elementHandle();
   await visible.click();
+  await expect(confirmations(page)).toHaveAttribute('data-client-confirm', '1');
+  await page.evaluate(() => window.releaseProjectRedraw());
+  await expect(visible).not.toBeChecked();
+  expect(await control.evaluate((el) => el.isConnected)).toBe(true);
   await review(page, ['will be able to open', title]);
   await expect.poll(async () => (await read()).visible).toBe(true);
   const remove = row.locator('[data-doc-del]');

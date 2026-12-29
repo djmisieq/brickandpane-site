@@ -161,7 +161,7 @@ export function confirmClientAction(effect) {
     dialog.addEventListener('keydown', (event) => { if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault(); });
     cancel.addEventListener('click', dismiss);
     next.addEventListener('click', (event) => {
-      if (event.detail > 1) return;
+      if (event.detail > 1) { cancel.focus(); return; }
       if (dialog.dataset.clientConfirm === '2') { confirmed = true; dismiss(); return; }
       dialog.dataset.clientConfirm = '2';
       $('#client-confirm-title', dialog).textContent = tr('Confirm the action (2 of 2)');

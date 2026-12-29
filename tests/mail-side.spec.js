@@ -156,6 +156,28 @@ test('side panel: a task from the email with Undo, a task ticked off, a note for
   expect((await state(page)).messages.find((m) => m.body === 'He wants the low threshold.').internal).toBe(true);
 });
 
+test('side panel: a queued task or note offers no success message or Undo', async ({ page }) => {
+  await start(page, [SAM]);
+  await open(page, 'What is included?');
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    store.addTask = async () => null;
+    store.addMessage = async () => null;
+  });
+  await part(page, 'tasks').locator('[data-ms="task"]').click();
+  await page.locator('#ms-task').fill('Review the threshold');
+  await page.locator('#ms-task').press('Enter');
+  await expect(page.locator('[data-ms-task]')).toBeHidden();
+  await expect(toast(page, 'Task added.')).toHaveCount(0);
+  await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toHaveCount(0);
+
+  await page.locator('#ms-note').fill('Follow up tomorrow.');
+  await page.locator('[data-ms-note]').getByRole('button', { name: 'Add note' }).click();
+  await expect(page.locator('#ms-note')).toHaveValue('');
+  await expect(toast(page, 'Note added.')).toHaveCount(0);
+  await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toHaveCount(0);
+});
+
 test('side panel: what is typed and where it is scrolled survive a refresh of the screen', async ({ page }) => {
   await start(page, [SAM]);
   await open(page, 'What is included?');

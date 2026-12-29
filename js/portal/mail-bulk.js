@@ -124,13 +124,25 @@ async function act(kind, list, arg = null, { single = false, after = null, undon
   steps += fit.length; fit.forEach((t) => doing.add(t.id)); const work = perform(kind, fit, arg); paint();
   const { undo, bad, why } = await work;
   // A word with it (one conversation only): a task for the colleague, taken back together with the rest.
-  let told = false;
-  if (word && !bad.length) try { const id = await wordFor(fit[0], word, arg); told = true; undo.push(() => store.deleteTask(id)); } catch (err) { toast(`${tr('Your note was not saved. Try again.')} ${tr(err.message)}`, { tone: 'error' }); await settle(fit, at); return; }
+  let told = false, queued = false;
+  if (word && !bad.length) {
+    try {
+      const id = await wordFor(fit[0], word, arg);
+      if (id) {
+        told = true;
+        undo.push(() => store.deleteTask(id));
+      } else queued = true;
+    } catch (err) {
+      toast(`${tr('Your note was not saved. Try again.')} ${tr(err.message)}`, { tone: 'error' });
+      await settle(fit, at);
+      return;
+    }
+  }
   // What failed stays ticked, so trying again is one click. A single row leaves my ticks alone.
   if (bad.length && !single) { chosen.clear(); bad.forEach((t) => chosen.add(t.id)); }
   const ok = fit.length - bad.length; if (ok) after?.(arg);
-  toast([ok && (told ? tr('{name} answers this email and has your note.', { name: nameOf(arg) }) : a.said(ok, arg)), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
-    { tone: bad.length ? 'error' : 'ok', undo: undo.length ? async () => { await back(undo); undone?.(); } : null });
+  toast([ok && (told ? tr('{name} answers this email and has your note.', { name: nameOf(arg) }) : a.said(ok, arg)), queued && tr('Your note is waiting to sync.'), out && !a.quiet && tr('Skipped: {n} ({why}).', { n: out, why: tr(a.why) }), bad.length && tr('Not changed: {n} ({why}).', { n: bad.length, why }), bad.length && !single && tr('They are still selected.')].filter(Boolean).join(' '),
+    { tone: bad.length ? 'error' : 'ok', undo: !queued && undo.length ? async () => { await back(undo); undone?.(); } : null });
   await settle(fit, at);
 }
 async function back(list) {

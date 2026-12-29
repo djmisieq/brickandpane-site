@@ -88,6 +88,7 @@ export async function runAfter(plan, { tid, messageId, note, pid, mail, clientCo
   if (plan.task) await go(tr('Task'), async () => {
     const me = await store.getUser().catch(() => null);
     const id = await store.addTask({ ...plan.task, note: mail ? withMail(note, mail) : note, project_id: pid || null, assignee_id: me?.id || null });
+    if (id === null) return;
     did.push(tr('task added')); back.push(() => store.deleteTask(id));
   });
   if (plan.remind) await go(tr('Reminder'), async () => {

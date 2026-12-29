@@ -76,6 +76,7 @@ function skeleton(name = '') {
   return `<div class="container-wide section-tight skel" aria-hidden="true">${b('is-e')}${b('is-t')}${body}</div><p class="visually-hidden" role="status">${esc(tr('Loading…'))}</p>`;
 }
 async function render(fromStore = false) {
+  if (fromStore && holdDialogRedraw()) return;
   reqP = null;
   if (fromStore) { await draw(fromStore); return; }
   // Only on the way into another view: a redraw of the same view keeps what it reads back from the page (open rows).
@@ -124,7 +125,7 @@ async function drawInto(app, fromStore) {
   }
   if (user.role !== 'staff') { app.innerHTML = `<div class="container section-tight"><p class="callout">${esc(tr('This area is for Brick & Pane staff.'))} <a href="portal.html">${tr('Go to your projects')}</a>.</p></div>`; await renderAppBar(bar, user, 'portal'); return; }
   // A live update redraws the page: fields the user has changed keep their values (lists too), others refill empty ones.
-  const keep = {}, dirty = new Set(), ticks = {}; if (fromStore) $$('textarea[id], input[id], select[id]', app).forEach((el) => { if (el.closest('form[data-saving], [data-message], .project-card [data-doc], .project-card [data-task-add], .project-card [data-task-log]')) return; if (el.type !== 'file' && el.type !== 'checkbox' && el.value) keep[el.id] = el.value; if (el.dataset.dirty) dirty.add(el.id); if (el.type === 'checkbox' && el.dataset.dirty) ticks[el.id] = el.checked; });
+  const keep = {}, dirty = new Set(), ticks = {}; if (fromStore) $$('textarea[id], input[id], select[id]', app).forEach((el) => { if (el.matches(SAVE_ON_CHANGE) || el.closest('form[data-saving], [data-message], .project-card [data-doc], .project-card [data-task-add], .project-card [data-task-log]')) return; if (el.type !== 'file' && el.type !== 'checkbox' && el.value) keep[el.id] = el.value; if (el.dataset.dirty) dirty.add(el.id); if (el.type === 'checkbox' && el.dataset.dirty) ticks[el.id] = el.checked; });
   const focused = document.activeElement?.id;
   // The app bar is drawn again on every update: what someone is typing in its search must survive that.
   const gq = $('#crm-gq', bar), typed = gq ? { v: gq.value, focus: document.activeElement === gq, at: gq.selectionStart } : null;
@@ -147,6 +148,8 @@ async function drawInto(app, fromStore) {
   if (!fromStore) rememberRecent(location.hash);
   menuFor(r.name, user.id);
   await sideNav(r);
+  const holdRedraw = fromStore ? holdDialogRedraw : undefined;
+  if (holdRedraw?.()) return;
   // The quote builder keeps its own state: live updates of projects must not redraw it while someone types.
   if (fromStore && r.name === 'quotes') return;
   // Someone is picking in a search box: the redraw waits until they have picked (it would close the list).
@@ -154,7 +157,7 @@ async function drawInto(app, fromStore) {
   // Someone is editing a cell or dragging a selection in a sheet: the redraw waits too.
   if (fromStore && gridBusy()) { clearTimeout(render.wait); render.wait = setTimeout(() => render(true), 1500); return; }
   try {
-    if (r.name === 'p' && r.id) { await projectView(app, r.id, { user, listRequests, REQ_TOPICS, bindReqFiles }); if (!fromStore) { const h = $('h1', app); if (h && !app.contains(document.activeElement)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } }
+    if (r.name === 'p' && r.id) { if (await projectView(app, r.id, { user, listRequests, REQ_TOPICS, bindReqFiles, holdRedraw }) === false) return; if (!fromStore) { const h = $('h1', app); if (h && !app.contains(document.activeElement)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } }
     else if (r.name === 'quotes') await quotesView(app, r.id, r.id ? '' : viewSwitch('quotes', await listRequests()));
     else if (r.name === 'enquiries') await enquiries(app);
     else if (r.name === 'companies') await companiesView(app, viewSwitch('companies', await listRequests()));
@@ -173,7 +176,7 @@ async function drawInto(app, fromStore) {
     else if (r.name === 'inbox') await inboxView(app);
     else if (r.name === 'timeline') await timelineView(app);
     else if (r.name === 'mail') await mailView(app, '');
-    else if (r.name === 'board' || r.name === 'list') await board(r.name === 'list', app);
+    else if (r.name === 'board' || r.name === 'list') { if (await board(r.name === 'list', app, holdRedraw) === false) return; }
     else await today(app); // an address the CRM does not know
   } catch (e) { sorry(app, e); }
   if (r.name === 'mail') newEnquiries();
@@ -193,9 +196,10 @@ const GROUPS = {
   am: ['Group by account manager', (p) => p.assignee?.full_name || tr('Unassigned'), (p) => (p.assignee ? 0 : 1)],
   waiting: ['Group by who we wait on', (p) => (p.internal?.waiting_on ? tr(WAITING[p.internal.waiting_on]) : tr('Nobody: our move')), (p) => (p.internal?.waiting_on ? 0 : 1)],
 };
-async function board(asList, app = page) {
+async function board(asList, app = page, holdRedraw) {
   document.title = `${tr('Projects CRM')} | Brick & Pane`;
   const [every, requests, openT, staff] = await Promise.all([store.listProjects(), listRequests(), loadTasks({ open: true }), asList ? store.listStaff().catch(() => []) : []]);
+  if (holdRedraw?.()) return false;
   // Archived projects are off the board and the list (0068), behind ?archive=1; the search still finds them.
   const showArchive = route().q.archive === '1', archived = every.filter((p) => p.archived_at);
   const all = every.filter((p) => (showArchive ? p.archived_at : !p.archived_at));
@@ -299,7 +303,7 @@ async function board(asList, app = page) {
     try {
       const effect = tr('The client portal will show a change of project contact for {refs}.', { refs: p.ref });
       if (!await confirmClientAction(effect) || !s.isConnected) { s.value = p.assignee_id || ''; return; }
-      await store.updateProject(p.id, { assignee_id: assignee });
+      if (await store.updateProject(p.id, { assignee_id: assignee }) === null) { s.value = p.assignee_id || ''; return; }
       toast(tr('Account manager saved.'), { tone: 'ok' });
     } catch (err) { s.value = p.assignee_id || ''; toast(tr(err.message), { tone: 'error' }); }
     finally { s.disabled = false; }
@@ -763,8 +767,9 @@ function bindReqFiles() {
 }
 
 // On every screen, a new one included (newScreen).
+const SAVE_ON_CHANGE = '[data-member-role], [data-doc-vis], [data-head-assignee], [data-pay-due], [data-cell-am]';
 function bindScreen(app) {
-  ['input', 'change'].forEach((type) => app.addEventListener(type, (ev) => { if (ev.target.matches?.('input, select, textarea')) ev.target.dataset.dirty = '1'; }));
+  ['input', 'change'].forEach((type) => app.addEventListener(type, (ev) => { if (ev.target.matches?.('input, select, textarea') && !ev.target.matches(SAVE_ON_CHANGE)) ev.target.dataset.dirty = '1'; }));
   // A form emptied after saving stays empty through the live redraw (BP-K-18: the task and the supplier quote came back,
   // one click from a duplicate): reset() forgets what was typed.
   app.addEventListener('reset', (ev) => { [...(ev.target.elements || [])].forEach((el) => { delete el.dataset.dirty; }); }, true);
@@ -778,9 +783,14 @@ let t = null;
 let toldAt = 0;
 // A live redraw waits while a dialog is open, so what is typed in it stays and its OK still works (BP-R4-14).
 let heldRedraw = false;
+function holdDialogRedraw() {
+  if (!document.querySelector('dialog[open]')) return false;
+  heldRedraw = true;
+  return true;
+}
 document.addEventListener('close', () => { if (heldRedraw && !document.querySelector('dialog[open]')) { heldRedraw = false; clearTimeout(t); t = setTimeout(() => render(true), 120); } }, true);
 store.onChange(() => {
-  if (document.querySelector('dialog[open]')) { heldRedraw = true; return; }
+  if (holdDialogRedraw()) return;
   clearTimeout(t); t = setTimeout(() => render(true), 120);
   const typing = [...page.querySelectorAll('textarea[data-dirty], input[data-dirty]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=date])')].some((el) => el.value.trim() && !el.closest('form[data-saving]') && (el === document.activeElement || !!el.closest('[data-stage], [data-message], [data-quick-note], .task-form, [data-cost-add]')));
   if (typing && !page.querySelector('form[data-saving]') && Date.now() - toldAt > 30000) { toldAt = Date.now(); toast(tr('Something on this page has just changed (maybe a colleague). What you are typing is kept: check it before you save.')); }

@@ -19,6 +19,18 @@ const ok = ({ data, error }) => {
 };
 // A change to a row that somebody has removed meanwhile changes nothing, and the server says nothing about it: said here.
 const there = (rows) => { if (!rows?.length) throw new Error('It is not there any more: somebody has removed it. Nothing was changed.'); };
+// Reusing the ID after a lost response leaves the first insert and its notifications alone.
+async function insertWithRetryId(table, row, identity) {
+  const [saved] = ok(await sb.from(table).upsert(row, { onConflict: 'id', ignoreDuplicates: true }).select('id'));
+  if (saved) return saved.id;
+  let existing = sb.from(table).select('id').eq('id', row.id);
+  for (const [field, value] of Object.entries(identity)) existing = existing.eq(field, value);
+  const result = ok(await existing.maybeSingle());
+  if (!result) throw new Error('The saved record could not be verified.');
+  return result.id;
+}
+const accountChanged = new Error('Your account changed. Try again in the account that started this action.');
+const verifyQueuedAccount = (expected, actual) => { if (expected && expected !== actual) throw accountChanged; };
 // Whole tables read once and shared (BP-R4-54: people and companies were read four times for one project page).
 // The live channel forgets them when they change; a minute at most otherwise.
 const memo = new Map();
@@ -89,9 +101,12 @@ const authUser = async () => {
 // key and on every return to the tab: each of these used to read everything again (live check, 26.12.2026).
 let who;
 sb.auth.onAuthStateChange((event, session) => {
-  const id = session?.user?.id || null, same = who === id || (who === undefined && event === 'INITIAL_SESSION');
-  who = id; if (same && event !== 'USER_UPDATED') return;
-  meCache = null; if (!same) emit();
+  const previous = who, id = session?.user?.id || null;
+  const same = previous === id || (previous === undefined && event === 'INITIAL_SESSION');
+  who = id;
+  if (!same || event === 'USER_UPDATED') meCache = null;
+  if (!same) emit();
+  if (previous !== id) dispatchEvent(new Event('bp-queue'));
 });
 
 const PROFILE = 'id, full_name, company, role, account_type';
@@ -293,10 +308,11 @@ export const store = {
     const openRows = await every(() => base(false));
     return open ? openRows : [...openRows, ...(ok(await base(true)) || [])];
   },
-  async addTask({ title, kind = 'task', note = '', due_on = null, assignee_id = null, project_id = null, request_id = null, done = false }) {
+  async addTask({ id, title, kind = 'task', note = '', due_on = null, assignee_id = null, project_id = null, request_id = null, done = false }, account) {
     const me = (await authUser()).data.user?.id ?? null;
-    const row = ok(await sb.from('tasks').insert({ title, kind, note, due_on, assignee_id, project_id, request_id, done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }).select('id').single());
-    emit(); return row?.id; // for Undo
+    verifyQueuedAccount(account, me);
+    const saved = await insertWithRetryId('tasks', { id, title, kind, note, due_on, assignee_id, project_id, request_id, done_at: done ? new Date().toISOString() : null, done_by: done ? me : null }, { created_by: me });
+    emit(); return saved; // for Undo
   },
   async setTaskDone(id, done) {
     const me = (await authUser()).data.user?.id ?? null;
@@ -689,11 +705,12 @@ export const store = {
     return id;
   },
 
-  async addMessage(pid, body, internal = false) {
+  async addMessage(pid, body, internal, id, account) {
     const { data: { user } } = await authUser();
-    const row = ok(await sb.from('messages').insert({ project_id: pid, author_id: user.id, body, internal }).select('id').single());
+    verifyQueuedAccount(account, user?.id);
+    const saved = await insertWithRetryId('messages', { id, project_id: pid, author_id: user.id, body, internal }, { project_id: pid, author_id: user.id });
     emit(); // shows the message even when realtime is blocked
-    return row.id;
+    return saved;
   },
 
   async moveProjectNote(pid, noteId, restoreFrom = null) {
@@ -818,7 +835,7 @@ export const store = {
 };
 
 // Offline queue (UX audit U3). Without a connection, these changes are kept in this browser and sent, in order,
-// as soon as it is back; the page shows how many are waiting. Only simple, staff-side changes are queued:
+// as soon as it is back; the page shows how many are waiting. Only simple changes are queued:
 // tasks, notes and messages, the facts of a project. Nothing else is attempted offline.
 // navigator.onLine alone is not trusted (feedback BP-MAIL-03, 29.11.2026: Chrome on Windows reported "offline" with a
 // working connection): a change is always tried first and kept only when the request itself could not go out.
@@ -830,41 +847,71 @@ const writeQ = (q) => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q))
 const editQueue = (edit) => navigator.locks ? navigator.locks.request(QUEUE_KEY, edit) : edit();
 // Only a request that could not go out; a TypeError from the page's own code is not "offline" (BP-K-20).
 const noNetwork = (err) => OFFLINE.test(err?.cause?.message || err?.message || err);
+const sessionAccount = async () => (await sb.auth.getSession()).data.session?.user?.id ?? null;
+const forAccount = (job, account) => !job.account || job.account === account;
+const retryArgs = (name, args) => {
+  if (name === 'addTask') return [{ ...args[0], id: args[0].id || crypto.randomUUID() }];
+  if (name === 'addMessage') {
+    const [pid, body, internal = false, id = crypto.randomUUID()] = args;
+    return [pid, body, internal, id];
+  }
+  return args;
+};
 // Can the CRM reach its server right now? Any answer (even an error status) means the network works.
 store.ping = async () => {
   // Through the same API the CRM uses (the auth health URL is refused by the browser across origins, BP-K-20).
   try { const { error } = await sb.from('profiles').select('id', { head: true }).limit(1); return !(error && /fetch|network|load failed/i.test(String(error.message || error))); } catch { return false; }
 };
 const real = {};
+const runChange = (name, args, account) => ['addTask', 'addMessage'].includes(name)
+  ? real[name](...args, account)
+  : real[name](...args);
 QUEUED.forEach((name) => {
   real[name] = store[name].bind(store);
-  store[name] = async (...args) => {
-    try { return await real[name](...args); } catch (err) {
-      if (!noNetwork(err)) throw err;
-      const saved = await editQueue(() => writeQ([...readQ(), { name, args, at: new Date().toISOString() }]));
+  store[name] = async (...input) => {
+    const account = who === undefined ? await sessionAccount() : who;
+    const args = retryArgs(name, input);
+    try { return await runChange(name, args, account); } catch (err) {
+      if (!noNetwork(err) || !account) throw err;
+      const saved = await editQueue(() => writeQ([...readQ(), { name, args, at: new Date().toISOString(), account }]));
       if (!saved) throw err;
       dispatchEvent(new Event('bp-queue')); return null;
     }
   };
 });
-store.queued = () => readQ().length;
+store.queued = () => who ? readQ().filter((job) => forAccount(job, who)).length : 0;
+function prepareQueuedChange(account) {
+  return editQueue(() => {
+    const queue = readQ(), index = queue.findIndex((job) => forAccount(job, account));
+    if (index < 0) return null;
+    const job = queue[index];
+    if (job.account) return job;
+    // Older entries have no account or record ID. Save those once before attempting the write.
+    const ready = { ...job, account, args: retryArgs(job.name, job.args) };
+    queue[index] = ready;
+    return writeQ(queue) ? ready : null;
+  });
+}
 let flushing = false;
 async function drainQueue() {
   if (flushing || !readQ().length) return 0;
   flushing = true; let sent = 0, failed = 0;
   try {
-    for (let q = readQ(); q.length; q = readQ()) {
-      const [job] = q;
-      try { await real[job.name](...job.args); sent += 1; } catch (err) {
-        if (noNetwork(err)) break; // still no connection: keep the rest for later
+    const account = await sessionAccount();
+    if (!account) return 0;
+    while (who === undefined || who === account) {
+      const job = await prepareQueuedChange(account);
+      if (!job || (who !== undefined && who !== account)) break;
+      try { await runChange(job.name, job.args, account); sent += 1; } catch (err) {
+        if (noNetwork(err) || err === accountChanged) break;
         failed += 1; console.warn('Queued change not saved', job.name, err.message);
       }
-      // Only the flusher removes jobs. Re-read after the await to preserve appended jobs,
-      // including when the head is an older entry without a unique identifier.
+      // Re-read after the await to preserve appended jobs and jobs owned by a different account.
       const removed = await editQueue(() => {
-        const [head, ...rest] = readQ();
-        if (JSON.stringify(head) !== JSON.stringify(job)) return false;
-        return writeQ(rest);
+        const queue = readQ(), index = queue.findIndex((entry) => forAccount(entry, account));
+        if (JSON.stringify(queue[index]) !== JSON.stringify(job)) return false;
+        queue.splice(index, 1);
+        return writeQ(queue);
       });
       if (!removed) break;
     }

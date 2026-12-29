@@ -37,7 +37,7 @@ async function review(page, effect, read, { cancel = false, privateText } = {}) 
   await dialog.locator('[data-client-next]').click();
   await expect(dialog).toHaveAttribute('data-client-confirm', '2');
   expect(await read()).toEqual(before);
-  await dialog.locator(cancel ? '[data-client-cancel]' : '[data-client-next]').click();
+  await dialog.locator(cancel ? '[data-client-cancel]' : '[data-client-next]').press('Enter');
   await expect(dialog).toHaveCount(0);
   if (cancel) expect(await read()).toEqual(before);
 }
@@ -143,7 +143,7 @@ test('recording a decision displays the portal effects and asks again after a fa
   expect(after.stage).toBe('accepted');
 });
 
-test('changing portal access and changing payment status require both steps each time', async ({ page }) => {
+test('changing portal access requires both steps each time', async ({ page }) => {
   await signIn(page);
   const pid = await idOf(page, 'Kitchen extension doors');
   const read = () => dataOf(page, pid);
@@ -154,9 +154,16 @@ test('changing portal access and changing payment status require both steps each
   }, pid);
   await page.goto(`/admin.html#/p/${pid}?tab=overview`);
   const member = page.locator('.team li', { hasText: 'Anna Clarke' });
-  await member.locator('[data-member-role]').selectOption('contractor');
+  const memberRole = member.locator('[data-member-role]');
+  await memberRole.selectOption('contractor');
+  await expect(memberRole).toHaveValue('client');
+  await expect(page.locator('[data-client-confirm]')).toContainText('Contractor');
+  await page.evaluate(async (id) => {
+    const { store } = await import('/js/portal/store.js');
+    await store.updateInternal(id, { notes: 'Synthetic change while the confirmation is open' });
+  }, pid);
   await review(page, 'Change this person’s project access.', read, { cancel: true });
-  await expect(member.locator('[data-member-role]')).toHaveValue('client');
+  await expect(memberRole).toHaveValue('client');
   await member.locator('[data-member-del]').click();
   await review(page, 'Remove this person’s access', read);
   await expect(member).toHaveCount(0);
@@ -164,7 +171,13 @@ test('changing portal access and changing payment status require both steps each
   await invite.locator('[data-invite-del]').click();
   await review(page, 'synthetic@example.test', read);
   await expect(invite).toHaveCount(0);
+});
 
+test('recording and undoing a payment require two confirmations each', async ({ page }) => {
+  await signIn(page);
+  const pid = await idOf(page, 'Kitchen extension doors');
+  const read = () => dataOf(page, pid);
+  await page.goto(`/admin.html#/p/${pid}?tab=overview`);
   const action = page.locator('tr', { hasText: 'On delivery' }).locator('[data-paid]');
   const submit = page.locator('.qd-pay [type="submit"]');
   await action.click();
