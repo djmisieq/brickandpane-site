@@ -491,16 +491,15 @@ export function bindDetail(root, d, refresh) {
   $$('[data-member-role]', root).forEach((s) => s.addEventListener('change', async () => {
     const id = s.dataset.memberRole, role = s.value, member = d.members.find((m) => m.user_id === id);
     if (s.disabled || !member || role === member.role) return;
-    let savedRole = member.role;
-    s.value = savedRole;
+    s.value = member.role;
     s.disabled = true;
     try {
       if (!await confirmPortal(s, tr('Change this person’s project access.'), member.user?.full_name || member.user?.email || id, tr(MEMBER_ROLES[role]))) return;
       await store.setMemberRole(pid, id, role);
-      savedRole = role;
+      member.role = role;
       toast(tr('Role changed.'), { tone: 'ok' });
     } catch (err) { toast(tr(err.message), { tone: 'error' }); }
-    finally { s.value = savedRole; s.disabled = false; }
+    finally { s.value = member.role; s.disabled = false; }
   }));
   $$('[data-member-del]', root).forEach((b) => b.addEventListener('click', async () => {
     const id = b.dataset.memberDel, member = d.members.find((m) => m.user_id === id);

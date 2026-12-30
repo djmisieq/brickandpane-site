@@ -176,7 +176,7 @@ export function watchOnline() {
   // Queued changes (store-supabase.js): say when they are kept, sent, or could not be saved.
   addEventListener('bp-queue', (e) => {
     show();
-    if (!e.detail) { check(); return; }
+    if (!e.detail) { if (pending()) check(); return; }
     if (e.detail.failed) toast(tr('{n} change(s) made offline could not be saved. Check them and try again.', { n: e.detail.failed }), { tone: 'error' });
     else if (e.detail.sent) toast(tr('{n} change(s) made offline are saved.', { n: e.detail.sent }), { tone: 'ok' });
   });
