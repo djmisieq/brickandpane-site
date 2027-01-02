@@ -202,7 +202,7 @@ test('no connection while closing a conversation: the error is said, nothing mov
 
 const reply = async (page, text) => { await page.locator('[data-mx-act="reply"]:visible').first().click(); await page.locator('#mx-c-text').fill(text); };
 const review = async (page) => { await page.locator('[data-mx-review]').click(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); };
-const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send').map((x) => x.args.send_id));
+const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send' && x.args?.action !== 'signature-preview').map((x) => x.args.send_id));
 
 test('a project attachment list can be retried without losing the reply', async ({ page }) => {
   await open(page, { filed: 2 }, '#/mail/m1');
@@ -325,7 +325,7 @@ test('portal copy retry: both steps are required, without a second email', async
 
 test('the answer to Send never comes back: said so, and sending again is the same email, not a second one', async ({ page }) => {
   await open(page, {}, '#/mail/m1'); await reply(page, 'Yes, on Monday.'); await review(page);
-  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
+  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' && x.args?.action !== 'signature-preview' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
   const go = page.locator('[data-mx-send]');
   await go.dblclick(); await proceed(page); await expect(page.locator('[data-mx-held-note]')).toContainText('may have gone already');
   await expect(page.locator('.toast').filter({ hasText: /Sent\.|Edge Function/ })).toHaveCount(0); expect(await sends(page)).toHaveLength(1);
