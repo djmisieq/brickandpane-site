@@ -140,9 +140,9 @@ Deno.serve(async (req) => {
   }
   await logIt({ status: 'sent', send_state: 'sent' });
   const now = new Date().toISOString();
-  // Filed in the CRM first, with its Message-ID: the sync then never keeps the copy in "Sent" a second time.
+  // Keep the text that went out for the conversation and future replies. The outbox keeps the original draft for portal copies.
   const filed = await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refsHeader, inReplyTo].filter(Boolean).join(' ').trim(),
-    direction: 'out', from_addr: acct.address, from_name: signature.name, to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id, attachments: kept,
+    direction: 'out', from_addr: acct.address, from_name: signature.name, to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: signed.text, project_id, attachments: kept,
     ...(typeof b?.full_reply === 'boolean' ? { full_reply: b.full_reply } : {}) }); // 0078: the full answer, or only an acknowledgement
   // The copy in Zimbra's "Sent" (owner, 29.11.2026). It can fail without undoing anything: the mail is sent.
   let appended_to: string | null = null, append_error: string | null = null;
