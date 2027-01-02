@@ -1936,17 +1936,17 @@ test('mail project: one click files the whole conversation on a new project; ans
   assert.equal(await on(await mail({ at: '2026-06-07T12:00:00Z', from: 'new@one.test', subject: 'Re: Another house', re: b.message_id })), null);
 });
 
-test('mail project: a client with an account owns it; no supplier, no second enquiry, nobody outside the team', async () => {
+test('mail project: a client with an account owns it; no supplier, nobody outside the team', async () => {
   const { mail, db, as, fails } = await queue();
   const make = async (m, who = S) => { await as(who); return (await db.query('select public.mail_new_project($1) p', [m.id])).rows[0].p; };
   const c = await mail({ at: '2026-06-02T10:00:00Z', from: 'client@x.com', subject: '' });
-  await db.exec("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier'); insert into public.contact_requests (name, email, consent_at) values ('Eve', 'Eve@form.test', now())");
+  await db.exec("insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
   const p = await make(c);
   await db.exec('reset role');
   assert.equal((await db.query('select owner_id from public.projects where id = $1', [p.id])).rows[0].owner_id, C);
   assert.equal((await db.query('select count(*)::int n from public.project_invites where project_id = $1', [p.id])).rows[0].n, 0);
   assert.ok(p.name.length > 0); // no subject: the sender
-  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/], ['eve@form.test', /enquiry from the website/]]) {
+  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/]]) {
     const m = await mail({ at: '2026-06-03T10:00:00Z', from, subject: `From ${from}` });
     await assert.rejects(make(m), why, from);
   }
@@ -2455,8 +2455,8 @@ test('mail project from one email: only that email is filed; the others stay whe
   const next = await one(f); assert.deepEqual([await shown(e), await shown(f)], [[had], [next.id]]);
 
   // The same refusals.
-  await db.exec("reset role; insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier'); insert into public.contact_requests (name, email, consent_at) values ('Eve', 'eve@form.test', now())");
-  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/], ['eve@form.test', /enquiry from the website/]]) await assert.rejects(one(await mail({ at: '2026-06-10T10:00:00Z', from, subject: `From ${from}` })), why, from);
+  await db.exec("reset role; insert into public.mail_contacts (match, kind) values ('@okna.test', 'supplier')");
+  for (const [from, why] of [['jan@okna.test', /not from a supplier/], ['kate@brickandpane.co.uk', /our own/]]) await assert.rejects(one(await mail({ at: '2026-06-10T10:00:00Z', from, subject: `From ${from}` })), why, from);
   const spam = await mail({ at: '2026-06-10T10:00:00Z', from: 'junk@spam.test', subject: 'Win' });
   await as(S); await db.query('select public.mail_mark_spam($1)', [spam.id]); await assert.rejects(one(spam), /in Spam/);
   const x = await mail({ at: '2026-06-11T10:00:00Z', from: 'x@y.test', subject: 'Doors' });
@@ -3176,5 +3176,40 @@ test('mail filing moves the whole visible conversation and undo preserves later 
     await db.query('update public.projects set archived_at = now() where id = $1', [a.id]);
     await as(S); await assert.rejects(file(a.id), /no longer available/);
     await db.exec('reset role; set role anon'); await fails(sql, [first.id, b.id, null]);
+  } finally { await db.close(); }
+});
+
+
+MIGRATIONS.push(readFileSync(new URL('../../supabase/migrations/20270102121847_mail_start_with_enquiry.sql', import.meta.url), 'utf8'));
+
+test('starting in Email converts a single matching enquiry with its openings and files the conversation', async () => {
+  const { db, mail, as } = await queue();
+  try {
+    const from = 'reactive@example.test';
+    const first = await mail({ at: '2026-06-02T10:00:00Z', from, subject: 'Glazing' });
+    const answer = await mail({ at: '2026-06-02T11:00:00Z', out: true, to: [from], subject: 'Re: Glazing', re: first.message_id });
+    const { id } = (await db.query(
+      "insert into public.contact_requests (name,email,message,location,staff_note,openings,consent_at) values ('Client', $1, 'Keep the threshold', 'Barnet', 'Staff note', $2::jsonb, now()) returning id",
+      [from, JSON.stringify([{ ref: 'W01', system: 'windows', width_mm: 1200 }])])).rows[0];
+    const make = async (m) => { await as(S); return (await db.query('select public.mail_new_project($1) as project', [m.id])).rows[0].project; };
+    const made = await make(first);
+    assert.equal(made.enquiry_id, id);
+    await db.exec('reset role');
+    assert.deepEqual((await db.query('select status,project_id from public.contact_requests where id=$1', [id])).rows[0], { status: 'converted', project_id: made.id });
+    assert.deepEqual((await db.query('select location,brief from public.projects where id=$1', [made.id])).rows[0], { location: 'Barnet', brief: 'Keep the threshold' });
+    assert.deepEqual((await db.query('select ref,width_mm from public.openings where project_id=$1', [made.id])).rows, [{ ref: 'W01', width_mm: 1200 }]);
+    assert.deepEqual((await db.query('select notes,source from public.project_internal where project_id=$1', [made.id])).rows[0], { notes: 'Staff note', source: 'email' });
+    assert.deepEqual((await db.query('select send_email,emailed_at from public.project_invites where project_id=$1', [made.id])).rows, [{ send_email: false, emailed_at: null }]);
+    assert.equal((await db.query('select project_id from public.mail_messages where id=$1', [answer.id])).rows[0].project_id, made.id);
+    await assert.rejects(make(first), /already on a project/);
+    await as(S);
+    assert.equal((await db.query('select public.convert_request($1) as project_id', [id])).rows[0].project_id, made.id);
+
+    await db.exec("reset role; insert into public.contact_requests (name,email,consent_at) values ('First','two@forms.test',now()), ('Second','two@forms.test',now())");
+    const ambiguous = await make(await mail({ at: '2026-06-03T10:00:00Z', from: 'two@forms.test', subject: 'New project' }));
+    assert.equal(ambiguous.enquiry_ambiguous, true);
+    assert.equal(ambiguous.enquiry_id, null);
+    await db.exec('reset role');
+    assert.equal((await db.query("select count(*)::int as n from public.contact_requests where email='two@forms.test' and project_id is null")).rows[0].n, 2);
   } finally { await db.close(); }
 });

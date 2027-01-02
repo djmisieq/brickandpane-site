@@ -506,12 +506,16 @@ let made = null; // the project just made here: its name can still be changed in
 // says things in its own window.
 const photo = (a) => /^image\/(jpe?g|png|hei[cf])\b|\.hei[cf]$/i.test(`${a.type || ''} ${a.name || ''}`) && a.size >= 30000;
 const starting = new Set(); // the emails a project is being started from
-const projectStartEffect = (source) => tr('Create a project and give {email} access to it in the portal, now or when they sign up.', { email: source.from_addr });
+const projectStartEffect = (source) => [
+  tr('Create a project and give {email} access to it in the portal, now or when they sign up.', { email: source.from_addr }),
+  tr('If the sender has exactly one open enquiry, its details will go on this project.'),
+].join(' ');
 async function fromMail(id0, ms, one, again, { name = '', tell = null } = {}) {
   const had = new Set(), once = (a) => { const k = `${a.name}|${a.size}`; return !had.has(k) && !!had.add(k); };
   const files = ms.filter((m) => m.direction === 'in' && !m.internal).flatMap((m) => (m.attachments || []).map((a, i) => ({ m, a, i }))).filter((x) => !x.a.inline || (photo(x.a) && once(x.a)));
   const p = await store.projectFromMail(id0, name, { one }), { id, ref } = p;
-  if (!tell) { made = p; toast(tr(files.length ? 'Project {ref} started. Saving the files…' : 'Project {ref} started.', { ref }), { tone: 'ok' }); await again(); }
+  const enquiryNote = p.enquiry_id ? tr('Linked the website enquiry.') : p.enquiry_ambiguous ? tr('Several enquiries match this sender. They are still available in Enquiries.') : '';
+  if (!tell) { made = p; toast([tr(files.length ? 'Project {ref} started. Saving the files…' : 'Project {ref} started.', { ref }), enquiryNote].filter(Boolean).join(' '), { tone: 'ok' }); await again(); }
   const save = async () => {
     const lost = []; let saved = 0;
     for (const { m, a, i } of files) {

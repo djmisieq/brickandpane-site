@@ -193,6 +193,21 @@ const orderMailFits = (s, c, m) => {
 };
 const needStaff = (s) => { const u = need(s); if (u.role !== 'staff') throw new Error('Staff only.'); return u; };
 const UNCLEAR = 'The mail server did not confirm, so this email may already have gone. Check the Sent folder in Zimbra before you send it again.';
+function convertDemoEnquiry(s, staff, r) {
+  const client = s.users.find((u) => u.email.toLowerCase() === r.email.toLowerCase() && u.role !== 'staff');
+  const staffEmail = s.users.some((u) => u.email.toLowerCase() === r.email.toLowerCase() && u.role === 'staff');
+  const pid = uid(); const t = now();
+  s.projects.push({ id: pid, ref: `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`, name: `${r.company || r.name}${r.location ? `, ${r.location}` : ''}`, owner_id: client?.id || staff.id, assignee_id: staff.id, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: r.location || '', riba_stage: r.riba_stage || '', building_type: r.building || '', systems: (r.systems || []).filter((x) => x !== 'unsure'), start_window: r.start || '', brief: r.message || '' });
+  if (client) s.members.push({ project_id: pid, user_id: client.id, role: 'owner' });
+  else if (!staffEmail) s.invites.push({ id: uid(), project_id: pid, email: r.email.toLowerCase(), role: 'owner', invited_by: staff.id, created_at: t });
+  s.internal[pid] = { value_gbp: null, probability: null, notes: r.staff_note || '' };
+  s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
+  const list = r.openings?.length ? r.openings : r.opening_width_mm ? [{ ref: 'D01', system: (r.systems || []).find((x) => x !== 'unsure') || 'lift-slide', width_mm: r.opening_width_mm, height_mm: r.opening_height_mm }] : [];
+  list.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'windows', material: ['alu', 'timber', 'pvc', 'alutimber'].includes(o.material) ? o.material : '', width_mm: o.width_mm ?? null, height_mm: o.height_mm ?? null, config: o.config || '', glazing: o.glazing || '', qty: o.qty || 1, notes: o.note || '' }));
+  Object.assign(r, { status: 'converted', project_id: pid });
+  return { project_id: pid, client: client ? 'linked' : staffEmail ? 'staff' : 'invited', emailed: false };
+}
+
 export const store = {
   mode: 'demo',
   onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
@@ -826,20 +841,34 @@ export const store = {
     if (one && m.project_id && (s.mailLog || []).some((x) => x.data?.mail === id)) throw new Error('This email has already started a project.');
     if (!one && ms.some((x) => x.project_id)) throw new Error('This conversation is already on a project.');
     if (/@brickandpane\.co\.uk$/.test(a) || s.mailContacts.some((c) => c.kind === 'supplier' && (c.match === a || (c.match.startsWith('@') && a.endsWith(c.match))))) throw new Error('A project starts from a client’s email, not from a supplier’s or our own.');
-    if ((s.requests || []).some((r) => r.email.toLowerCase() === a && !r.project_id && ['new', 'replied'].includes(r.status))) throw new Error('This person has sent an enquiry from the website. Make the project from it, under Enquiries: this email will join it.');
+    const matches = (s.requests || []).filter((r) => r.email.toLowerCase() === a && !r.project_id && ['new', 'replied'].includes(r.status));
+    const enquiry = matches.length === 1 ? matches[0] : null;
     // The rest of the conversation stays where it is shown now, although the address is about to be known on the new project.
     const was = !one ? {} : Object.fromEntries((await store.listMail()).filter((x) => st.get(x.id)?.thread_id === tid && !x.project_id && !x.auto_off).map((x) => [x.id, x.projects]));
-    const client = s.users.find((u) => u.email.toLowerCase() === a && u.role !== 'staff'), pid = uid(), t = now(), ref = `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`;
-    const nm = name.trim() || String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').trim() || m.from_name || a;
-    s.projects.push({ id: pid, ref, name: nm, owner_id: client?.id || staff.id, assignee_id: null, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: '', riba_stage: '', building_type: '', systems: [], start_window: '', brief: '' });
-    if (client) s.members.push({ project_id: pid, user_id: client.id, role: 'owner' }); else s.invites.push({ id: uid(), project_id: pid, email: a, role: 'owner', invited_by: staff.id, created_at: t });
-    s.internal[pid] = { value_gbp: null, probability: null, notes: '', source: 'email' };
-    s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
+    let pid, ref;
+    const t = now();
+    let nm = name.trim() || String(m.subject || '').replace(/^\s*((re|fw|fwd|aw|odp|pd|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').trim() || m.from_name || a;
+    if (enquiry) {
+      pid = convertDemoEnquiry(s, staff, enquiry).project_id;
+      const project = s.projects.find((item) => item.id === pid);
+      if (name.trim()) project.name = nm;
+      ({ ref, name: nm } = project);
+    } else {
+      const client = s.users.find((u) => u.email.toLowerCase() === a && u.role !== 'staff');
+      pid = uid();
+      ref = `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`;
+      s.projects.push({ id: pid, ref, name: nm, owner_id: client?.id || staff.id, assignee_id: null, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: '', riba_stage: '', building_type: '', systems: [], start_window: '', brief: '' });
+      if (client) s.members.push({ project_id: pid, user_id: client.id, role: 'owner' }); else s.invites.push({ id: uid(), project_id: pid, email: a, role: 'owner', invited_by: staff.id, created_at: t });
+      s.internal[pid] = { value_gbp: null, probability: null, notes: '' };
+      s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
+    }
+    s.internal[pid].source = 'email';
     s.people ||= []; let pe = s.people.find((x) => String(x.email || '').toLowerCase() === a); if (!pe) { pe = { id: uid(), full_name: m.from_name || a, job_title: '', email: a, phone: '', notes: '', created_at: t }; s.people.push(pe); }
     (s.projectPeople ||= []).push({ project_id: pid, person_id: pe.id, role: 'contact', is_main: true, created_at: t });
     ms.forEach((x) => { if (one ? x === m : !x.dismissed) { x.project_id = pid; x.auto_off = false; } else if (was[x.id] && was[x.id].length < 2) { x.project_id = was[x.id][0] || null; x.auto_off = !was[x.id].length; } });
     (s.mailLog ||= []).unshift({ tid, at: t, actor: staff.full_name, kind: 'state', data: { project: ref, ...(one ? { mail: id } : {}) } });
-    notifyStaff(s, pid, 'new_project', `New project: ${nm}`, ref); save(s); return { id: pid, ref, name: nm };
+    notifyStaff(s, pid, 'new_project', `New project: ${nm}`, ref); save(s);
+    return { id: pid, ref, name: nm, enquiry_id: enquiry?.id, enquiry_ambiguous: matches.length > 1 };
   },
   async markSpam(id) {
     const s = load(); const u = needStaff(s); demoMail(s); const m = s.mail.find((x) => x.id === id), a = m.from_addr.toLowerCase();
@@ -880,19 +909,9 @@ export const store = {
     const r = (s.requests || []).find((x) => x.id === id);
     if (!r) throw new Error('Enquiry not found.');
     if (r.project_id) return { project_id: r.project_id, client: 'linked', emailed: false };
-    const client = s.users.find((u) => u.email.toLowerCase() === r.email.toLowerCase() && u.role !== 'staff');
-    const staffEmail = s.users.some((u) => u.email.toLowerCase() === r.email.toLowerCase() && u.role === 'staff');
-    const pid = uid(); const t = now();
-    s.projects.push({ id: pid, ref: `BP-2026-${String(s.projects.length + 1).padStart(4, '0')}`, name: `${r.company || r.name}${r.location ? `, ${r.location}` : ''}`, owner_id: client?.id || staff.id, assignee_id: staff.id, stage: 'submitted', stage_changed_at: t, created_at: t, updated_at: t, next_step: 'We’ll confirm receipt.', location: r.location || '', riba_stage: r.riba_stage || '', building_type: r.building || '', systems: (r.systems || []).filter((x) => x !== 'unsure'), start_window: r.start || '', brief: r.message || '' });
-    if (client) s.members.push({ project_id: pid, user_id: client.id, role: 'owner' });
-    else if (!staffEmail) s.invites.push({ id: uid(), project_id: pid, email: r.email.toLowerCase(), role: 'owner', invited_by: staff.id, created_at: t });
-    s.internal[pid] = { value_gbp: null, probability: null, notes: r.staff_note || '' };
-    s.events.push({ id: uid(), project_id: pid, from_stage: null, to_stage: 'submitted', note: 'Project received.', visible_to_client: true, actor_id: staff.id, created_at: t });
-    const list = r.openings?.length ? r.openings : r.opening_width_mm ? [{ ref: 'D01', system: (r.systems || []).find((x) => x !== 'unsure') || 'lift-slide', width_mm: r.opening_width_mm, height_mm: r.opening_height_mm }] : [];
-    list.forEach((o) => s.openings.push({ id: uid(), project_id: pid, ref: o.ref || '', system: o.system || 'windows', material: ['alu', 'timber', 'pvc', 'alutimber'].includes(o.material) ? o.material : '', width_mm: o.width_mm ?? null, height_mm: o.height_mm ?? null, config: o.config || '', glazing: o.glazing || '', qty: o.qty || 1, notes: o.note || '' }));
-    Object.assign(r, { status: 'converted', project_id: pid });
+    const result = convertDemoEnquiry(s, staff, r);
     save(s);
-    return { project_id: pid, client: client ? 'linked' : staffEmail ? 'staff' : 'invited', emailed: false };
+    return result;
   },
   async listProjects() {
     const s = load(); const u = need(s);

@@ -10,14 +10,15 @@ const conversation = (page) => page.locator('.mx-row', { hasText: SUBJECT });
 const confirm = (page) => page.locator('dialog[data-client-confirm]');
 const snapshot = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEY);
 
-async function seed(page, { project = false, quote = false, knownClient = false } = {}) {
+async function seed(page, { project = false, quote = false, knownClient = false, enquiry = false } = {}) {
   await page.goto('/robots.txt');
-  const projectId = await page.evaluate(async ({ key, sender, subject, project, quote, knownClient }) => {
+  const projectId = await page.evaluate(async ({ key, sender, subject, project, quote, knownClient, enquiry }) => {
     const { store } = await import('/js/portal/store-demo.js');
     await store.demoLogin('staff');
     const s = JSON.parse(localStorage.getItem(key)), existing = s.projects[0], now = new Date().toISOString();
     s.mailQueueFrom = new Date(Date.now() - 86400000).toISOString();
     s.mailContacts = [];
+    if (enquiry) s.requests.push({ id: 'mail-enquiry', email: sender, name: 'Test Client', status: 'new', location: 'Barnet', message: 'Keep the threshold', created_at: now });
     if (knownClient) s.users.push({ ...s.users.find((u) => u.role !== 'staff'), id: 'u-test-client', email: sender });
     s.mail = [{
       id: 'm-consent', account: 'contact@brickandpane.co.uk', folder: 'INBOX', direction: 'in', from_addr: sender,
@@ -34,7 +35,7 @@ async function seed(page, { project = false, quote = false, knownClient = false 
     }
     localStorage.setItem(key, JSON.stringify(s));
     return existing.id;
-  }, { key: KEY, sender: SENDER, subject: SUBJECT, project, quote, knownClient });
+  }, { key: KEY, sender: SENDER, subject: SUBJECT, project, quote, knownClient, enquiry });
   await page.goto('/admin.html#/mail');
   await expect(conversation(page)).toBeVisible();
   return projectId;
@@ -50,6 +51,23 @@ async function decide(page, yes) {
   await confirm(page).locator(yes ? '[data-client-next]' : '[data-client-cancel]').click();
   await expect(confirm(page)).toHaveCount(0);
 }
+
+test('a website enquiry becomes a project directly from the open email', async ({ page }) => {
+  await seed(page, { enquiry: true });
+  await conversation(page).click();
+  await page.locator('[data-mc-strip] [data-mx-project]').click();
+  await firstStep(page);
+  expect((await snapshot(page)).requests.find((r) => r.id === 'mail-enquiry').status).toBe('new');
+  await decide(page, true);
+  await expect(page.locator('[data-mc-proj]')).toContainText('Test Client, Barnet');
+  await page.reload();
+  await expect(page.locator('[data-mc-proj]')).toContainText('Test Client, Barnet');
+  const state = await snapshot(page);
+  const request = state.requests.find((r) => r.id === 'mail-enquiry');
+  expect(request.status).toBe('converted');
+  expect(request.project_id).toBe(state.mail[0].project_id);
+  expect(state.projects.filter((p) => p.brief === 'Keep the threshold')).toHaveLength(1);
+});
 
 test('project creation and rename from mail only save after both confirmation steps', async ({ page }) => {
   await seed(page);
