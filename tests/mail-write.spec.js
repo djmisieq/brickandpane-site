@@ -50,16 +50,16 @@ const OLA = { h: 5, who: 'ola@home.example', subject: 'Six windows', body_text: 
 const OKNA = { h: 6, who: 'biuro@okna.example', subject: 'Which drawing?', on: true };
 
 test('write: the selected mailbox signature is a separate preview in compose and review', async ({ page }) => {
-  await start(page, [SAM]);
+  await start(page, [SAM], { put: 's.users.find(u => u.id === "u-tom").email = "kate@brickandpane.co.uk";' });
   await page.evaluate(async () => {
     const { store } = await import('/js/portal/store.js');
-    store.myMailBoxes = async () => ['contact@brickandpane.co.uk', 'kate@brickandpane.co.uk'];
     store.mailSignature = async (from) => `<div data-bp-signature="1">Kind regards, <strong>${from}</strong></div>`;
   });
   await reply(page, SAM.subject);
   const draft = c(page);
   await draft.locator('#mx-c-text').fill('Review the opening dimensions.');
   await expect(draft.locator('[data-mx-signature]')).toContainText('contact@brickandpane.co.uk');
+  if (await draft.locator('[data-mw-det]').isVisible()) await draft.locator('[data-mw-det]').click();
   await draft.locator('#mx-c-from').selectOption('kate@brickandpane.co.uk');
   await expect(draft.locator('[data-mx-signature]')).toContainText('kate@brickandpane.co.uk');
   await expect(draft.locator('#mx-c-text')).toHaveValue('Review the opening dimensions.');
