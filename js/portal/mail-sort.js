@@ -164,7 +164,8 @@ async function makeRule(st, match, pid, t, r = {}) {
 }
 const fileOn = (p) => act('project', now.on, p, (ts) => tr('{n} conversations filed on {ref}.', { n: ts.length, ref: p.ref }), S.rule);
 // The project and its original invitation have the same server transaction timestamp.
-async function unusedProjectInvite({ id, ref, name, email }) {
+async function unusedProjectInvite({ id, ref, name, email, enquiry }) {
+  if (enquiry) throw new Error(tr('Project {ref} has been used or its portal access has changed. Open the project to review it.', { ref }));
   const { project, members, invites, openings, messages, documents, changes, payments } = await store.getProject(id);
   const original = (invite) => invite.email.toLowerCase() === email && invite.created_at === project.created_at &&
     invite.invited_by === project.owner_id && !invite.send_email && !invite.emailed_at &&
@@ -204,7 +205,7 @@ function startProject() {
     d.close(); const was = whereNow(on);
     step(on, tr('Project “{name}” started from {n} conversations.', { name, n: on.length }), async (st) => {
       const p = await start.run((text) => say(text, true)), rest = on.filter((x) => x !== t);
-      st.startedProject = { id: p.id, ref: p.ref, name: p.name, email: start.email.toLowerCase() };
+      st.startedProject = { id: p.id, ref: p.ref, name: p.name, email: start.email.toLowerCase(), enquiry: p.enquiry_id };
       st.clientUndo = tr('Archive {ref} and cancel its original portal invitation if it is still pending for {email}.', { ref: p.ref, email: start.email });
       st.undo.push(async () => {
         const invite = await unusedProjectInvite(st.startedProject);
