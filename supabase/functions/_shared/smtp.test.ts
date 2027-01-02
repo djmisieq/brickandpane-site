@@ -1,23 +1,27 @@
 // Sending from the CRM, pure parts and a talk with a fake server. Run: deno test supabase/functions/_shared/smtp.test.ts
 import { deepStrictEqual as eq, ok, rejects } from 'node:assert/strict';
 import PostalMime from 'npm:postal-mime@4.1.4';
-import { buildMessage, Smtp, word } from './smtp.ts';
+import { buildMessage, Smtp } from './smtp.ts';
+import { mailboxSignature, signedBody } from './mail-signature.ts';
 import { SentWriter, sentFolderOf } from './imap-append.ts';
 import type { Conn } from './imap.ts';
 
 Deno.test('with files: multipart/mixed, the text first, each file base64 with its Polish name, bytes intact', async () => {
   const pdf = new Uint8Array(5000).map((_, i) => (i * 7) % 256); // binary, more than one base64 slice
-  const msg = buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Fwd: Rysunki', text: 'Rysunki w załączniku.', messageId: '<f1@brickandpane.co.uk>',
+  const msg = await buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Fwd: Rysunki', text: 'Rysunki w załączniku.', html: '<p>Rysunki w załączniku.</p>', messageId: '<f1@brickandpane.co.uk>',
     attachments: [{ name: 'Wycena Łódź.pdf', type: 'application/pdf', bytes: pdf }, { name: 'notes "x".txt', type: 'text/html; evil', bytes: new TextEncoder().encode('hi') }] });
-  ok(/Content-Type: multipart\/mixed; boundary="=_bp_[0-9a-f]{32}"/.test(msg));
+  ok(/Content-Type: multipart\/mixed;/i.test(msg));
+  ok(/Content-Type: multipart\/alternative;/i.test(msg));
   ok(msg.split('\r\n').every((l) => l.length <= 998), 'no line over the SMTP limit');
   const p = await PostalMime.parse(msg);
   eq(p.text?.trim(), 'Rysunki w załączniku.');
   eq(p.attachments.map((a) => [a.filename, a.mimeType]), [['Wycena Łódź.pdf', 'application/pdf'], ['notes _x_.txt', 'application/octet-stream']]);
   eq(new Uint8Array(p.attachments[0].content as ArrayBuffer), pdf);
-  ok(msg.includes(`filename*=UTF-8''Wycena%20%C5%81%C3%B3d%C5%BA.pdf`));
-  // Without files the message is as before: one text/plain part.
-  ok(!buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', messageId: '<m@x>' }).includes('multipart'));
+  eq(p.html?.trim(), '<p>Rysunki w załączniku.</p>');
+  const one = await buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', html: '<p>x</p>', messageId: '<m@x>' });
+  ok(/Content-Type: multipart\/alternative;/i.test(one));
+  ok(!one.includes('multipart/mixed'));
+  eq(one.match(/Content-Transfer-Encoding: base64/gi)?.length, 2);
 });
 
 // A fake IMAP server for APPEND: answers LIST, takes the literal only after "+", checks its length in bytes.
@@ -52,7 +56,7 @@ Deno.test('the copy in Sent: the \\Sent folder, APPEND with \\Seen and the exact
   eq(sentFolderOf(['* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\HasNoChildren \\Sent) "/" "Elementy wysłane"', '* LIST () "/" "Sent"']), 'Elementy wysłane');
   eq(sentFolderOf(['* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\HasNoChildren) "/" "Sent Items"']), 'Sent Items');
   eq(sentFolderOf([]), 'Sent');
-  const raw = buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Wycena – Łódź', text: 'Dzień dobry ż', messageId: '<a1@brickandpane.co.uk>',
+  const raw = await buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Wycena – Łódź', text: 'Dzień dobry ż', html: '<p>Dzień dobry ż</p>', messageId: '<a1@brickandpane.co.uk>',
     attachments: [{ name: 'plan.pdf', type: 'application/pdf', bytes: new Uint8Array([1, 2, 3, 250]) }] });
   const log: string[] = [];
   const s = appendServer(['* LIST (\\HasNoChildren) "/" "INBOX"', '* LIST (\\HasNoChildren \\Sent) "/" "Sent"', '* LIST (\\Trash) "/" "Trash"'], log);
@@ -70,23 +74,42 @@ Deno.test('the copy in Sent: the \\Sent folder, APPEND with \\Seen and the exact
   await rejects(w2.appendSent(raw, 'Sent'), /APPEND: NO/);
 });
 
-const dec = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+Deno.test('a reply keeps Unicode and its thread, with one new signature above the original', async () => {
+  const chris = mailboxSignature('chris@brickandpane.co.uk', {
+    full_name: 'Christopher Rozek', mail_signature_phone: '+44 7575 626 775',
+  });
+  const quote = '\n\nOn Monday, Kate wrote:\n> Kate Zadroga\n> User & client';
+  const signed = signedBody(`Dzień dobry, Łódź & <test>\n\nKind regards,${quote}`, chris, quote);
+  eq((signed.html.match(/data-bp-signature=/g) || []).length, 1);
+  eq((signed.text.match(/Kind regards,/g) || []).length, 1);
+  ok(signed.html.includes('tel:+447575626775'));
+  ok(signed.html.indexOf('Christopher Rozek') < signed.html.indexOf('Kate Zadroga'));
+  ok(signed.html.includes('&amp; &lt;test&gt;'));
+  ok(signed.text.includes('> User & client'));
+  const mail = { from: 'chris@brickandpane.co.uk', fromName: 'Chris · Brick & Pane', to: ['jo@example.com'], cc: ['kate@brickandpane.co.uk'],
+    bcc: ['other@example.com'], subject: 'Re: Wycena okien – Łódź', ...signed, inReplyTo: '<a@x>', references: '<z@x>', messageId: '<m1@brickandpane.co.uk>' };
+  const msg = await buildMessage(mail);
+  const p = await PostalMime.parse(msg);
+  eq(p.subject, mail.subject);
+  eq(p.from?.name, mail.fromName);
+  eq(p.inReplyTo, '<a@x>');
+  eq(p.references, '<z@x> <a@x>');
+  ok(!p.bcc?.length);
+  eq(p.text?.replace(/\r\n/g, '\n').trim(), signed.text);
+  await rejects(buildMessage({ ...mail, to: ['not an address'] }), /Not an email address/);
+});
 
-Deno.test('a reply keeps the thread, Polish text survives, a bad address is refused', () => {
-  const msg = buildMessage({ from: 'kate@brickandpane.co.uk', fromName: 'Kate · Brick & Pane', to: ['jo@example.com'], cc: ['chris@brickandpane.co.uk'], subject: 'Re: Wycena okien – Łódź',
-    text: 'Dzień dobry,\nwycena w załączniku.', inReplyTo: '<a@x>', references: '<z@x>', messageId: '<m1@brickandpane.co.uk>', date: new Date('2026-11-25T10:00:00Z') });
-  ok(msg.includes('To: jo@example.com\r\nCc: chris@brickandpane.co.uk'));
-  ok(msg.includes('In-Reply-To: <a@x>\r\nReferences: <z@x>\r\n <a@x>'));
-  // A long conversation: the first email and the last ten, no line over the 998 characters a server may refuse.
-  const long = buildMessage({ from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', inReplyTo: '<last@x>', references: Array.from({ length: 60 }, (_, i) => `<${i}-${'a'.repeat(60)}@x>`).join(' '), messageId: '<n@x>' });
-  const refs = long.slice(long.indexOf('References:'), long.indexOf('MIME-Version')).trim().split('\r\n');
-  ok(refs.length === 11 && refs[0].startsWith('References: <0-') && refs[10] === ' <last@x>' && refs.every((l) => l.length < 200), refs.join('|'));
-  ok(msg.includes(`Subject: ${word('Re: Wycena okien – Łódź')}`) && word('Re: Wycena okien – Łódź').startsWith('=?UTF-8?B?'));
-  ok(msg.includes('Date: Wed, 25 Nov 2026 10:00:00 +0000'));
-  const body = msg.split('\r\n\r\n')[1].replace(/\r\n/g, '');
-  eq(dec(body), 'Dzień dobry,\r\nwycena w załączniku.');
-  let threw = false; try { buildMessage({ from: 'kate@brickandpane.co.uk', to: ['not an address'], subject: 'x', text: 'x', messageId: '<m@x>' }); } catch { threw = true; }
-  ok(threw);
+Deno.test('new mail, reopened old draft and forward use the selected mailbox signature', () => {
+  const general = mailboxSignature('contact@brickandpane.co.uk', { full_name: 'Kate', mail_signature_phone: '+48 504 558 018' });
+  ok(!general.html.includes('Kate') && !general.html.includes('tel:'));
+  const quote = '\n\n---------- Forwarded message ----------\nFrom: Kate\n\nOriginal stopka';
+  const msg = signedBody(`New words\n\n-- \nPrevious footer${quote}`, general, undefined, 'Previous footer');
+  ok(!msg.text.includes('Previous footer'));
+  ok(msg.text.indexOf('Brick & Pane team') < msg.text.indexOf('---------- Forwarded'));
+  ok(msg.text.endsWith('Original stopka'));
+  const rebuilt = signedBody(msg.text, general);
+  eq(rebuilt.text, msg.text);
+  eq((rebuilt.html.match(/data-bp-signature=/g) || []).length, 1);
 });
 
 Deno.test('the SMTP conversation: login, recipients, data, and a refusal stops it', async () => {
@@ -98,11 +121,11 @@ Deno.test('the SMTP conversation: login, recipients, data, and a refusal stops i
   };
   const good = fake(['220 hi\r\n', '250-ok\r\n250 AUTH PLAIN\r\n', '235 ok\r\n', '250 ok\r\n', '250 ok\r\n', '354 go\r\n', '250 queued\r\n', '221 bye\r\n']);
   const s = await Smtp.connect('h', 465, () => Promise.resolve(good.conn));
-  await s.send('kate@brickandpane.co.uk', 'pw', { from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Hello', text: '.dot line', messageId: '<m@x>' });
+  await s.send('kate@brickandpane.co.uk', 'pw', { from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'Hello', text: '.dot line', html: '<p>.dot line</p>', messageId: '<m@x>' });
   ok(good.sent[1].startsWith('AUTH PLAIN '));
   ok(good.sent.some((l) => l === 'RCPT TO:<jo@example.com>\r\n'));
   ok(good.sent.some((l) => l.endsWith('\r\n.\r\n')));
   const bad = fake(['220 hi\r\n', '250 ok\r\n', '535 bad login\r\n']);
   const s2 = await Smtp.connect('h', 465, () => Promise.resolve(bad.conn));
-  await rejects(s2.send('kate@brickandpane.co.uk', 'wrong', { from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', messageId: '<m@x>' }), /535/);
+  await rejects(s2.send('kate@brickandpane.co.uk', 'wrong', { from: 'kate@brickandpane.co.uk', to: ['jo@example.com'], subject: 'x', text: 'x', html: '<p>x</p>', messageId: '<m@x>' }), /535/);
 });

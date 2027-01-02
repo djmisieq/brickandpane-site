@@ -5,6 +5,7 @@
 // Deploy: supabase functions deploy invite-email --no-verify-jwt
 // Secrets: RESEND_API_KEY, MAIL_FROM, PORTAL_URL (shared with notify-email).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { deliverSystemMail } from '../_shared/system-mail.ts';
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const PORTAL_URL = Deno.env.get('PORTAL_URL') ?? 'https://brickandpane.co.uk/portal.html';
@@ -64,11 +65,7 @@ Deno.serve(async (req) => {
     .eq('id', inv.id).is('emailed_at', null).select('id');
   if (!claimed?.length) return new Response('skipped', { status: 200 });
 
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), reply_to: REPLY_TO, to: inv.email, subject: t.subject(project.ref), html }),
-  });
+  const res = await deliverSystemMail(supabase, { to: inv.email, subject: t.subject(project.ref), html, replyTo: REPLY_TO });
   if (!res.ok) {
     await supabase.from('project_invites').update({ emailed_at: null }).eq('id', inv.id);
     return new Response(`mail failed: ${await res.text()}`, { status: 502 });

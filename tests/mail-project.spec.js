@@ -58,7 +58,7 @@ test('mail project: one click starts it, files the conversation and its files; t
   await expect(page.locator('.mx-row-subj')).toHaveText(['Sliding doors']);
 });
 
-test('mail project: a client’s new subject can start another project; a file that fails is named; not for suppliers or enquiries', async ({ page }) => {
+test('mail project: a client’s new subject can start another project; a file that fails is named; suppliers excluded and enquiries linked', async ({ page }) => {
   await start(page, [
     { h: 30, who: 'ola@home.example', subject: 'Six windows' }, { h: 3, who: 'ola@home.example', subject: 'Another house', attachments: [file('broken.pdf')] },
     { h: 4, who: 'jan@okna.example', subject: 'Price list' }, { h: 2, who: 'eve@form.example', subject: 'My enquiry' },
@@ -67,8 +67,8 @@ test('mail project: a client’s new subject can start another project; a file t
   await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); (s.requests ||= []).push({ id: 'r-eve', ref: 'BP-1', name: 'Eve', email: 'eve@form.example', status: 'new', created_at: new Date().toISOString(), openings: [], systems: [] }); localStorage.setItem(k, JSON.stringify(s)); }, KEY);
   await page.reload();
   await row(page, 'My enquiry').click(); await page.locator('[data-mx-project]').click();
-  await expect(page.locator('.toast')).toContainText('has sent an enquiry from the website');
-  await expect(page.locator('[data-mc-strip] [data-mx-project]')).toBeEnabled();
+  await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).requests.find((r) => r.id === 'r-eve').project_id, KEY)).toBeTruthy();
+  await expect(page.locator('[data-mc-proj]')).toBeVisible();
   await back(page);
   await row(page, 'Six windows').click(); await page.locator('[data-mc-strip] [data-mx-project]').click();
   await expect(page.locator('[data-mc-proj]')).toContainText('Six windows'); await back(page);

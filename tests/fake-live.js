@@ -94,7 +94,7 @@ function serve({ emails, projects, filed }) {
     from, rpc, channel: () => channel, removeChannel: async () => {},
     auth: { onAuthStateChange(cb) { tell = cb; setTimeout(() => cb('INITIAL_SESSION', session()), 0); return { data: { subscription: { unsubscribe() {} } } }; },
       getUser: () => answer({ kind: 'auth', name: 'getUser' }, () => ({ data: { user: session()?.user ?? null }, error: null })), getSession: async () => ({ data: { session: session() }, error: fake.authError }), updateUser: async () => ({ error: null }), signOut: async () => { fake.signOut(); return { error: null }; } },
-    functions: { invoke: (name, o = {}) => answer({ kind: 'fn', name, args: o.body }, () => ({ data: { ok: true }, error: null })) },
+    functions: { invoke: (name, o = {}) => answer({ kind: 'fn', name, args: o.body }, () => ({ data: name === 'mail-send' && o.body?.action === 'signature-preview' ? { signature: '<div>Kind regards, Test team</div>' } : { ok: true }, error: null })) },
     storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: '#' } }), upload: async () => ({ error: null }), download: async () => ({ data: new Blob([]) }) }) },
   }) };
 }

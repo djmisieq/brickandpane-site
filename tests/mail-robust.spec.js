@@ -20,7 +20,7 @@ test('opening Email: each thing is asked once, in three steps, and nothing the f
   await expect.poll(() => log(page, 'select', 'contact_requests')).toBe(1);
   // The signature and the senders in Spam are read when their panel opens.
   expect(await log(page, 'select', 'mail_settings')).toBe(0);
-  await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toBeVisible();
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-tpl')).toBeVisible();
   expect(await log(page, 'select', 'mail_settings')).toBe(1);
 });
 
@@ -176,11 +176,11 @@ test('a row somebody has removed is not "saved"', async ({ page }) => {
   said.forEach((s) => expect(s).toContain('somebody has removed it'));
 });
 
-test('a signature that could not be read is never offered as an empty one to save', async ({ page }) => {
+test('templates that could not be read are never offered as an empty list to save', async ({ page }) => {
   await open(page); await fail(page, 'select', 'mail_settings', { how: 'timeout' });
-  await page.locator('[data-mx-settings]').click(); await expect(page.locator('[data-mx-mine] [role="alert"]')).toBeVisible(); await expect(page.locator('#mm-sig')).toHaveCount(0);
-  await page.evaluate(() => { window.fake.tables.mail_settings = [{ user_id: 'u1', signature: 'Kind regards', templates: [] }]; }); await calm(page);
-  await page.locator('[data-mx-settings-close]').click(); await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toHaveValue('Kind regards');
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('[data-mx-mine] [role="alert"]')).toBeVisible(); await expect(page.locator('#mm-tpl')).toHaveCount(0);
+  await page.evaluate(() => { window.fake.tables.mail_settings = [{ user_id: 'u1', signature: 'Kind regards', templates: [{ name: 'Example', text: 'Original template' }] }]; }); await calm(page);
+  await page.locator('[data-mx-settings-close]').click(); await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-tpl')).toHaveValue('Example\nOriginal template');
 });
 
 test('a change that went through is not reported as failed when only the next reading fails', async ({ page }) => {
@@ -202,7 +202,7 @@ test('no connection while closing a conversation: the error is said, nothing mov
 
 const reply = async (page, text) => { await page.locator('[data-mx-act="reply"]:visible').first().click(); await page.locator('#mx-c-text').fill(text); };
 const review = async (page) => { await page.locator('[data-mx-review]').click(); await expect(page.locator('[data-mx-review-step]')).toBeVisible(); };
-const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send').map((x) => x.args.send_id));
+const sends = (page) => page.evaluate(() => window.fake.log.filter((x) => x.kind === 'fn' && x.name === 'mail-send' && x.args?.action !== 'signature-preview').map((x) => x.args.send_id));
 
 test('a project attachment list can be retried without losing the reply', async ({ page }) => {
   await open(page, { filed: 2 }, '#/mail/m1');
@@ -325,7 +325,7 @@ test('portal copy retry: both steps are required, without a second email', async
 
 test('the answer to Send never comes back: said so, and sending again is the same email, not a second one', async ({ page }) => {
   await open(page, {}, '#/mail/m1'); await reply(page, 'Yes, on Monday.'); await review(page);
-  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
+  await page.evaluate(() => { window.fake.on = (x) => (x.name === 'mail-send' && x.args?.action !== 'signature-preview' ? { error: { message: 'Failed to send a request to the Edge Function' } } : null); });
   const go = page.locator('[data-mx-send]');
   await go.dblclick(); await proceed(page); await expect(page.locator('[data-mx-held-note]')).toContainText('may have gone already');
   await expect(page.locator('.toast').filter({ hasText: /Sent\.|Edge Function/ })).toHaveCount(0); expect(await sends(page)).toHaveLength(1);

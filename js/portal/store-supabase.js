@@ -498,6 +498,11 @@ export const store = {
   // attachments?: [{ kind: 'mail', message_id, index } | { kind: 'doc', document_id }], confirm: true }. The function
   // checks the person is staff and that they ticked it. Answers { result: 'sent', message_id, appended_to, warning? }:
   // warning when the copy in the mailbox's Sent folder could not be saved (the mail is sent anyway).
+  async mailSignature(from) {
+    const { data, error } = await sb.functions.invoke('mail-send', { body: { action: 'signature-preview', from } });
+    if (error || typeof data?.signature !== 'string') throw error || new Error('Signature preview unavailable.');
+    return data.signature;
+  },
   async sendMail(payload) {
     const { data, error } = await sb.functions.invoke('mail-send', { body: payload });
     if (error) {
