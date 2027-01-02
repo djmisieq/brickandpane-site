@@ -612,10 +612,10 @@ const tplParse = (v) => String(v || '').split(/\n-{3,}\n/).map((b) => b.trim()).
 function mineHtml(now) {
   if (!now) return `<p class="hint" role="status">${tr('Loading…')}</p>`;
   const { my } = now;
-  if (!my) return `<p class="callout tone-danger" role="alert">${esc(tr('Your signature and templates could not be loaded. Close this panel and open it again.'))}</p>`;
+  if (!my) return `<p class="callout tone-danger" role="alert">${esc(tr('Your templates could not be loaded. Close this panel and open it again.'))}</p>`;
   return `<form class="ctl" data-mail-mine>
-      <h2 class="panel-h">${tr('Your signature and templates')}</h2>
-      <div class="field"><label for="mm-sig">${tr('Signature')}</label><textarea id="mm-sig" name="signature" rows="3" maxlength="2000">${esc(my.signature || '')}</textarea><span class="hint">${tr('Added under what you write, in every new email and reply.')}</span></div>
+      <h2 class="panel-h">${tr('Templates')}</h2>
+      <p class="hint">${esc(tr('The mailbox signature is shown when writing or reviewing an email.'))}</p>
       <div class="field"><label for="mm-tpl">${tr('Templates')}</label><textarea id="mm-tpl" name="templates" rows="6">${esc(tplText(my.templates))}</textarea><span class="hint">${tr('First line: the name. Then the text. Separate templates with a line of three dashes (---).')}</span></div>
       <button class="btn btn-sm" type="submit">${tr('Save')}</button>
     </form>`;
@@ -1178,7 +1178,7 @@ export async function mailView(app, switcher, { quick = false } = {}) {
   bindRules($('#mx-settings', app), again);
   $('[data-mx-mine]', app).addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await store.saveMailSettings({ signature: f.signature.value.trim(), templates: tplParse(f.templates.value) }); mineAt = -1; toast(tr('Signature and templates saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
+    try { await store.saveMailSettings({ signature: mineNow?.my?.signature || '', templates: tplParse(f.templates.value) }); mineAt = -1; toast(tr('Templates saved.'), { tone: 'ok' }); } catch (err) { toast(tr(err.message), { tone: 'error' }); }
   });
   const cf = $('[data-mail-contact]', app);
   cf.addEventListener('submit', async (e) => {

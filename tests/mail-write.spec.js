@@ -49,6 +49,29 @@ const SAM = { h: 3, who: 'sam@green.example', subject: 'What is included?', on: 
 const OLA = { h: 5, who: 'ola@home.example', subject: 'Six windows', body_text: 'We need six windows.' };
 const OKNA = { h: 6, who: 'biuro@okna.example', subject: 'Which drawing?', on: true };
 
+test('write: the selected mailbox signature is a separate preview in compose and review', async ({ page }) => {
+  await start(page, [SAM]);
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    store.myMailBoxes = async () => ['contact@brickandpane.co.uk', 'kate@brickandpane.co.uk'];
+    store.mailSignature = async (from) => `<div data-bp-signature="1">Kind regards, <strong>${from}</strong></div>`;
+  });
+  await reply(page, SAM.subject);
+  const draft = c(page);
+  await draft.locator('#mx-c-text').fill('Review the opening dimensions.');
+  await expect(draft.locator('[data-mx-signature]')).toContainText('contact@brickandpane.co.uk');
+  await draft.locator('#mx-c-from').selectOption('kate@brickandpane.co.uk');
+  await expect(draft.locator('[data-mx-signature]')).toContainText('kate@brickandpane.co.uk');
+  await expect(draft.locator('#mx-c-text')).toHaveValue('Review the opening dimensions.');
+  await review(page);
+  const step = page.locator('[data-mx-review-step]');
+  await expect(step.locator('[data-bp-signature]')).toHaveCount(1);
+  await expect(step.locator('[data-bp-signature]')).toContainText('Kind regards,');
+  await expect(step.locator('[data-bp-signature]')).toContainText('kate@brickandpane.co.uk');
+  await expect(step.locator('.mw-rest')).toHaveCount(1);
+  expect(await sent(page)).toHaveLength(0);
+});
+
 test('write: the answer opens under the email; the list and the panel stay in use; large and back', async ({ page }) => {
   await start(page, [{ ...SAM, body_text: `Hi Kate,\n\nThank you for the quotation. The old doors go too, I hope.\n\nCould you tell me what is included?` }, OLA]);
   await reply(page, 'What is included?'); await expect(text(page)).toBeFocused();

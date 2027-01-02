@@ -7,7 +7,7 @@
 // REFERENCE, { kind: 'mail', message_id, index } (an attachment of a mail, fetched from Zimbra right now) or
 // { kind: 'doc', document_id } (a project document), 10 MB together at most (what OVH guarantees to deliver). The
 // sent mail keeps the references, not a copy, so it can be opened again later through mail-attachment.
-// Plain text only. After the mail is sent, the same message is appended (flag \Seen) to the "Sent" folder of the
+// After the mail is sent, the same multipart message is appended (flag \Seen) to the "Sent" folder of the
 // mailbox it went from (owner, 29.11.2026: the one write to a mailbox allowed; _shared/imap-append.ts). If that
 // fails the mail stays sent: the error is kept in mail_outbox.append_error and the CRM shows a warning. With the copy
 // in "Sent", the Bcc "copy to the mailbox" is no longer needed: it is sent only when copy_me is exactly true.
@@ -16,6 +16,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { buildMessage, type MailFile, newMessageId, Smtp, UnclearError } from '../_shared/smtp.ts';
 import { HOST, secretName } from '../_shared/mail-sync.ts';
+import { mailboxSignature, signedBody } from '../_shared/mail-signature.ts';
 import { SentWriter } from '../_shared/imap-append.ts';
 import { replyConflict } from '../_shared/reply-check.ts';
 import { cleanRef, FileError, isUuid, Loader, type Ref } from '../_shared/mail-files.ts';
@@ -33,15 +34,23 @@ Deno.serve(async (req) => {
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'method' });
-  if (Deno.env.get('MAIL_SEND') === 'off') return reply(200, { error: 'Sending from the CRM is switched off.' });
   // Who is asking: a signed-in staff member only.
   const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: u } = await supabase.auth.getUser(jwt);
   const uid = u?.user?.id;
-  const { data: prof } = uid ? await supabase.from('profiles').select('role, full_name').eq('id', uid).maybeSingle() : { data: null };
+  const { data: prof } = uid ? await supabase.from('profiles').select('role, full_name, mail_signature_name, mail_signature_title, mail_signature_phone').eq('id', uid).maybeSingle() : { data: null };
   if (!uid || prof?.role !== 'staff') return reply(403, { error: 'Staff only.' });
 
   const b = await req.json().catch(() => null);
+  const { data: acct } = await supabase.from('mail_accounts').select('id, address, mail_signature_phone').eq('address', String(b?.from ?? '').toLowerCase()).eq('enabled', true).maybeSingle();
+  if (!acct) return reply(400, { error: 'Choose a mailbox of the company.' });
+  // A personal mailbox (its address is a staff login: kate@, chris@) sends only for its owner; contact@ is shared (0072, BP-R3-05).
+  const { data: owner, error: ownerError } = await supabase.rpc('mail_box_owner', { addr: acct.address });
+  if (ownerError) return reply(503, { error: 'The mailbox could not be verified. Try again.' });
+  if (owner && owner !== uid) return reply(403, { error: 'You can send only from your own mailbox or a shared one (contact@).' });
+  const signature = mailboxSignature(acct.address, owner === uid ? prof : null, acct.mail_signature_phone);
+  if (b?.action === 'signature-preview') return reply(200, { signature: signature.html });
+  if (Deno.env.get('MAIL_SEND') === 'off') return reply(200, { error: 'Sending from the CRM is switched off.' });
   const list = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(/[,;\s]+/)).map((x) => String(x).trim()).filter(Boolean);
   const to = list(b?.to), cc = list(b?.cc), subject = String(b?.subject ?? '').trim(), text = String(b?.text ?? '');
   if (b?.confirm !== true) return reply(400, { error: 'Tick that you checked the recipients and the text.' });
@@ -65,11 +74,6 @@ Deno.serve(async (req) => {
   if (rawRefs.length > MAX_FILES) return reply(400, { error: `Up to ${MAX_FILES} attachments.` });
   const refs = rawRefs.map(cleanRef);
   if (refs.some((r: Ref | null) => !r)) return reply(400, { error: 'An attachment could not be found.' });
-  const { data: acct } = await supabase.from('mail_accounts').select('id, address').eq('address', String(b?.from ?? '').toLowerCase()).eq('enabled', true).maybeSingle();
-  if (!acct) return reply(400, { error: 'Choose a mailbox of the company.' });
-  // A personal mailbox (its address is a staff login: kate@, chris@) sends only for its owner; contact@ is shared (0072, BP-R3-05).
-  const { data: owner } = await supabase.rpc('mail_box_owner', { addr: acct.address });
-  if (owner && owner !== uid) return reply(403, { error: 'You can send only from your own mailbox or a shared one (contact@).' });
   const pass = Deno.env.get(secretName(acct.address));
   if (!pass) return reply(200, { error: `No password for ${acct.address}: set the secret ${secretName(acct.address)}.` });
   const { count } = await supabase.from('mail_outbox').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 3600e3).toISOString());
@@ -104,6 +108,13 @@ Deno.serve(async (req) => {
   if (conflict) return reply(200, { conflict });
 
   const project_id = b?.project_id || null, messageId = newMessageId(acct.address);
+  const { data: oldSettings, error: settingsError } = text.includes('\n-- ') ? await supabase.from('mail_settings').select('signature').eq('user_id', uid).maybeSingle() : { data: null, error: null };
+  if (settingsError) return reply(200, { error: 'The previous signature could not be read. Try again.' });
+  const signed = signedBody(text, signature, typeof b?.quoted_tail === 'string' ? b.quoted_tail : undefined, oldSettings?.signature);
+  const mail = { from: acct.address, fromName: signature.name, to, cc, bcc: b?.copy_me === true ? [acct.address] : [], subject, ...signed, inReplyTo, references: refsHeader, messageId, attachments: files };
+  let raw: string;
+  try { raw = await buildMessage(mail); }
+  catch { return reply(400, { error: 'The email could not be prepared. Check the addresses and attachments.' }); }
   const log = { account: acct.address, to_addrs: to, cc_addrs: cc, subject, body_text: text, reply_to: replyTo, project_id, approved_by: uid, message_id: messageId };
   // Written down before it goes (the hourly limit counts it too); "failed" until the server says otherwise.
   const { data: rows, error: logError } = await supabase.from('mail_outbox')
@@ -117,8 +128,6 @@ Deno.serve(async (req) => {
     if (!outboxId) return reply(200, (await again()) ?? { error: UNCLEAR, unclear: true });
   }
   const logIt = async (row: Record<string, unknown>) => { await supabase.from('mail_outbox').update(row).eq('id', outboxId); };
-  const mail = { from: acct.address, fromName: `${prof.full_name ? `${prof.full_name} · ` : ''}Brick & Pane`, to, cc, bcc: b?.copy_me === true ? [acct.address] : [], subject, text, inReplyTo, references: refsHeader, messageId, attachments: files };
-  const raw = buildMessage(mail); // Bcc is never in the message itself, so the copy in "Sent" does not show it either
   try {
     const smtp = await Smtp.connect();
     await smtp.send(acct.address, pass, mail, raw);
@@ -133,7 +142,7 @@ Deno.serve(async (req) => {
   const now = new Date().toISOString();
   // Filed in the CRM first, with its Message-ID: the sync then never keeps the copy in "Sent" a second time.
   const filed = await supabase.from('mail_messages').insert({ account_id: acct.id, folder: 'CRM', uidvalidity: 0, uid: Date.now(), message_id: messageId, in_reply_to: inReplyTo, refs: [refsHeader, inReplyTo].filter(Boolean).join(' ').trim(),
-    direction: 'out', from_addr: acct.address, from_name: prof.full_name || '', to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id, attachments: kept,
+    direction: 'out', from_addr: acct.address, from_name: signature.name, to_addrs: to, cc_addrs: cc, subject, sent_at: now, body_text: text, project_id, attachments: kept,
     ...(typeof b?.full_reply === 'boolean' ? { full_reply: b.full_reply } : {}) }); // 0078: the full answer, or only an acknowledgement
   // The copy in Zimbra's "Sent" (owner, 29.11.2026). It can fail without undoing anything: the mail is sent.
   let appended_to: string | null = null, append_error: string | null = null;

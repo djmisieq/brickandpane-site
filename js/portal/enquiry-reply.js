@@ -1,3 +1,4 @@
+import { showMailSignature } from './mail-signature-preview.js';
 // The first answer to a website enquiry, from the CRM (audit 25.11.2026: the most important moment of a sale was a
 // bare mailto link). STAFF ONLY. A template in the enquiry's language, edited by the person, sent through mail-send
 // only after they tick that they checked it; the enquiry then counts as replied (replied_at, migration 0043).
@@ -11,18 +12,18 @@ const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 const TEMPLATES = {
   needs: {
     label: 'What we need to price it',
-    en: (r, me) => `Dear ${first(r.name) || 'Sir or Madam'},\n\nThank you for your enquiry (${r.ref}). To prepare the quotation we need:\n- the size of each opening (width × height)\n- photos or drawings\n- the site address or postcode\n- when you would like the work done\n\nKind regards,\n${me}\nBrick & Pane`,
-    pl: (r, me) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\ndziękujemy za zapytanie (${r.ref}). Do przygotowania wyceny potrzebujemy:\n- wymiarów każdego otworu (szerokość × wysokość)\n- zdjęć albo rysunków\n- adresu albo kodu pocztowego\n- kiedy prace miałyby się odbyć\n\nPozdrawiamy,\n${me}\nBrick & Pane`,
+    en: (r) => `Dear ${first(r.name) || 'Sir or Madam'},\n\nThank you for your enquiry (${r.ref}). To prepare the quotation we need:\n- the size of each opening (width × height)\n- photos or drawings\n- the site address or postcode\n- when you would like the work done`,
+    pl: (r) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\ndziękujemy za zapytanie (${r.ref}). Do przygotowania wyceny potrzebujemy:\n- wymiarów każdego otworu (szerokość × wysokość)\n- zdjęć albo rysunków\n- adresu albo kodu pocztowego\n- kiedy prace miałyby się odbyć`,
   },
   survey: {
     label: 'Arrange a visit to measure',
-    en: (r, me) => `Dear ${first(r.name) || 'Sir or Madam'},\n\nThank you for your enquiry (${r.ref}). The next step is a visit to measure the openings. Which days suit you?\n\nKind regards,\n${me}\nBrick & Pane`,
-    pl: (r, me) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\ndziękujemy za zapytanie (${r.ref}). Następnym krokiem jest wizyta, na której zmierzymy otwory. Jakie dni Państwu odpowiadają?\n\nPozdrawiamy,\n${me}\nBrick & Pane`,
+    en: (r) => `Dear ${first(r.name) || 'Sir or Madam'},\n\nThank you for your enquiry (${r.ref}). The next step is a visit to measure the openings. Which days suit you?`,
+    pl: (r) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\ndziękujemy za zapytanie (${r.ref}). Następnym krokiem jest wizyta, na której zmierzymy otwory. Jakie dni Państwu odpowiadają?`,
   },
   blank: {
     label: 'Blank, with greeting',
-    en: (r, me) => `Dear ${first(r.name) || 'Sir or Madam'},\n\n\n\nKind regards,\n${me}\nBrick & Pane`,
-    pl: (r, me) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\n\n\nPozdrawiamy,\n${me}\nBrick & Pane`,
+    en: (r) => `Dear ${first(r.name) || 'Sir or Madam'},\n\n`,
+    pl: (r) => `Dzień dobry${first(r.name) ? ` ${first(r.name)}` : ''},\n\n`,
   },
 };
 const open = new Map(); // enquiry id → draft { template, lang, to, subject, text }
@@ -40,6 +41,7 @@ export function replyBox(r) {
     <div class="field"><label for="rr-subj-${esc(r.id)}">${tr('Subject')}</label><input id="rr-subj-${esc(r.id)}" name="subject" maxlength="300" value="${esc(d.subject)}"></div>
     <div class="field"><label for="rr-text-${esc(r.id)}">${tr('Message')}</label><textarea id="rr-text-${esc(r.id)}" name="text" rows="10">
 ${esc(d.text)}</textarea></div>
+    <div data-req-signature></div>
     <label class="consent"><input type="checkbox" name="copy_me"> <span>${tr('Also send a copy to the inbox (Bcc)')}</span></label>
     <label class="consent mail-confirm"><input type="checkbox" name="confirm"> <span><strong>${tr('I checked the recipients and the text')}</strong></span></label>
     <div class="btn-row"><button class="btn btn-sm" type="submit">${tr('Send from contact@')}</button><button class="btn btn-sm btn-ghost" type="button" data-req-reply-cancel>${tr('Cancel')}</button></div>
@@ -47,14 +49,14 @@ ${esc(d.text)}</textarea></div>
 }
 
 export function bindEnquiryReply(root, user, find, redraw) {
-  const me = user.full_name || 'Brick & Pane';
-  const fill = (r, template, lang) => { const t = TEMPLATES[template] || TEMPLATES.needs; return { template, lang, to: r.email, subject: lang === 'pl' ? `Zapytanie ${r.ref}` : `Your enquiry ${r.ref}`, text: t[lang === 'pl' ? 'pl' : 'en'](r, me) }; };
+  const fill = (r, template, lang) => { const t = TEMPLATES[template] || TEMPLATES.needs; return { template, lang, to: r.email, subject: lang === 'pl' ? `Zapytanie ${r.ref}` : `Your enquiry ${r.ref}`, text: t[lang === 'pl' ? 'pl' : 'en'](r) }; };
   $$('[data-req-reply]', root).forEach((b) => b.addEventListener('click', () => {
     const r = find(b.closest('[data-req-reply-box]').dataset.reqReplyBox); if (!r) return;
     open.set(r.id, fill(r, 'needs', r.lang === 'pl' ? 'pl' : 'en')); redraw(r.id);
   }));
   $$('[data-req-reply-form]', root).forEach((f) => {
     const id = f.closest('[data-req-reply-box]').dataset.reqReplyBox, r = find(id); if (!r) return;
+    showMailSignature($('[data-req-signature]', f), 'contact@brickandpane.co.uk');
     const keep = () => Object.assign(open.get(id), { to: f.to.value, subject: f.subject.value, text: f.text.value });
     f.addEventListener('input', keep);
     const swap = () => { open.set(id, fill(r, f.template.value, f.lang.value)); redraw(id); };

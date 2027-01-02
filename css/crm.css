@@ -3160,3 +3160,4 @@ body.crm .is-tight .mx-queues .mx-toggle{min-height:34px;padding-block:3px;line-
 .of-item-media{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px}
 .of-item-media figure{margin:0;max-width:100%;break-inside:avoid}
 .of-item-media img{max-width:100%;height:auto}
+.mx-sig-preview { white-space: normal; }

@@ -20,7 +20,7 @@ test('opening Email: each thing is asked once, in three steps, and nothing the f
   await expect.poll(() => log(page, 'select', 'contact_requests')).toBe(1);
   // The signature and the senders in Spam are read when their panel opens.
   expect(await log(page, 'select', 'mail_settings')).toBe(0);
-  await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toBeVisible();
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-tpl')).toBeVisible();
   expect(await log(page, 'select', 'mail_settings')).toBe(1);
 });
 
@@ -176,11 +176,11 @@ test('a row somebody has removed is not "saved"', async ({ page }) => {
   said.forEach((s) => expect(s).toContain('somebody has removed it'));
 });
 
-test('a signature that could not be read is never offered as an empty one to save', async ({ page }) => {
+test('templates that could not be read are never offered as an empty list to save', async ({ page }) => {
   await open(page); await fail(page, 'select', 'mail_settings', { how: 'timeout' });
-  await page.locator('[data-mx-settings]').click(); await expect(page.locator('[data-mx-mine] [role="alert"]')).toBeVisible(); await expect(page.locator('#mm-sig')).toHaveCount(0);
-  await page.evaluate(() => { window.fake.tables.mail_settings = [{ user_id: 'u1', signature: 'Kind regards', templates: [] }]; }); await calm(page);
-  await page.locator('[data-mx-settings-close]').click(); await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-sig')).toHaveValue('Kind regards');
+  await page.locator('[data-mx-settings]').click(); await expect(page.locator('[data-mx-mine] [role="alert"]')).toBeVisible(); await expect(page.locator('#mm-tpl')).toHaveCount(0);
+  await page.evaluate(() => { window.fake.tables.mail_settings = [{ user_id: 'u1', signature: 'Kind regards', templates: [{ name: 'Example', text: 'Original template' }] }]; }); await calm(page);
+  await page.locator('[data-mx-settings-close]').click(); await page.locator('[data-mx-settings]').click(); await expect(page.locator('#mm-tpl')).toHaveValue('Example\nOriginal template');
 });
 
 test('a change that went through is not reported as failed when only the next reading fails', async ({ page }) => {

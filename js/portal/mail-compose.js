@@ -1,3 +1,4 @@
+import { showMailSignature } from './mail-signature-preview.js';
 // Mail client (agent B, 29.11.2026): writing an email from the CRM: new, reply, reply all, forward. STAFF ONLY.
 // One composer for the Email view and the project card: a panel on the right on a computer, a bottom sheet on a
 // phone. Nothing is sent from the form itself: "Review" shows the recipients, the subject, the files and the text
@@ -240,8 +241,8 @@ function draftFor({ mode, m, pid, threadIds, subject }) {
 }
 
 // Opens the composer. mode: new | reply | replyAll | forward. m: the email answered or passed on.
-let templates = [], signature = '';
-async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; signature = v.signature || ''; } catch { /* none yet */ } }
+let templates = [], legacySignature = '';
+async function loadSettings() { if (!store.mailSettings) return; try { const v = await store.mailSettings(); templates = Array.isArray(v.templates) ? v.templates : []; legacySignature = String(v.signature || '').trim(); } catch { /* none yet */ } }
 // lead: what our answer starts with, above the signature. attach: ids or titles of the project's documents to tick at once (the order PDF the CRM just filed, BP-R3-14).
 // fresh: a new email although a draft of this one exists (asked for in the draft itself).
 export async function compose(opts = {}) {
@@ -281,10 +282,8 @@ export async function compose(opts = {}) {
     text = tail = `\n\n${tr('On {date}, {who} wrote:', { date: fmtDate(m.sent_at, true), who })}\n${quote(m.body_text)}`; // kept apart from what I write, folded
   } else if (m && mode === 'forward') {
     subject = /^\s*(fwd?|fw)\s*:/i.test(subj) ? subj : `Fwd: ${subj}`;
-    text = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${cut(m.body_text, 45000)}`;
+    text = tail = `\n\n---------- ${tr('Forwarded message')} ----------\n${tr('From')}: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\n${tr('Date')}: ${fmtDate(m.sent_at, true)}\n${tr('Subject')}: ${subj}\n${tr('To')}: ${(m.to_addrs || []).join(', ')}\n\n${cut(m.body_text, 45000)}`;
   }
-  // The person's signature goes under what they write, above the quoted email (BP-K-10).
-  if (signature) text = mode === 'new' ? `${text}\n\n-- \n${signature}` : `\n\n-- \n${signature}${text}`;
   if (lead) text = lead + text;
   // The project of the email. Several fit when the same person has more than one: then the person chooses, open ones first.
   const list0 = pid || !m ? [] : await store.listProjects().catch(() => []);
@@ -310,6 +309,9 @@ function openDraft(id, say = null) {
   if (isSending(id)) { toast(tr('This email is being sent.')); return true; }
   const d = reopen(id); if (!d) return false;
   if (wrap) close();
+  const tail = tailOf(d), own = written(d).trimEnd();
+  const old = `\n-- \n${legacySignature}`;
+  if (legacySignature && own.endsWith(old)) d.text = own.slice(0, -old.length).trimEnd() + tail;
   st = { ...d, step: 'edit' }; note = say; open(); return true;
 }
 export async function resume(id) {
@@ -597,6 +599,7 @@ function draw() {
       </div>
       ${st.askProject ? `<fieldset class="mx-askp" data-mx-askp><legend>${tr('This person has several projects. Which one is this about?')}</legend>${[...st.askProject, { id: '', label: tr('None of them') }].map((p) => `<label class="consent"><input type="radio" name="askp" value="${esc(p.id)}" ${st.askedProject === p.id ? 'checked' : ''}> <span>${esc(p.label)}${p.why ? ` <em class="mx-askp-why">${esc(tr('Suggested: {why}', { why: p.why }))}</em>` : ''}</span></label>`).join('')}</fieldset>` : ''}
       <div class="field mx-c-text"><label class="visually-hidden" for="mx-c-text">${tr('Message')}</label><textarea id="mx-c-text" name="text" rows="${small ? 5 : 10}" placeholder="${esc(tr('Write your message…'))}">${esc(written(st))}</textarea></div>
+      <div class="mx-sig-preview" data-mx-signature></div>
       ${tail ? `<button type="button" class="mw-quote" data-mw-quote aria-label="${esc(tr('Show the quoted emails in the text'))}" title="${esc(tr('The emails quoted under your answer: show them in the text'))}">•••</button>` : ''}
       <div data-mw-picked></div>
       ${small ? '' : projectHtml()}
@@ -613,6 +616,7 @@ function draw() {
   </form>`;
   bind(panel); drawPens(); drawNote(); drawSaved(); headSays(); drawOdd();
   redrawAtts(panel);
+  showMailSignature($('[data-mx-signature]', panel), st.from);
   const f = $(!st.to.length ? '#mx-c-to' : '#mx-c-text', panel), said = answerText(written(st));
   f?.focus({ preventScroll: true });
   // The cursor goes on where the person's own words end, above the signature.
@@ -735,7 +739,7 @@ function bind(panel) {
   const f = $('[data-mx-form]', panel);
   const saved = $('[data-mx-saved]', panel);
   const touch = () => { if (d !== st) return; changed(); drawSaved(); saved.classList.add('is-on'); clearTimeout(touch.t); touch.t = setTimeout(() => saved.classList.remove('is-on'), 1500); };
-  f.from.addEventListener('change', () => { st.from = f.from.value; touch(); headSays(); });
+  f.from.addEventListener('change', () => { st.from = f.from.value; touch(); headSays(); showMailSignature($('[data-mx-signature]', wrap), st.from); });
   f.subject.addEventListener('input', () => { st.subject = f.subject.value; touch(); });
   f.text.addEventListener('input', () => { st.text = f.text.value + tailOf(st); touch(); });
   // A picture or a file from the clipboard is a file, not text: it goes where dropped files go.
@@ -977,7 +981,7 @@ function drawReview(panel) {
         ${offers.length ? line('Quote', `<span>${offers.map((d) => `${esc([d.title, d.version].filter(Boolean).join(' · '))}: <strong>${esc(tr('{amount} net', { amount: fmtMoney(d.amount) }))}</strong>`).join('<br>')}<br><span class="note" data-mx-offer>${esc(offerEffect)}</span></span>`) : ''}
       </dl>
       ${forwardedOffer ? `<p class="mx-warn">${esc(forwardedOffer)}</p>` : ''}
-      <div class="mx-rv-text" role="group" aria-label="${esc(tr('Message'))}">${esc(own.replace(/^\s*\n/, '').replace(/\s+$/, ''))}${tail ? `<details class="mw-rest"><summary>${tr('and the emails quoted under it')}</summary>${esc(tail.trim())}</details>` : ''}</div>
+      <div class="mx-rv-text" role="group" aria-label="${esc(tr('Message'))}">${esc(own.replace(/^\s*\n/, '').replace(/\s+$/, ''))}<div class="mx-sig-preview" data-mx-signature></div>${tail ? `<details class="mw-rest"><summary>${tr('and the emails quoted under it')}</summary>${esc(tail.trim())}</details>` : ''}</div>
       ${st.portalUnavailable && answerText(own) ? `<p class="mx-warn" role="status">${tr('Portal copy unavailable because we could not verify everyone who can read it.')}</p>` : ''}
       ${st.copyTooLong ? `<p class="mx-warn" role="status">${tr('To copy to the portal, keep the reply together above the quote and within 10,000 characters.')}</p>` : ''}
       ${!st.copyTooLong && (st.portalWho || []).length && answerText(own) ? `<label class="consent mx-full"><input type="checkbox" data-mx-toportal ${st.toPortal ? 'checked' : ''}> <span><strong>${tr('Show this answer in the client’s portal too')}</strong><br>${esc(portalCopyEffect(st.portalWho))}</span></label>` : ''}
@@ -1054,7 +1058,7 @@ function drawReview(panel) {
     catch (err) { unlock(); toast(tr(err.message), { tone: 'error' }); return; }
     if (st !== d || !btn.isConnected) return; // closed meanwhile: nothing goes
     if (other === 'newer' || other === 'gone') { held({ draft: other }); return; }
-    const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
+    const payload = { from: st.from, to: st.to.join(', '), cc: st.cc.join(', '), subject: st.subject, text: st.text, quoted_tail: tailOf(st) || undefined, reply_to: st.reply_to || null, project_id: st.project_id || null, copy_me: st.copy_me, confirm: true };
     payload.send_id = st.send_id ||= crypto.randomUUID();
     if (st.forward_of) payload.forward_of = st.forward_of;
     if (asks) payload.full_reply = !!st.full;
@@ -1089,6 +1093,7 @@ function drawReview(panel) {
       $('.mx-c-body', panel).scrollTop = 0; $('span', btn).textContent = tr('Send again');
     } finally { markSending(d.id, false); }
   });
+  showMailSignature($('[data-mx-signature]', panel), st.from);
   drawPens(); drawNote();
   // On the one thing left to say (whose move it is: the arrows change it), else on Send. Enter sends from both.
   ($('[name="ma-move"]:checked', panel) || (tooMuch ? $('#mx-c-h', panel) : btn)).focus({ preventScroll: true });

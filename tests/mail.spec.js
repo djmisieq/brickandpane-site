@@ -104,7 +104,8 @@ test('mail client: forwarding takes the email’s files by reference and goes on
   const c = page.locator('[data-mx-compose]');
   await expect(c.locator('h2')).toHaveText('Forward');
   await expect(c.locator('#mx-c-subj')).toHaveValue('Fwd: Offer for frames');
-  await expect(c.locator('#mx-c-text')).toHaveValue(/Forwarded message/);
+  await expect(c.locator('[data-mw-quote]')).toBeVisible();
+  await expect(c.locator('#mx-c-text')).toHaveValue('');
   // Both files of the email are ticked; the total says how much goes.
   await expect(c.locator('[data-pick^="mail:mail-3:"]')).toHaveCount(2);
   for (const cb of await c.locator('[data-pick^="mail:mail-3:"]').all()) await expect(cb).toBeChecked();
