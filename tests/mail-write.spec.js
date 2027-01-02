@@ -72,6 +72,18 @@ test('write: the selected mailbox signature is a separate preview in compose and
   expect(await sent(page)).toHaveLength(0);
 });
 
+test('write: a new email shows the mailbox signature before any text is typed', async ({ page }) => {
+  await start(page, [SAM], { put: 's.users.find(u => u.id === "u-tom").email = "kate@brickandpane.co.uk";' });
+  await page.evaluate(async () => {
+    const { store } = await import('/js/portal/store.js');
+    store.mailSignature = async (from) => `<div data-bp-signature="1">Kind regards, <strong>${from}</strong></div>`;
+  });
+  await page.locator('[data-mx-new]').click();
+  await expect(c(page).locator('#mx-c-text')).toHaveValue('');
+  await expect(c(page).locator('[data-bp-signature]')).toBeVisible();
+  await expect(c(page).locator('[data-bp-signature]')).toContainText('kate@brickandpane.co.uk');
+});
+
 test('write: the answer opens under the email; the list and the panel stay in use; large and back', async ({ page }) => {
   await start(page, [{ ...SAM, body_text: `Hi Kate,\n\nThank you for the quotation. The old doors go too, I hope.\n\nCould you tell me what is included?` }, OLA]);
   await reply(page, 'What is included?'); await expect(text(page)).toBeFocused();
